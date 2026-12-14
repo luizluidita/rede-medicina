@@ -9,7 +9,7 @@ window.M_CONFIG = {
   supabaseAnonKey: 'sb_publishable_i5CYrNDcSapdX82MTJTHOg_oFy7XKL1',
   appName: 'M',
   // Mude para true depois de ligar o Google em Authentication > Sign In / Providers.
-  googleLogin: false,
+  googleLogin: true,
   // Limite por arquivo (o mesmo valor está no schema.sql, nos "buckets").
   maxFileMb: 20,
   verifyEmail: 'verificacao@seudominio.com',

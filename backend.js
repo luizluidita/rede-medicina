@@ -20,6 +20,7 @@ function pt(e) {
   if (/already registered|already exists/i.test(m)) return 'Já existe uma conta com este e-mail. Toque em Entrar.';
   if (/Password should be at least/i.test(m)) return 'A senha precisa ter pelo menos 8 caracteres.';
   if (/rate limit|too many/i.test(m)) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
+  if (/provider is not enabled|Unsupported provider/i.test(m)) return 'O login com Google ainda não foi ativado no Supabase.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Sem conexão com o servidor. Confira sua internet.';
   if (/maximum allowed size|Payload too large|exceeded/i.test(m)) return `Arquivo grande demais. O limite é ${C.maxFileMb || 20} MB.`;
   if (/mime type|invalid_mime/i.test(m)) return 'Tipo de arquivo não aceito. Use foto, PDF, Word, PowerPoint ou Excel.';

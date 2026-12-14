@@ -1,0 +1,212 @@
+'use strict';
+// Liga as telas do app ao Supabase. Cada "rota" usada pelas telas vira uma
+// chamada ao banco (funções RPC), ao login (Supabase Auth) ou aos arquivos (Storage).
+(() => {
+const C = window.M_CONFIG || {};
+const configured = C.supabaseUrl && C.supabaseAnonKey && !/COLE_AQUI/.test(C.supabaseUrl + C.supabaseAnonKey);
+const sb = configured ? window.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, {
+  auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true },
+}) : null;
+window.M_SB = sb;
+const HERE = location.origin + location.pathname;
+
+class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+
+// Mensagens do Supabase em português.
+function pt(e) {
+  const m = (e && (e.message || e.error_description || e.msg)) || String(e);
+  if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
+  if (/Email not confirmed/i.test(m)) return 'Confirme seu e-mail: abra o link que enviamos para a sua caixa de entrada.';
+  if (/already registered|already exists/i.test(m)) return 'Já existe uma conta com este e-mail. Toque em Entrar.';
+  if (/Password should be at least/i.test(m)) return 'A senha precisa ter pelo menos 8 caracteres.';
+  if (/rate limit|too many/i.test(m)) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Sem conexão com o servidor. Confira sua internet.';
+  if (/maximum allowed size|Payload too large|exceeded/i.test(m)) return `Arquivo grande demais. O limite é ${C.maxFileMb || 20} MB.`;
+  if (/mime type|invalid_mime/i.test(m)) return 'Tipo de arquivo não aceito. Use foto, PDF, Word, PowerPoint ou Excel.';
+  return m;
+}
+async function rpc(fn, args) {
+  if (!sb) throw new ApiError('O app ainda não foi ligado ao Supabase (veja o arquivo config.js).', 503);
+  const { data, error } = await sb.rpc(fn, args || {});
+  if (error) {
+    const status = error.code === '28000' || /Entre na sua conta|JWT/i.test(error.message) ? 401 : 400;
+    throw new ApiError(pt(error), status);
+  }
+  return data;
+}
+
+// ---------- Arquivos ----------
+const EXT_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', txt: 'text/plain' };
+const extOf = n => (String(n).split('.').pop() || '').toLowerCase();
+const rid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+async function upload(bucket, folder, file, imagesOnly) {
+  const ext = extOf(file.name);
+  const mime = EXT_MIME[ext];
+  if (!mime || (imagesOnly && !mime.startsWith('image/'))) throw new ApiError(imagesOnly ? 'Envie uma foto (JPG, PNG, WEBP ou GIF).' : 'Tipo de arquivo não aceito. Use foto, PDF, Word, PowerPoint ou Excel.');
+  if (file.size > (C.maxFileMb || 20) * 1048576) throw new ApiError(`Arquivo grande demais. O limite é ${C.maxFileMb || 20} MB.`);
+  const path = (folder ? folder + '/' : '') + rid() + '.' + ext;
+  const { error } = await sb.storage.from(bucket).upload(path, file, { contentType: mime, upsert: false, cacheControl: '31536000' });
+  if (error) throw new ApiError(pt(error));
+  return { path, name: file.name.replace(/[\r\n"]/g, '').slice(0, 160), size: file.size, mime };
+}
+// Completa o arquivo com o endereço para ver e para baixar.
+function publicFile(f, bucket) {
+  if (!f || !f.path) return f;
+  const s = sb.storage.from(bucket);
+  f.url = s.getPublicUrl(f.path).data.publicUrl;
+  f.dl = s.getPublicUrl(f.path, { download: f.name }).data.publicUrl;
+  return f;
+}
+const fixPost = p => { if (p && p.file) publicFile(p.file, 'posts'); return p; };
+const fixPosts = l => (l || []).map(fixPost);
+async function fixMessages(list) {
+  const fs = list.filter(m => m.file && m.file.path);
+  if (!fs.length) return list;
+  const s = sb.storage.from('chat');
+  const { data } = await s.createSignedUrls(fs.map(m => m.file.path), 3600);
+  const dl = await Promise.all(fs.map(m => s.createSignedUrl(m.file.path, 3600, { download: m.file.name })));
+  fs.forEach((m, i) => { m.file.url = data && data[i] && data[i].signedUrl; m.file.dl = dl[i].data && dl[i].data.signedUrl; });
+  return list;
+}
+
+// ---------- Rotas usadas pelas telas ----------
+const num = v => (v === undefined || v === null || v === '' ? null : Number(v));
+const routes = [
+  ['GET', /^\/config$/, () => ({ appName: C.appName || 'M', googleEnabled: !!C.googleLogin && !!sb, maxFileMb: C.maxFileMb || 20, faculties: C.faculties || [], verifyEmail: C.verifyEmail || '', configured: !!sb })],
+
+  // Conta
+  ['POST', /^\/auth\/register$/, async (m, b) => {
+    if (!sb) return rpc('x');
+    if (String(b.name || '').trim().length < 2) throw new ApiError('Escreva seu nome.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(b.email || '').trim())) throw new ApiError('E-mail inválido.');
+    if (String(b.password || '').length < 8) throw new ApiError('A senha precisa ter pelo menos 8 caracteres.');
+    if (!b.adult) throw new ApiError('É preciso ter 18 anos ou mais para usar o app.');
+    if (!b.accept_terms) throw new ApiError('Para criar a conta, aceite os Termos de uso e a Política de privacidade.');
+    const { data, error } = await sb.auth.signUp({ email: b.email.trim(), password: b.password,
+      options: { emailRedirectTo: HERE, data: { name: b.name.trim(), faculty: b.faculty || '', adult: true, accept_terms: true } } });
+    if (error) throw new ApiError(pt(error));
+    if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) throw new ApiError('Já existe uma conta com este e-mail. Toque em Entrar.');
+    return { ok: true, confirm: !data.session };
+  }],
+  ['POST', /^\/auth\/login$/, async (m, b) => {
+    if (!sb) return rpc('x');
+    const { error } = await sb.auth.signInWithPassword({ email: String(b.email || '').trim(), password: String(b.password || '') });
+    if (error) throw new ApiError(pt(error), 401);
+    return { ok: true };
+  }],
+  ['POST', /^\/auth\/google$/, async () => {
+    const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: HERE } });
+    if (error) throw new ApiError(pt(error));
+    return { ok: true, redirect: true };
+  }],
+  ['POST', /^\/auth\/forgot$/, async (m, b) => {
+    const { error } = await sb.auth.resetPasswordForEmail(String(b.email || '').trim(), { redirectTo: HERE });
+    if (error) throw new ApiError(pt(error));
+    return { ok: true };
+  }],
+  ['POST', /^\/auth\/logout$/, async () => { if (sb) await sb.auth.signOut(); return { ok: true }; }],
+  ['POST', /^\/auth\/password$/, async (m, b) => {
+    if (String(b.next || '').length < 8) throw new ApiError('A nova senha precisa ter pelo menos 8 caracteres.');
+    const { data: { user } } = await sb.auth.getUser();
+    if (b.current !== undefined && b.current !== null && b.current !== '' && !window.M_RECOVERY) {
+      const { error } = await sb.auth.signInWithPassword({ email: user.email, password: b.current });
+      if (error) throw new ApiError('Senha atual incorreta.');
+    }
+    const { error } = await sb.auth.updateUser({ password: b.next });
+    if (error) throw new ApiError(pt(error));
+    window.M_RECOVERY = false;
+    return { ok: true };
+  }],
+  ['POST', /^\/auth\/accept-terms$/, (m, b) => rpc('accept_terms', { p_adult: !!b.adult, p_accept: !!b.accept_terms })],
+
+  // Eu
+  ['GET', /^\/me$/, async () => {
+    if (!sb) throw new ApiError('Sem sessão', 401);
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new ApiError('Sem sessão', 401);
+    const me = await rpc('get_me');
+    me.has_password = (session.user.identities || []).some(i => i.provider === 'email');
+    return me;
+  }],
+  ['PATCH', /^\/me$/, (m, b) => rpc('update_me', { p: b })],
+  ['POST', /^\/me\/avatar$/, async (m, fd) => {
+    const { data: { user } } = await sb.auth.getUser();
+    const f = await upload('avatars', user.id, fd.get('file'), true);
+    return rpc('update_me', { p: { avatar_url: sb.storage.from('avatars').getPublicUrl(f.path).data.publicUrl } });
+  }],
+  ['POST', /^\/me\/verify-request$/, () => rpc('request_verify', { p_cancel: false })],
+  ['DELETE', /^\/me\/verify-request$/, () => rpc('request_verify', { p_cancel: true })],
+  ['GET', /^\/me\/anon-posts$/, async () => fixPosts(await rpc('my_posts', { p_kind: 'anon' }))],
+  ['GET', /^\/me\/saved$/, async () => fixPosts(await rpc('my_posts', { p_kind: 'saved' }))],
+  ['GET', /^\/ping$/, () => rpc('ping')],
+
+  // Publicações
+  ['GET', /^\/posts$/, async (m, b, q) => { const d = await rpc('feed', { p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
+  ['GET', /^\/posts\/(\d+)$/, async ([, id]) => fixPost(await rpc('get_post', { p_id: +id }))],
+  ['POST', /^\/posts$/, async (m, fd) => {
+    const type = fd.get('type'), file = fd.get('file');
+    let f = null;
+    if ((type === 'photo' || type === 'file') && file && file.size) f = await upload('posts', '', file, type === 'photo');
+    const bool = k => fd.get(k) === '1';
+    return fixPost(await rpc('create_post', { p: { type, text: fd.get('text') || '', anon: bool('anon'), show_faculty: bool('show_faculty'),
+      comments_open: bool('comments_open'), options: JSON.parse(fd.get('options') || '[]'), file: f } }));
+  }],
+  ['DELETE', /^\/posts\/(\d+)$/, ([, id]) => rpc('delete_post', { p_id: +id })],
+  ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],
+  ['POST', /^\/posts\/(\d+)\/fofoca$/, async ([, id]) => fixPost(await rpc('toggle_fofoca', { p_id: +id }))],
+  ['POST', /^\/posts\/(\d+)\/vote$/, async ([, id], b) => fixPost(await rpc('vote', { p_id: +id, p_option: b.option_id }))],
+  ['POST', /^\/posts\/(\d+)\/save$/, async ([, id]) => fixPost(await rpc('toggle_save', { p_id: +id }))],
+  ['POST', /^\/posts\/(\d+)\/comments-open$/, async ([, id], b) => fixPost(await rpc('set_comments_open', { p_id: +id, p_open: !!b.open }))],
+  ['GET', /^\/posts\/(\d+)\/comments$/, ([, id]) => rpc('list_comments', { p_id: +id })],
+  ['POST', /^\/posts\/(\d+)\/comments$/, ([, id], b) => rpc('add_comment', { p_id: +id, p_text: b.text })],
+  ['DELETE', /^\/comments\/(\d+)$/, ([, id]) => rpc('delete_comment', { p_id: +id })],
+  ['POST', /^\/posts\/(\d+)\/report$/, ([, id], b) => rpc('report_post', { p_id: +id, p_reason: b.reason })],
+  ['GET', /^\/ranking$/, async (m, b, q) => fixPosts(await rpc('ranking', { p_period: q.get('period') || 'week' }))],
+
+  // Perfis e comunidade
+  ['GET', /^\/users\/([^/]+)$/, async ([, id]) => { const d = await rpc('get_profile', { p_key: decodeURIComponent(id) }); d.posts = fixPosts(d.posts); return d; }],
+  ['GET', /^\/users$/, (m, b, q) => rpc('list_users', { p_filter: q.get('filter') || '', p_q: q.get('q') || '' })],
+
+  // Chat
+  ['GET', /^\/conversations$/, () => rpc('list_conversations')],
+  ['POST', /^\/conversations$/, (m, b) => rpc('open_conversation', { p_user: b.user_id })],
+  ['GET', /^\/conversations\/(\d+)$/, ([, id]) => rpc('get_conversation', { p_id: +id })],
+  ['GET', /^\/conversations\/(\d+)\/messages$/, async ([, id], b, q) => { const d = await rpc('get_messages', { p_id: +id, p_after: num(q.get('after')) || 0 }); await fixMessages(d.messages); return d; }],
+  ['POST', /^\/conversations\/(\d+)\/messages$/, async ([, id], fd) => {
+    const file = fd.get('file');
+    const f = file && file.size ? await upload('chat', id, file, false) : null;
+    const msg = await rpc('send_message', { p_id: +id, p_text: fd.get('text') || '', p_file: f });
+    await fixMessages([msg]);
+    return msg;
+  }],
+  ['POST', /^\/conversations\/(\d+)\/timer$/, ([, id], b) => rpc('set_timer', { p_id: +id, p_seconds: b.seconds })],
+  ['DELETE', /^\/messages\/(\d+)$/, ([, id]) => rpc('delete_message', { p_id: +id })],
+
+  // Moderação
+  ['GET', /^\/admin\/summary$/, () => rpc('admin_summary')],
+  ['GET', /^\/admin\/reports$/, async () => (await rpc('admin_reports')).map(r => { fixPost(r.post); return r; })],
+  ['POST', /^\/admin\/posts\/(\d+)\/(hide|restore|remove)$/, ([, id, a]) => rpc('admin_moderate', { p_id: +id, p_action: a })],
+  ['POST', /^\/admin\/posts\/(\d+)\/reveal$/, ([, id]) => rpc('admin_reveal', { p_id: +id })],
+  ['POST', /^\/admin\/settings$/, (m, b) => rpc('admin_set_threshold', { p_n: b.report_threshold })],
+  ['GET', /^\/admin\/verifications$/, () => rpc('admin_verifications')],
+  ['POST', /^\/admin\/users\/([^/]+)\/verify$/, ([, id], b) => rpc('admin_verify', { p_user: id, p_approve: !!b.approve })],
+  ['GET', /^\/admin\/users$/, (m, b, q) => rpc('admin_users', { p_q: q.get('q') || '', p_role: q.get('role') || '' })],
+  ['POST', /^\/admin\/users\/([^/]+)\/role$/, ([, id], b) => rpc('admin_set_role', { p_user: id, p_role: b.role })],
+  ['POST', /^\/admin\/users\/([^/]+)\/ban$/, ([, id], b) => rpc('admin_ban', { p_user: id, p_banned: !!b.banned })],
+];
+
+window.M_API = async function (method, url, body) {
+  const u = new URL(url, 'http://x');
+  for (const [m, re, fn] of routes) {
+    if (m !== method) continue;
+    const match = u.pathname.match(re);
+    if (match) return fn(match, body || {}, u.searchParams);
+  }
+  throw new ApiError('Rota não encontrada: ' + method + ' ' + u.pathname, 404);
+};
+window.M_ApiError = ApiError;
+})();

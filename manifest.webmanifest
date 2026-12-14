@@ -1,0 +1,17 @@
+{
+  "name": "M · Rede de estudantes de medicina",
+  "short_name": "M",
+  "description": "Resumos, provas, enquetes e conversas entre estudantes de medicina do Paraguai.",
+  "lang": "pt-BR",
+  "start_url": "./#feed",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4eefc",
+  "theme_color": "#7a3ff0",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

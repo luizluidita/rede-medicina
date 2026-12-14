@@ -1,0 +1,850 @@
+-- =====================================================================
+--  M · Rede social para estudantes de medicina  ·  Banco no Supabase
+--  Cole este arquivo inteiro no Supabase: SQL Editor > New query > Run.
+--  Pode rodar de novo sem perder dados (cria só o que faltar e atualiza as funções).
+--
+--  Como a segurança funciona:
+--  * Todas as tabelas têm RLS ligado e NENHUMA política de leitura/escrita:
+--    o app não lê tabelas diretamente. Tudo passa pelas funções abaixo
+--    (RPC), que conferem quem está logado e devolvem só o que a pessoa pode ver.
+--  * Em post anônimo, o autor nunca sai do banco, exceto para administradores
+--    (função admin_reveal, que fica registrada no audit_log).
+--  * O texto das mensagens é criptografado com uma chave guardada no Vault
+--    do Supabase. O disco do Supabase também é criptografado (AES-256) e
+--    toda conexão usa HTTPS.
+--  * Mensagens temporárias e apagadas somem para os usuários, mas continuam
+--    guardadas no banco (backup de segurança previsto nos Termos).
+-- =====================================================================
+
+create extension if not exists pgcrypto with schema extensions;
+
+-- Chave das mensagens, guardada no Vault (criada uma única vez).
+do $$
+begin
+  if not exists (select 1 from vault.secrets where name = 'm_message_key') then
+    perform vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'm_message_key', 'Chave de criptografia das mensagens do chat');
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Tabelas
+-- ---------------------------------------------------------------------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text not null default '',
+  name text not null,
+  username text not null unique,
+  faculty text not null default '',
+  semester text not null default '',
+  bio text not null default '',
+  avatar_url text,
+  role text not null default 'user' check (role in ('user','mod','admin')),
+  verified boolean not null default false,
+  verify_status text not null default 'none' check (verify_status in ('none','pending','rejected')),
+  verify_requested_at bigint,
+  show_online boolean not null default true,
+  last_seen bigint not null default 0,
+  banned boolean not null default false,
+  accepted_terms_at bigint,
+  adult_confirmed boolean not null default false,
+  created_at bigint not null
+);
+
+create table if not exists public.posts (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id),
+  type text not null check (type in ('text','photo','file','poll')),
+  text text not null default '',
+  anon boolean not null default false,
+  anon_faculty text not null default '',
+  comments_open boolean not null default true,
+  file_path text, file_name text, file_size bigint, file_mime text,
+  hidden boolean not null default false,
+  hidden_reason text not null default '',
+  removed boolean not null default false,
+  reviewed boolean not null default false,
+  created_at bigint not null
+);
+create index if not exists posts_user on public.posts(user_id);
+
+create table if not exists public.poll_options (
+  id bigint generated always as identity primary key,
+  post_id bigint not null references public.posts(id),
+  label text not null, pos int not null
+);
+create table if not exists public.poll_votes (
+  post_id bigint not null references public.posts(id),
+  user_id uuid not null references public.profiles(id),
+  option_id bigint not null references public.poll_options(id),
+  primary key (post_id, user_id)
+);
+create table if not exists public.reactions (
+  post_id bigint not null references public.posts(id),
+  user_id uuid not null references public.profiles(id),
+  value int not null check (value in (1,-1)),
+  created_at bigint not null,
+  primary key (post_id, user_id)
+);
+create table if not exists public.fofocas (
+  post_id bigint not null references public.posts(id),
+  user_id uuid not null references public.profiles(id),
+  primary key (post_id, user_id)
+);
+create table if not exists public.comments (
+  id bigint generated always as identity primary key,
+  post_id bigint not null references public.posts(id),
+  user_id uuid not null references public.profiles(id),
+  text text not null,
+  removed boolean not null default false,
+  created_at bigint not null
+);
+create index if not exists comments_post on public.comments(post_id);
+create table if not exists public.reports (
+  id bigint generated always as identity primary key,
+  post_id bigint not null references public.posts(id),
+  user_id uuid not null references public.profiles(id),
+  reason text not null,
+  status text not null default 'open',
+  created_at bigint not null,
+  unique (post_id, user_id)
+);
+create table if not exists public.saved (
+  post_id bigint not null references public.posts(id),
+  user_id uuid not null references public.profiles(id),
+  created_at bigint not null,
+  primary key (post_id, user_id)
+);
+create table if not exists public.conversations (
+  id bigint generated always as identity primary key,
+  a_id uuid not null references public.profiles(id),
+  b_id uuid not null references public.profiles(id),
+  timer_seconds int not null default 0,
+  last_at bigint not null,
+  created_at bigint not null,
+  unique (a_id, b_id)
+);
+create table if not exists public.messages (
+  id bigint generated always as identity primary key,
+  conv_id bigint not null references public.conversations(id),
+  sender_id uuid not null references public.profiles(id),
+  kind text not null default 'msg',
+  body_enc bytea,
+  file_path text, file_name text, file_size bigint, file_mime text,
+  timer_seconds int not null default 0,
+  read_at bigint,
+  expires_at bigint,
+  deleted_at bigint,
+  created_at bigint not null
+);
+create index if not exists messages_conv on public.messages(conv_id, id);
+create table if not exists public.settings (key text primary key, value text not null);
+create table if not exists public.audit_log (
+  id bigint generated always as identity primary key,
+  actor_id uuid not null,
+  action text not null,
+  target text not null default '',
+  created_at bigint not null
+);
+
+-- RLS ligado em tudo, sem políticas: acesso só pelas funções.
+do $$
+declare t text;
+begin
+  foreach t in array array['profiles','posts','poll_options','poll_votes','reactions','fofocas','comments','reports','saved','conversations','messages','settings','audit_log'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Funções auxiliares (internas)
+-- ---------------------------------------------------------------------
+create or replace function public._now() returns bigint language sql volatile as
+$$ select (extract(epoch from clock_timestamp()) * 1000)::bigint $$;
+
+create or replace function public._msg_key() returns text
+language sql stable security definer set search_path = '' as
+$$ select decrypted_secret from vault.decrypted_secrets where name = 'm_message_key' limit 1 $$;
+
+create or replace function public._enc(t text) returns bytea
+language sql security definer set search_path = '' as
+$$ select case when coalesce(t, '') = '' then null else extensions.pgp_sym_encrypt(t, public._msg_key()) end $$;
+
+create or replace function public._dec(b bytea) returns text
+language sql security definer set search_path = '' as
+$$ select case when b is null then '' else extensions.pgp_sym_decrypt(b, public._msg_key()) end $$;
+
+-- Usuário logado (e atualiza o "visto por último").
+create or replace function public._me() returns public.profiles
+language plpgsql security definer set search_path = public as $$
+declare me profiles;
+begin
+  select * into me from profiles where id = auth.uid();
+  if me.id is null then raise exception 'Entre na sua conta para continuar.' using errcode = '28000'; end if;
+  if me.banned then raise exception 'Esta conta foi suspensa pela administração.' using errcode = '28000'; end if;
+  if me.last_seen < _now() - 30000 then
+    update profiles set last_seen = _now() where id = me.id;
+    me.last_seen := _now();
+  end if;
+  return me;
+end $$;
+
+create or replace function public._need_terms(me public.profiles) returns void language plpgsql as $$
+begin
+  if me.accepted_terms_at is null or not me.adult_confirmed then
+    raise exception 'Confirme que tem 18 anos ou mais e aceite os Termos para continuar.' using errcode = 'P0001';
+  end if;
+end $$;
+
+create or replace function public._is_mod(me public.profiles) returns boolean language sql immutable as
+$$ select me.role in ('mod','admin') $$;
+
+create or replace function public._fail(msg text) returns void language plpgsql as
+$$ begin raise exception '%', msg using errcode = 'P0001'; end $$;
+
+create or replace function public._clip(v text, maxlen int, field text) returns text language plpgsql as $$
+declare s text := btrim(coalesce(v, ''));
+begin
+  if length(s) > maxlen then perform _fail(field || ' pode ter no máximo ' || maxlen || ' caracteres.'); end if;
+  return s;
+end $$;
+
+create or replace function public._log(actor uuid, action text, target text) returns void
+language sql security definer set search_path = public as
+$$ insert into audit_log(actor_id, action, target, created_at) values (actor, action, target, _now()) $$;
+
+-- Status online respeitando a privacidade (quem esconde também não vê).
+create or replace function public._presence(u public.profiles, viewer public.profiles) returns jsonb language sql stable as $$
+  select case
+    when viewer.id is null or not viewer.show_online or not u.show_online then null
+    when _now() - u.last_seen < 120000 then jsonb_build_object('state','online','last_seen',u.last_seen)
+    when _now() - u.last_seen < 3*86400000::bigint then jsonb_build_object('state','recent','last_seen',u.last_seen)
+    else jsonb_build_object('state','off','last_seen',u.last_seen) end
+$$;
+
+create or replace function public._user(u public.profiles, viewer public.profiles) returns jsonb language sql stable as $$
+  select case when u.id is null then null else jsonb_build_object(
+    'id', u.id, 'name', u.name, 'username', u.username, 'faculty', u.faculty, 'semester', u.semester,
+    'verified', u.verified, 'role', u.role, 'avatar', u.avatar_url, 'presence', _presence(u, viewer)) end
+$$;
+
+create or replace function public._file(path text, name text, size bigint, mime text) returns jsonb language sql immutable as $$
+  select case when path is null then null else jsonb_build_object(
+    'path', path, 'name', name, 'size', size, 'mime', mime, 'image', coalesce(mime, '') like 'image/%') end
+$$;
+
+-- Monta a publicação como o usuário pode ver.
+create or replace function public._post(p public.posts, viewer public.profiles, moderation boolean default false) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare out jsonb; author profiles; up int; dn int; my int; fo int; myfo boolean;
+begin
+  if p.hidden and not moderation then
+    return jsonb_build_object('id', p.id, 'hidden', true, 'hidden_reason', p.hidden_reason, 'mine', p.user_id = viewer.id, 'created_at', p.created_at);
+  end if;
+  if not p.anon then select * into author from profiles where id = p.user_id; end if;
+  select coalesce(sum((value = 1)::int), 0), coalesce(sum((value = -1)::int), 0), coalesce(max(case when user_id = viewer.id then value end), 0)
+    into up, dn, my from reactions where post_id = p.id;
+  select count(*), coalesce(bool_or(user_id = viewer.id), false) into fo, myfo from fofocas where post_id = p.id;
+  out := jsonb_build_object(
+    'id', p.id, 'type', p.type, 'text', p.text, 'created_at', p.created_at,
+    'anon', p.anon, 'anon_faculty', case when p.anon then p.anon_faculty else '' end,
+    'author', case when p.anon then null else _user(author, viewer) end,
+    'mine', p.user_id = viewer.id, 'comments_open', p.comments_open,
+    'comment_count', (select count(*) from comments where post_id = p.id and not removed),
+    'up', up, 'dn', dn, 'my', my, 'fofoca', fo, 'my_fofoca', myfo,
+    'saved', exists(select 1 from saved where post_id = p.id and user_id = viewer.id),
+    'file', _file(p.file_path, p.file_name, p.file_size, p.file_mime),
+    'hidden', p.hidden, 'hidden_reason', p.hidden_reason);
+  if p.type = 'poll' then
+    out := out || jsonb_build_object('poll', jsonb_build_object(
+      'options', coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'label', o.label,
+          'votes', (select count(*) from poll_votes v where v.option_id = o.id)) order by o.pos)
+        from poll_options o where o.post_id = p.id), '[]'::jsonb),
+      'total', (select count(*) from poll_votes where post_id = p.id),
+      'my_vote', (select option_id from poll_votes where post_id = p.id and user_id = viewer.id)));
+  end if;
+  return out;
+end $$;
+
+create or replace function public._get_post(pid bigint) returns public.posts
+language plpgsql stable security definer set search_path = public as $$
+declare p posts;
+begin
+  select * into p from posts where id = pid and not removed;
+  if p.id is null then perform _fail('Publicação não encontrada ou removida.'); end if;
+  return p;
+end $$;
+
+-- "Gostei" recebidos só em posts NÃO anônimos (para não revelar autores).
+create or replace function public._likes(uid uuid, since bigint default 0) returns int language sql stable security definer set search_path = public as $$
+  select count(*)::int from reactions r join posts p on p.id = r.post_id
+  where p.user_id = uid and not p.anon and not p.removed and r.value = 1 and r.created_at >= since
+$$;
+
+-- Novo usuário: cria o perfil. A primeira conta vira administradora.
+create or replace function public._username(base text) returns text language plpgsql security definer set search_path = public as $$
+declare u text; c text; n int := 1;
+begin
+  u := lower(regexp_replace(translate(coalesce(base, ''), 'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ', 'aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN'), '[^a-zA-Z0-9._]+', '.', 'g'));
+  u := left(btrim(u, '.'), 20);
+  if length(u) < 3 then u := 'estudante'; end if;
+  c := u;
+  while exists(select 1 from profiles where username = c) loop n := n + 1; c := u || n; end loop;
+  return c;
+end $$;
+
+create or replace function public._on_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare md jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb); nm text; parts text[];
+begin
+  nm := left(btrim(coalesce(md->>'name', md->>'full_name', split_part(new.email, '@', 1))), 60);
+  if length(nm) < 2 then nm := 'Estudante'; end if;
+  parts := regexp_split_to_array(nm, '\s+');
+  insert into profiles(id, email, name, username, faculty, avatar_url, role, accepted_terms_at, adult_confirmed, last_seen, created_at)
+  values (new.id, coalesce(new.email, ''), nm,
+    _username(parts[1] || coalesce('.' || parts[2], '')),
+    left(coalesce(md->>'faculty', ''), 60),
+    null,
+    case when exists(select 1 from profiles where role = 'admin') then 'user' else 'admin' end,
+    case when (md->>'accept_terms')::boolean is true then _now() end,
+    coalesce((md->>'adult')::boolean, false),
+    _now(), _now());
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public._on_new_user();
+
+-- ---------------------------------------------------------------------
+-- Conta e perfil
+-- ---------------------------------------------------------------------
+create or replace function public.get_me() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  return _user(me, me) || jsonb_build_object('email', me.email, 'bio', me.bio, 'show_online', me.show_online,
+    'verify_status', me.verify_status, 'needs_terms', me.accepted_terms_at is null or not me.adult_confirmed,
+    'unread', (select count(*) from messages m join conversations c on c.id = m.conv_id
+      where (c.a_id = me.id or c.b_id = me.id) and m.sender_id <> me.id and m.kind = 'msg' and m.read_at is null and m.deleted_at is null));
+end $$;
+
+-- Para quem entrou com Google: confirma 18+ e aceite dos Termos.
+create or replace function public.accept_terms(p_adult boolean, p_accept boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  if not coalesce(p_adult, false) then perform _fail('É preciso ter 18 anos ou mais para usar o app.'); end if;
+  if not coalesce(p_accept, false) then perform _fail('Aceite os Termos de uso e a Política de privacidade para continuar.'); end if;
+  update profiles set adult_confirmed = true, accepted_terms_at = _now() where id = me.id;
+  return get_me();
+end $$;
+
+create or replace function public.update_me(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); v_name text; v_user text;
+begin
+  v_name := case when p ? 'name' then _clip(p->>'name', 60, 'Nome') else me.name end;
+  if length(v_name) < 2 then perform _fail('Escreva seu nome.'); end if;
+  v_user := me.username;
+  if p ? 'username' then
+    v_user := lower(ltrim(_clip(p->>'username', 24, 'Nome de usuário'), '@'));
+    if v_user !~ '^[a-z0-9._]{3,24}$' then perform _fail('Nome de usuário: 3 a 24 letras, números, ponto ou _.'); end if;
+    if exists(select 1 from profiles where username = v_user and id <> me.id) then perform _fail('Esse nome de usuário já está em uso.'); end if;
+  end if;
+  update profiles set name = v_name, username = v_user,
+    faculty = case when p ? 'faculty' then _clip(p->>'faculty', 60, 'Faculdade') else faculty end,
+    semester = case when p ? 'semester' then _clip(p->>'semester', 30, 'Semestre') else semester end,
+    bio = case when p ? 'bio' then _clip(p->>'bio', 300, 'Bio') else bio end,
+    show_online = case when p ? 'show_online' then (p->>'show_online')::boolean else show_online end,
+    avatar_url = case when p ? 'avatar_url' then left(p->>'avatar_url', 500) else avatar_url end
+  where id = me.id;
+  return get_me();
+end $$;
+
+create or replace function public.request_verify(p_cancel boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  if p_cancel then update profiles set verify_status = 'none' where id = me.id and verify_status = 'pending';
+  else
+    if me.verified then perform _fail('Seu perfil já é verificado.'); end if;
+    update profiles set verify_status = 'pending', verify_requested_at = _now() where id = me.id;
+  end if;
+  return get_me();
+end $$;
+
+create or replace function public.ping() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  return jsonb_build_object('unread', (get_me()->>'unread')::int, 't', _now());
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Feed e publicações
+-- ---------------------------------------------------------------------
+create or replace function public.feed(p_before bigint default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); arr jsonb;
+begin
+  perform _need_terms(me);
+  select coalesce(jsonb_agg(_post(p, me) order by p.id desc), '[]') into arr
+  from (select * from posts where not removed and id < coalesce(p_before, 9223372036854775807) order by id desc limit 20) p;
+  return jsonb_build_object('posts', arr, 'more', jsonb_array_length(arr) = 20);
+end $$;
+
+create or replace function public.get_post(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin return _post(_get_post(p_id), me); end $$;
+
+create or replace function public.create_post(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); v_type text := coalesce(p->>'type', 'text'); v_text text; v_anon boolean := coalesce((p->>'anon')::boolean, false);
+  v_opts text[]; v_id bigint; o text; i int := 0; f jsonb := p->'file';
+begin
+  perform _need_terms(me);
+  if v_type not in ('text','photo','file','poll') then v_type := 'text'; end if;
+  v_text := _clip(p->>'text', 5000, 'O texto');
+  if v_type = 'poll' then
+    select array_agg(btrim(x)) into v_opts from jsonb_array_elements_text(coalesce(p->'options', '[]')) x where btrim(x) <> '';
+    if v_text = '' then perform _fail('Escreva a pergunta da enquete.'); end if;
+    if coalesce(array_length(v_opts, 1), 0) not between 2 and 6 then perform _fail('A enquete precisa de 2 a 6 opções.'); end if;
+  end if;
+  if v_type = 'text' and v_text = '' then perform _fail('Escreva alguma coisa.'); end if;
+  if v_type in ('photo','file') and (f is null or f->>'path' is null) then perform _fail(case when v_type = 'photo' then 'Escolha uma foto.' else 'Escolha um arquivo.' end); end if;
+  if v_type = 'photo' and coalesce(f->>'mime', '') not like 'image/%' then perform _fail('Envie uma foto (JPG, PNG, WEBP ou GIF).'); end if;
+  insert into posts(user_id, type, text, anon, anon_faculty, comments_open, file_path, file_name, file_size, file_mime, created_at)
+  values (me.id, v_type, v_text, v_anon,
+    case when v_anon and coalesce((p->>'show_faculty')::boolean, false) then me.faculty else '' end,
+    coalesce((p->>'comments_open')::boolean, not v_anon),
+    case when v_type in ('photo','file') then left(f->>'path', 300) end,
+    case when v_type in ('photo','file') then left(f->>'name', 160) end,
+    case when v_type in ('photo','file') then (f->>'size')::bigint end,
+    case when v_type in ('photo','file') then left(f->>'mime', 120) end,
+    _now())
+  returning id into v_id;
+  if v_type = 'poll' then
+    foreach o in array v_opts loop
+      insert into poll_options(post_id, label, pos) values (v_id, left(o, 80), i); i := i + 1;
+    end loop;
+  end if;
+  return _post(_get_post(v_id), me);
+end $$;
+
+create or replace function public.delete_post(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id);
+begin
+  if p.user_id <> me.id then perform _fail('Só o autor pode apagar.'); end if;
+  update posts set removed = true where id = p.id;  -- continua guardado no banco
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.react(p_id bigint, p_value int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id);
+begin
+  if p_value = 0 then delete from reactions where post_id = p.id and user_id = me.id;
+  elsif p_value in (1,-1) then
+    insert into reactions(post_id, user_id, value, created_at) values (p.id, me.id, p_value, _now())
+    on conflict (post_id, user_id) do update set value = excluded.value, created_at = excluded.created_at;
+  else perform _fail('Reação inválida.'); end if;
+  return _post(p, me);
+end $$;
+
+create or replace function public.toggle_fofoca(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id);
+begin
+  if exists(select 1 from fofocas where post_id = p.id and user_id = me.id) then delete from fofocas where post_id = p.id and user_id = me.id;
+  else insert into fofocas(post_id, user_id) values (p.id, me.id); end if;
+  return _post(p, me);
+end $$;
+
+create or replace function public.vote(p_id bigint, p_option bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id);
+begin
+  if not exists(select 1 from poll_options where id = p_option and post_id = p.id) then perform _fail('Opção inválida.'); end if;
+  insert into poll_votes(post_id, user_id, option_id) values (p.id, me.id, p_option)
+  on conflict (post_id, user_id) do update set option_id = excluded.option_id;
+  return _post(p, me);
+end $$;
+
+create or replace function public.toggle_save(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id);
+begin
+  if exists(select 1 from saved where post_id = p.id and user_id = me.id) then delete from saved where post_id = p.id and user_id = me.id;
+  else insert into saved(post_id, user_id, created_at) values (p.id, me.id, _now()); end if;
+  return _post(p, me);
+end $$;
+
+create or replace function public.set_comments_open(p_id bigint, p_open boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id);
+begin
+  if p.user_id <> me.id then perform _fail('Só o autor pode travar ou abrir os comentários.'); end if;
+  update posts set comments_open = p_open where id = p.id;
+  return _post(_get_post(p.id), me);
+end $$;
+
+-- O autor de um post anônimo comenta como "Autor (anônimo)".
+create or replace function public.list_comments(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id);
+begin
+  if p.hidden then perform _fail('Publicação ocultada.'); end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'text', c.text, 'created_at', c.created_at,
+      'mine', c.user_id = me.id, 'anon_author', p.anon and c.user_id = p.user_id,
+      'author', case when p.anon and c.user_id = p.user_id then null else _user(u, me) end) order by c.id)
+    from comments c join profiles u on u.id = c.user_id where c.post_id = p.id and not c.removed), '[]');
+end $$;
+
+create or replace function public.add_comment(p_id bigint, p_text text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id); t text := _clip(p_text, 1000, 'O comentário');
+begin
+  perform _need_terms(me);
+  if not p.comments_open or p.hidden then perform _fail('Os comentários desta publicação estão travados.'); end if;
+  if t = '' then perform _fail('Escreva o comentário.'); end if;
+  insert into comments(post_id, user_id, text, created_at) values (p.id, me.id, t, _now());
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.delete_comment(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); c comments; owner uuid;
+begin
+  select * into c from comments where id = p_id;
+  if c.id is null then perform _fail('Comentário não encontrado.'); end if;
+  select user_id into owner from posts where id = c.post_id;
+  if c.user_id <> me.id and owner <> me.id and not _is_mod(me) then perform _fail('Sem permissão.'); end if;
+  update comments set removed = true where id = c.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Denúncia: com muitas, a publicação some do feed até a moderação revisar.
+create or replace function public.report_post(p_id bigint, p_reason text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id); n int; lim int;
+  reasons text[] := array['Informação falsa','Ofensa ou assédio','Exposição de uma pessoa','Spam ou golpe','Conteúdo impróprio','Direitos autorais','Outro motivo'];
+begin
+  if p.user_id = me.id then perform _fail('Você não pode denunciar a sua própria publicação.'); end if;
+  insert into reports(post_id, user_id, reason, created_at)
+  values (p.id, me.id, case when p_reason = any(reasons) then p_reason else 'Outro motivo' end, _now())
+  on conflict (post_id, user_id) do update set reason = excluded.reason, status = 'open';
+  select count(*) into n from reports where post_id = p.id and status = 'open';
+  lim := coalesce((select value::int from settings where key = 'report_threshold'), 10);
+  if not p.hidden and not p.reviewed and n >= lim then update posts set hidden = true, hidden_reason = 'auto' where id = p.id; end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.ranking(p_period text default 'week') returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); since bigint;
+begin
+  since := case p_period when 'week' then _now() - 7*86400000::bigint when 'month' then _now() - 30*86400000::bigint else 0 end;
+  return coalesce((select jsonb_agg(_post(y.p, me) order by y.score desc, (y.p).id desc) from (
+    select x.p, x.score from (
+      select p, (select coalesce(sum(value), 0) from reactions r where r.post_id = p.id) as score
+      from posts p where not p.removed and not p.hidden and p.created_at >= since) x
+    where x.score > 0 order by x.score desc, (x.p).id desc limit 20) y), '[]');
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Perfis e comunidade
+-- ---------------------------------------------------------------------
+create or replace function public.get_profile(p_key text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); u profiles; rk int;
+begin
+  select * into u from profiles where (id::text = p_key or username = p_key) and not banned;
+  if u.id is null then perform _fail('Perfil não encontrado.'); end if;
+  select pos into rk from (select p.user_id, row_number() over (order by count(*) desc) pos
+    from reactions r join posts p on p.id = r.post_id
+    where not p.anon and not p.removed and r.value = 1 and r.created_at >= _now() - 7*86400000::bigint group by p.user_id) t where t.user_id = u.id;
+  return jsonb_build_object(
+    'user', _user(u, me) || jsonb_build_object('bio', u.bio),
+    'stats', jsonb_build_object('posts', (select count(*) from posts where user_id = u.id and not anon and not removed), 'likes', _likes(u.id), 'rank', rk),
+    'posts', coalesce((select jsonb_agg(_post(p, me) order by p.id desc) from (select * from posts where user_id = u.id and not anon and not removed order by id desc limit 60) p), '[]'));
+end $$;
+
+create or replace function public.my_posts(p_kind text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  if p_kind = 'anon' then
+    return coalesce((select jsonb_agg(_post(p, me) order by p.id desc) from (select * from posts where user_id = me.id and anon and not removed order by id desc limit 100) p), '[]');
+  end if;
+  return coalesce((select jsonb_agg(_post(p, me) order by s.created_at desc) from saved s join posts p on p.id = s.post_id where s.user_id = me.id and not p.removed), '[]');
+end $$;
+
+create or replace function public.list_users(p_filter text default '', p_q text default '') returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); q text := '%' || lower(replace(replace(btrim(coalesce(p_q, '')), '%', ''), '_', '')) || '%'; t bigint := _now(); wk bigint := _now() - 7*86400000::bigint;
+begin
+  if btrim(coalesce(p_q, '')) <> '' then
+    return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', _likes(u.id, wk), 'me', u.id = me.id) order by u.name)
+      from (select * from profiles where not banned and (lower(name) like q or username like q or lower(faculty) like q) order by name limit 30) u), '[]'));
+  end if;
+  if p_filter in ('online','recent') then
+    if not me.show_online then return jsonb_build_object('users', '[]'::jsonb, 'hidden_self', true); end if;
+    return jsonb_build_object('hidden_self', false, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', _likes(u.id, wk), 'me', u.id = me.id) order by u.last_seen desc)
+      from (select * from profiles where not banned and show_online and
+        case when p_filter = 'online' then last_seen > t - 120000 else last_seen <= t - 120000 and last_seen > t - 3*86400000::bigint end
+        order by last_seen desc limit 100) u), '[]'));
+  end if;
+  if p_filter = 'top' then
+    return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', x.n, 'me', u.id = me.id) order by x.n desc)
+      from (select p.user_id, count(*) n from reactions r join posts p on p.id = r.post_id
+            where not p.anon and not p.removed and r.value = 1 and r.created_at >= wk group by p.user_id order by n desc limit 20) x
+      join profiles u on u.id = x.user_id and not u.banned), '[]'));
+  end if;
+  return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', _likes(u.id, wk), 'me', u.id = me.id))
+    from (select * from profiles where not banned order by last_seen desc limit 100) u), '[]'));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Chat 1 a 1
+-- ---------------------------------------------------------------------
+create or replace function public._conv(p_id bigint, me public.profiles) returns public.conversations
+language plpgsql stable security definer set search_path = public as $$
+declare c conversations;
+begin
+  select * into c from conversations where id = p_id and (a_id = me.id or b_id = me.id);
+  if c.id is null then perform _fail('Conversa não encontrada.'); end if;
+  return c;
+end $$;
+
+-- Visível para os usuários: não apagada e dentro do tempo. No banco, tudo fica guardado.
+create or replace function public._visible(m public.messages) returns boolean language sql stable as
+$$ select m.deleted_at is null and (m.expires_at is null or m.expires_at > _now()) $$;
+
+create or replace function public._msg(m public.messages, me public.profiles) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', m.id, 'kind', m.kind, 'mine', m.sender_id = me.id, 'text', _dec(m.body_enc),
+    'file', _file(m.file_path, m.file_name, m.file_size, m.file_mime), 'timer', m.timer_seconds,
+    'expires_at', m.expires_at, 'read', m.read_at is not null, 'created_at', m.created_at)
+$$;
+
+create or replace function public._add_msg(c bigint, sender uuid, kind text, body text, f jsonb, timer int) returns public.messages
+language plpgsql security definer set search_path = public as $$
+declare m messages;
+begin
+  insert into messages(conv_id, sender_id, kind, body_enc, file_path, file_name, file_size, file_mime, timer_seconds, created_at)
+  values (c, sender, kind, _enc(body), left(f->>'path', 300), left(f->>'name', 160), (f->>'size')::bigint, left(f->>'mime', 120), timer, _now())
+  returning * into m;
+  update conversations set last_at = m.created_at where id = c;
+  return m;
+end $$;
+
+create or replace function public.list_conversations() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); out jsonb := '[]'; c conversations; last messages; other profiles; lm jsonb;
+begin
+  for c in select * from conversations where a_id = me.id or b_id = me.id order by last_at desc loop
+    select * into last from messages m where m.conv_id = c.id and _visible(m) order by m.id desc limit 1;
+    continue when last.id is null;
+    select * into other from profiles where id = case when c.a_id = me.id then c.b_id else c.a_id end;
+    lm := _msg(last, me);
+    out := out || jsonb_build_array(jsonb_build_object('id', c.id, 'other', _user(other, me), 'timer', c.timer_seconds, 'last_at', c.last_at,
+      'unread', (select count(*) from messages where conv_id = c.id and sender_id <> me.id and kind = 'msg' and read_at is null and deleted_at is null),
+      'last', case when last.kind = 'sys' then lm->>'text' else (case when last.sender_id = me.id then 'Você: ' else '' end) ||
+        coalesce(nullif(lm->>'text', ''), case when last.file_mime like 'image/%' then 'Foto' else last.file_name end, '') end));
+  end loop;
+  return out;
+end $$;
+
+create or replace function public.open_conversation(p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); a uuid; b uuid; cid bigint;
+begin
+  perform _need_terms(me);
+  if p_user = me.id then perform _fail('Você não pode conversar com você mesmo.'); end if;
+  if not exists(select 1 from profiles where id = p_user and not banned) then perform _fail('Estudante não encontrado.'); end if;
+  if me.id < p_user then a := me.id; b := p_user; else a := p_user; b := me.id; end if;
+  select id into cid from conversations where a_id = a and b_id = b;
+  if cid is null then insert into conversations(a_id, b_id, last_at, created_at) values (a, b, _now(), _now()) returning id into cid; end if;
+  return jsonb_build_object('id', cid);
+end $$;
+
+create or replace function public.get_conversation(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); c conversations := _conv(p_id, me); other profiles;
+begin
+  select * into other from profiles where id = case when c.a_id = me.id then c.b_id else c.a_id end;
+  return jsonb_build_object('id', c.id, 'other', _user(other, me), 'timer', c.timer_seconds);
+end $$;
+
+-- Ao ler, as temporárias começam a contar o tempo para sumir.
+create or replace function public.get_messages(p_id bigint, p_after bigint default 0) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); c conversations := _conv(p_id, me); t bigint := _now();
+begin
+  update messages set read_at = t, expires_at = case when timer_seconds > 0 then t + timer_seconds * 1000::bigint end
+  where conv_id = c.id and sender_id <> me.id and read_at is null;
+  return jsonb_build_object('timer', c.timer_seconds,
+    'messages', coalesce((select jsonb_agg(_msg(m, me) order by m.id) from (select * from messages m where m.conv_id = c.id and m.id > coalesce(p_after, 0) and _visible(m) order by m.id limit 300) m), '[]'),
+    'visible', coalesce((select jsonb_agg(m.id) from messages m where m.conv_id = c.id and _visible(m)), '[]'));
+end $$;
+
+create or replace function public.send_message(p_id bigint, p_text text, p_file jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); c conversations := _conv(p_id, me); t text := _clip(p_text, 4000, 'A mensagem');
+begin
+  perform _need_terms(me);
+  if t = '' and (p_file is null or p_file->>'path' is null) then perform _fail('Mensagem vazia.'); end if;
+  if p_file is not null and p_file->>'path' not like c.id || '/%' then perform _fail('Arquivo inválido.'); end if;
+  return _msg(_add_msg(c.id, me.id, 'msg', t, p_file, c.timer_seconds), me);
+end $$;
+
+create or replace function public.set_timer(p_id bigint, p_seconds int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); c conversations := _conv(p_id, me); lbl text; first text := split_part(me.name, ' ', 1);
+begin
+  lbl := case p_seconds when 0 then null when 3600 then '1 hora' when 86400 then '24 horas' when 604800 then '7 dias' else 'x' end;
+  if lbl = 'x' then perform _fail('Tempo inválido.'); end if;
+  update conversations set timer_seconds = p_seconds where id = c.id;
+  perform _add_msg(c.id, me.id, 'sys', case when lbl is null then first || ' desativou as mensagens temporárias.'
+    else first || ' ativou mensagens temporárias: somem ' || lbl || ' depois de vistas.' end, null, 0);
+  return jsonb_build_object('ok', true, 'timer', p_seconds);
+end $$;
+
+-- Apagar para todos: some da conversa, mas continua no backup.
+create or replace function public.delete_message(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  update messages set deleted_at = _now() where id = p_id and sender_id = me.id and kind = 'msg' and deleted_at is null;
+  if not found then perform _fail('Mensagem não encontrada.'); end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Quem participa da conversa (usado pelas regras do Storage para fotos/arquivos do chat).
+create or replace function public.is_participant(p_conv text) returns boolean language sql stable security definer set search_path = public as $$
+  select exists(select 1 from conversations where id::text = p_conv and (a_id = auth.uid() or b_id = auth.uid()))
+$$;
+
+-- ---------------------------------------------------------------------
+-- Moderação (moderadores e administração)
+-- ---------------------------------------------------------------------
+create or replace function public._mod() returns public.profiles language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  if not _is_mod(me) then perform _fail('Apenas moderação.'); end if;
+  return me;
+end $$;
+create or replace function public._admin() returns public.profiles language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  if me.role <> 'admin' then perform _fail('Apenas administração.'); end if;
+  return me;
+end $$;
+
+create or replace function public.admin_summary() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _mod();
+begin
+  return jsonb_build_object('role', me.role,
+    'report_threshold', coalesce((select value::int from settings where key = 'report_threshold'), 10),
+    'open_reports', (select count(distinct r.post_id) from reports r join posts p on p.id = r.post_id where r.status = 'open' and not p.removed),
+    'pending_verifications', (select count(*) from profiles where verify_status = 'pending'));
+end $$;
+
+create or replace function public.admin_reports() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _mod();
+begin
+  return coalesce((select jsonb_agg(jsonb_build_object('count', x.n, 'reasons', x.reasons, 'auto_hidden', p.hidden and p.hidden_reason = 'auto',
+      'post', _post(p, me, true)) order by x.n desc, x.last desc)
+    from (select post_id, sum(c)::int n, max(created_at) last, jsonb_object_agg(reason, c) reasons
+          from (select post_id, reason, count(*) c, max(created_at) created_at from reports where status = 'open' group by post_id, reason) g group by post_id) x
+    join posts p on p.id = x.post_id and not p.removed), '[]');
+end $$;
+
+create or replace function public.admin_moderate(p_id bigint, p_action text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _mod(); p posts := _get_post(p_id);
+begin
+  if p_action = 'hide' then update posts set hidden = true, hidden_reason = 'moderacao' where id = p.id;
+  elsif p_action = 'restore' then update posts set hidden = false, hidden_reason = '', reviewed = true where id = p.id; update reports set status = 'closed' where post_id = p.id;
+  elsif p_action = 'remove' then update posts set removed = true where id = p.id; update reports set status = 'closed' where post_id = p.id;
+  else perform _fail('Ação inválida.'); end if;
+  perform _log(me.id, p_action || '_post', p.id::text);
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Só administração: autor real de post anônimo (fica registrado).
+create or replace function public.admin_reveal(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin(); u profiles;
+begin
+  select pr.* into u from posts p join profiles pr on pr.id = p.user_id where p.id = p_id;
+  if u.id is null then perform _fail('Publicação não encontrada.'); end if;
+  perform _log(me.id, 'reveal_anon_author', p_id::text);
+  return _user(u, me) || jsonb_build_object('email', u.email);
+end $$;
+
+create or replace function public.admin_set_threshold(p_n int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin();
+begin
+  if p_n is null or p_n < 2 or p_n > 100 then perform _fail('Escolha um número entre 2 e 100.'); end if;
+  insert into settings(key, value) values ('report_threshold', p_n::text) on conflict (key) do update set value = excluded.value;
+  perform _log(me.id, 'set_report_threshold', p_n::text);
+  return jsonb_build_object('ok', true, 'report_threshold', p_n);
+end $$;
+
+create or replace function public.admin_verifications() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin();
+begin
+  return coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('email', u.email, 'requested_at', u.verify_requested_at) order by u.verify_requested_at)
+    from profiles u where verify_status = 'pending'), '[]');
+end $$;
+
+create or replace function public.admin_verify(p_user uuid, p_approve boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin();
+begin
+  update profiles set verified = p_approve, verify_status = case when p_approve then 'none' else 'rejected' end where id = p_user;
+  if not found then perform _fail('Usuário não encontrado.'); end if;
+  perform _log(me.id, case when p_approve then 'verify_user' else 'reject_verify' end, p_user::text);
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.admin_users(p_q text default '', p_role text default '') returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin(); q text := '%' || lower(replace(replace(btrim(coalesce(p_q, '')), '%', ''), '_', '')) || '%';
+begin
+  return coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('email', u.email, 'banned', u.banned) order by u.name)
+    from (select * from profiles where case when coalesce(p_role, '') <> '' then role = p_role
+      else lower(name) like q or username like q or lower(email) like q end order by name limit 50) u), '[]');
+end $$;
+
+create or replace function public.admin_set_role(p_user uuid, p_role text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin();
+begin
+  if p_role not in ('user','mod') then perform _fail('Papel inválido.'); end if;
+  update profiles set role = p_role where id = p_user and role <> 'admin';
+  if not found then perform _fail('Não é possível mudar o papel desta conta.'); end if;
+  perform _log(me.id, 'set_role_' || p_role, p_user::text);
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.admin_ban(p_user uuid, p_banned boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin();
+begin
+  update profiles set banned = p_banned where id = p_user and role <> 'admin';
+  if not found then perform _fail('Não é possível suspender esta conta.'); end if;
+  perform _log(me.id, case when p_banned then 'ban_user' else 'unban_user' end, p_user::text);
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Permissões das funções: só as públicas (sem "_") ficam disponíveis ao app.
+-- ---------------------------------------------------------------------
+do $$
+declare f record;
+begin
+  for f in select p.oid::regprocedure as sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' loop
+    execute format('revoke all on function %s from public, anon', f.sig);
+    if left(f.proname, 1) = '_' then execute format('revoke all on function %s from authenticated', f.sig);
+    else execute format('grant execute on function %s to authenticated', f.sig); end if;
+  end loop;
+end $$;
+-- _visible é usada dentro de funções do próprio dono; nada mais precisa ser exposto.
+
+-- ---------------------------------------------------------------------
+-- Storage (fotos e arquivos)
+--  posts:   público por link (nomes aleatórios, sem dados de quem enviou)
+--  avatars: público
+--  chat:    privado, só as duas pessoas da conversa (pasta = número da conversa)
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
+  ('posts', 'posts', true, 20971520, array['image/jpeg','image/png','image/webp','image/gif','application/pdf','application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/plain']),
+  ('chat', 'chat', false, 20971520, null),
+  ('avatars', 'avatars', true, 5242880, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+update storage.buckets set allowed_mime_types = (select allowed_mime_types from storage.buckets where id = 'posts') where id = 'chat';
+
+drop policy if exists "m posts upload" on storage.objects;
+create policy "m posts upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'posts' and name !~ '/');
+drop policy if exists "m avatars upload" on storage.objects;
+create policy "m avatars upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "m chat upload" on storage.objects;
+create policy "m chat upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'chat' and public.is_participant((storage.foldername(name))[1]));
+drop policy if exists "m chat read" on storage.objects;
+create policy "m chat read" on storage.objects for select to authenticated
+  using (bucket_id = 'chat' and public.is_participant((storage.foldername(name))[1]));
+grant execute on function public.is_participant(text) to authenticated;

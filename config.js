@@ -5,8 +5,8 @@
 //  NUNCA coloque aqui a "service_role" / "secret key".
 // =====================================================================
 window.M_CONFIG = {
-  supabaseUrl: 'https://COLE_AQUI.supabase.co',
-  supabaseAnonKey: 'COLE_AQUI',
+  supabaseUrl: 'https://awsvceqysbztbtpkulce.supabase.co',
+  supabaseAnonKey: 'sb_publishable_i5CYrNDcSapdX82MTJTHOg_oFy7XKL1',
   appName: 'M',
   // Mude para true depois de ligar o Google em Authentication > Sign In / Providers.
   googleLogin: false,

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>M · Rede de estudantes de medicina</title>
-<meta name="description" content="Resumos, provas, enquetes e conversas entre estudantes de medicina do Paraguai.">
+<meta name="description" content="Resumos, materiais de estudo, enquetes e conversas entre estudantes de medicina do Paraguai.">
 <meta name="theme-color" content="#7a3ff0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="same-origin">
@@ -24,7 +24,7 @@
   <div class="stage" id="orbit" aria-label="Estudantes girando ao redor do logo"></div>
   <div class="hero">
     <h1>Sua turma de medicina, num só lugar</h1>
-    <p>Resumos, provas, enquetes e conversas entre estudantes de medicina do Paraguai.</p>
+    <p>Resumos, materiais de estudo, enquetes e conversas entre estudantes de medicina do Paraguai.</p>
     <div class="cta">
       <a class="btn" href="#entrar" data-a="mode" data-m="1">Criar conta</a>
       <a class="btn gh" href="#entrar" data-a="mode" data-m="0">Já tenho conta</a>
@@ -35,7 +35,7 @@
 </section>
 
 <section class="scr" id="s-entrar" hidden>
-  <div class="top"><a class="ib" href="#inicio" aria-label="Voltar" data-i="back"></a><span class="lg">M</span><h2 id="lgT">Entrar</h2></div>
+  <div class="top"><a class="ib" href="#inicio" data-a="back" aria-label="Voltar" data-i="back"></a><span class="lg">M</span><h2 id="lgT">Entrar</h2></div>
   <form class="lgn" id="lgForm" novalidate>
     <div class="seg"><button type="button" data-a="mode" data-m="0" id="m0">Entrar</button><button type="button" data-a="mode" data-m="1" id="m1">Criar conta</button></div>
     <label class="fld su" id="fNome">Nome<input id="nome" type="text" autocomplete="name" maxlength="60"></label>
@@ -69,7 +69,8 @@
 
 <section class="scr" id="s-feed" hidden>
   <div class="top"><span class="lg">M</span><h2>Início</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
-  <a class="cmp" href="#novo" id="cmpAv"><span>Compartilhe uma dúvida, resumo ou prova…</span></a>
+  <button class="newp" id="newPill" data-a="feedNew" hidden></button>
+  <a class="cmp" href="#novo" id="cmpAv"><span>Compartilhe uma dúvida, um resumo ou uma dica…</span></a>
   <div id="olWrap" hidden><div class="olh"><span>Online agora</span><a href="#turma">Ver todos</a></div><div class="olst" id="olS"></div></div>
   <div id="feedL"></div>
 </section>
@@ -95,7 +96,7 @@
 </section>
 
 <section class="scr" id="s-novo" hidden>
-  <div class="top"><a class="ib" href="#feed" aria-label="Cancelar" data-i="x"></a><h2>Nova publicação</h2><button class="btn sm" data-a="pub" id="pubB">Publicar</button></div>
+  <div class="top"><a class="ib" href="#feed" data-a="back" aria-label="Cancelar" data-i="x"></a><h2>Nova publicação</h2><button class="btn sm" data-a="pub" id="pubB">Publicar</button></div>
   <div class="nv">
     <div class="types" id="types"></div>
     <label class="fld"><span id="txtL">Texto</span><textarea id="txt" placeholder="Escreva aqui…" maxlength="5000"></textarea></label>
@@ -125,13 +126,14 @@
 </section>
 
 <section class="scr" id="s-conversa" hidden>
-  <div class="top"><a class="ib" href="#chat" aria-label="Voltar" data-i="back"></a><div class="cv-h" id="cvH"></div><button class="tmr" data-a="timer" id="tmrB"></button></div>
+  <div class="top"><a class="ib" href="#chat" data-a="back" aria-label="Voltar" data-i="back"></a><div class="cv-h" id="cvH"></div><button class="tmr" data-a="timer" id="tmrB"></button></div>
   <div class="pv"><span data-i="lock" data-s="14"></span>Conversa protegida. No app de celular, capturas de tela serão avisadas.</div>
+  <div id="cvO"></div>
   <div class="msgs" id="msgs"></div>
   <form class="cbar" id="cbar">
     <label class="ib" aria-label="Enviar arquivo"><span data-i="clip"></span><input type="file" id="cf" hidden accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></label>
-    <label class="ib" aria-label="Enviar foto"><span data-i="image"></span><input type="file" id="cim" hidden accept="image/*"></label>
-    <input type="text" id="cin" placeholder="Mensagem" aria-label="Mensagem" autocomplete="off" maxlength="4000">
+    <label class="ib" aria-label="Enviar foto"><span data-i="image"></span><input type="file" id="cim" hidden accept="image/jpeg,image/png,image/webp,image/gif"></label>
+    <input type="text" id="cin" placeholder="Mensagem" aria-label="Mensagem" autocomplete="off" maxlength="4000" enterkeyhint="send">
     <button class="send" type="submit" aria-label="Enviar" data-i="send"></button>
   </form>
 </section>
@@ -142,17 +144,17 @@
 </section>
 
 <section class="scr" id="s-editar" hidden>
-  <div class="top"><a class="ib" href="#perfil" aria-label="Voltar" data-i="back"></a><h2>Editar perfil</h2><button class="btn sm" data-a="saveProf">Salvar</button></div>
+  <div class="top"><a class="ib" href="#perfil" data-a="back" aria-label="Voltar" data-i="back"></a><h2>Editar perfil</h2><button class="btn sm" data-a="saveProf">Salvar</button></div>
   <form class="lgn" id="edF"></form>
 </section>
 
 <section class="scr" id="s-ajustes" hidden>
-  <div class="top"><a class="ib" href="#perfil" aria-label="Voltar" data-i="back"></a><h2>Configurações</h2></div>
+  <div class="top"><a class="ib" href="#perfil" data-a="back" aria-label="Voltar" data-i="back"></a><h2>Configurações</h2></div>
   <div id="cfgL"></div>
 </section>
 
 <section class="scr" id="s-senha" hidden>
-  <div class="top"><a class="ib" href="#ajustes" aria-label="Voltar" data-i="back"></a><h2 id="pwT">Senha e segurança</h2></div>
+  <div class="top"><a class="ib" href="#ajustes" data-a="back" aria-label="Voltar" data-i="back"></a><h2 id="pwT">Senha e segurança</h2></div>
   <form class="lgn" id="pwF">
     <label class="fld" id="pwCur">Senha atual<input type="password" id="pw0" autocomplete="current-password"></label>
     <label class="fld">Nova senha<input type="password" id="pw1" autocomplete="new-password"><small class="mut">Pelo menos 8 caracteres. As outras sessões serão desconectadas.</small></label>
@@ -161,26 +163,51 @@
 </section>
 
 <section class="scr" id="s-selo" hidden>
-  <div class="top"><a class="ib" href="#ajustes" aria-label="Voltar" data-i="back"></a><h2>Selo de verificado</h2></div>
+  <div class="top"><a class="ib" href="#ajustes" data-a="back" aria-label="Voltar" data-i="back"></a><h2>Selo de verificado</h2></div>
   <div class="sl" id="seloC"></div>
 </section>
 
 <section class="scr" id="s-admin" hidden>
-  <div class="top"><a class="ib" href="#ajustes" aria-label="Voltar" data-i="back"></a><h2>Painel de moderação</h2></div>
+  <div class="top"><a class="ib" href="#ajustes" data-a="back" aria-label="Voltar" data-i="back"></a><h2>Painel de moderação</h2></div>
   <div class="at" id="atB"></div>
   <div id="admC"></div>
 </section>
 
-<nav class="nav" id="nav" hidden>
-  <a href="#feed" data-n="feed" aria-label="Início" data-i="home" data-s="26"></a>
-  <a href="#turma" data-n="turma" aria-label="Comunidade" data-i="users" data-s="26"></a>
-  <a href="#novo" class="plus" aria-label="Publicar"><span data-i="plus"></span></a>
-  <a href="#chat" data-n="chat" aria-label="Mensagens"><span data-i="chat" data-s="26"></span><i class="bd" id="navBd" hidden></i></a>
-  <a href="#perfil" data-n="perfil" aria-label="Perfil" id="navMe"></a>
+<section class="scr" id="s-loja" hidden>
+  <div class="top"><span class="lg">M</span><h2>Materiais de estudo</h2></div>
+  <div class="sg sg3" id="shT"></div>
+  <div id="shX">
+    <label class="srch"><span data-i="search"></span><input type="search" id="shq" placeholder="Buscar por título ou matéria" aria-label="Buscar materiais" autocomplete="off" enterkeyhint="search"></label>
+    <div class="chips" id="shC"></div>
+  </div>
+  <div id="shL"></div>
+</section>
+
+<section class="scr" id="s-material" hidden>
+  <div class="top"><a class="ib" href="#loja" data-a="back" aria-label="Voltar" data-i="back"></a><h2>Material</h2><button class="ib" data-a="lMore" aria-label="Mais opções" data-i="more"></button></div>
+  <div id="mtC"></div>
+  <div class="buy" id="mtB" hidden></div>
+</section>
+
+<section class="scr" id="s-anunciar" hidden>
+  <div class="top"><a class="ib" href="#loja" data-a="back" aria-label="Cancelar" data-i="x"></a><h2 id="anT">Anunciar material</h2><button class="btn sm" data-a="anPub" id="anB">Publicar</button></div>
+  <form class="nv" id="anF" novalidate></form>
+</section>
+
+<a class="fab" id="fab" href="#novo" hidden><span data-i="plus" data-s="22"></span><b id="fabT">Publicar</b></a>
+
+<nav class="nav" id="nav" hidden aria-label="Navegação principal">
+  <a href="#feed" data-n="feed"><span data-i="home" data-s="24"></span><b>Início</b><i class="bd" id="bdFeed" hidden></i></a>
+  <a href="#turma" data-n="turma"><span data-i="users" data-s="24"></span><b>Comunidade</b></a>
+  <a href="#loja" data-n="loja"><span data-i="bag" data-s="24"></span><b>Materiais</b><i class="bd" id="bdLoja" hidden></i></a>
+  <a href="#chat" data-n="chat"><span data-i="chat" data-s="24"></span><b>Mensagens</b><i class="bd n" id="navBd" hidden></i></a>
+  <a href="#perfil" data-n="perfil"><span id="navMe"></span><b>Perfil</b></a>
 </nav>
 </div>
 
 <div class="shw" id="shw" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="lbx" id="lbx" hidden role="dialog" aria-label="Foto ampliada"><button class="ib" data-a="lbxClose" aria-label="Fechar" data-i="x"></button><img id="lbxI" alt="Foto ampliada"></div>
+<div class="offl" id="offl" hidden role="status">Sem internet. Tentando reconectar…</div>
 <div class="toast" id="toast" hidden role="status"></div>
 <script src="vendor-supabase.js"></script>
 <script src="config.js"></script>

@@ -1,7 +1,7 @@
 {
   "name": "M · Rede de estudantes de medicina",
   "short_name": "M",
-  "description": "Resumos, provas, enquetes e conversas entre estudantes de medicina do Paraguai.",
+  "description": "Resumos, materiais de estudo, enquetes e conversas entre estudantes de medicina do Paraguai.",
   "lang": "pt-BR",
   "start_url": "./#feed",
   "scope": "./",

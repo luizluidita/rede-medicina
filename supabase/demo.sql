@@ -127,3 +127,58 @@ begin
 
   raise notice 'Pronto! 12 estudantes de exemplo criados. Senha de todos: demo1234';
 end $$;
+
+-- =====================================================================
+--  Materiais de estudo de EXEMPLO (loja). Pode rodar mesmo que os
+--  estudantes de exemplo já existam: só cria os anúncios se faltarem.
+-- =====================================================================
+do $$
+declare
+  t bigint := public._now(); h bigint := 3600000; d bigint := 86400000;
+  ana uuid; lucas uuid; camila uuid; diego uuid; julia uuid; sofia uuid; laura uuid; thiago uuid; matias uuid;
+  l1 bigint; l2 bigint; l3 bigint; l4 bigint; l5 bigint; l6 bigint; o bigint;
+  lnk text := 'https://exemplo.com/material-de-exemplo';
+begin
+  select id into ana from auth.users where email = 'ana@exemplo.com';
+  if ana is null then raise notice 'Rode primeiro a parte de cima (estudantes de exemplo).'; return; end if;
+  if exists (select 1 from public.listings l join auth.users u on u.id = l.user_id where u.email like '%@exemplo.com') then
+    raise notice 'Os materiais de exemplo já existem.'; return;
+  end if;
+  select id into lucas from auth.users where email = 'lucas@exemplo.com';
+  select id into camila from auth.users where email = 'camila@exemplo.com';
+  select id into diego from auth.users where email = 'diego@exemplo.com';
+  select id into julia from auth.users where email = 'julia@exemplo.com';
+  select id into sofia from auth.users where email = 'sofia@exemplo.com';
+  select id into laura from auth.users where email = 'laura@exemplo.com';
+  select id into thiago from auth.users where email = 'thiago@exemplo.com';
+  select id into matias from auth.users where email = 'matias@exemplo.com';
+
+  insert into public.listings(user_id, category, title, description, subject, price, preview_text, link_url, created_at, updated_at) values
+    (ana, 'resumo', 'Resumo de Farmacologia I: antibióticos', 'Todas as classes de antibióticos em tabelas: mecanismo de ação, espectro, efeitos adversos e macetes para a prova. 18 páginas em PDF, feito por mim durante o 4º semestre.', 'Farmacologia', 35000, 'Sumário: 1. Beta-lactâmicos  2. Aminoglicosídeos  3. Macrolídeos  4. Quinolonas  5. Sulfas  6. Tabela-resumo de espectro', lnk, t - 3 * d, t - 3 * d) returning id into l1;
+  insert into public.listings(user_id, category, title, description, subject, price, preview_text, link_url, created_at, updated_at) values
+    (lucas, 'mapa', 'Mapas mentais do ciclo cardíaco', '12 mapas mentais coloridos de Fisiologia Cardiovascular: ciclo cardíaco, curvas de pressão e volume, bulhas e ECG básico.', 'Fisiologia', 25000, 'Inclui um mapa de revisão rápida para a véspera da prova.', lnk, t - 2 * d, t - 2 * d) returning id into l2;
+  insert into public.listings(user_id, category, title, description, subject, price, preview_text, link_url, created_at, updated_at) values
+    (julia, 'questoes', '120 questões comentadas de Anatomia', 'Questões no estilo das provas, que eu mesma escrevi, com comentário em cada alternativa. Membro superior, inferior e tórax.', 'Anatomia', 50000, 'Exemplo: Qual nervo é lesado na fratura do colo cirúrgico do úmero? Comentário: nervo axilar, que contorna o colo cirúrgico junto com a artéria circunflexa posterior.', lnk, t - 30 * h, t - 30 * h) returning id into l3;
+  insert into public.listings(user_id, category, title, description, subject, price, anon, anon_faculty, preview_text, link_url, created_at, updated_at) values
+    (thiago, 'flashcards', 'Flashcards de Bioquímica (Anki)', 'Baralho com 400 cartões das vias metabólicas: glicólise, ciclo de Krebs, beta-oxidação e ciclo da ureia.', 'Bioquímica', 30000, true, 'UNINORTE', 'Cartões com imagem das vias e perguntas de enzima reguladora.', lnk, t - 20 * h, t - 20 * h) returning id into l4;
+  insert into public.listings(user_id, category, title, description, subject, price, preview_text, link_url, created_at, updated_at) values
+    (laura, 'videoaula', 'Aula gravada: como interpretar hemograma', 'Aula de 50 minutos que gravei para a monitoria, com casos comentados de anemia, leucocitose e plaquetopenia.', 'Semiologia', 40000, 'Roteiro: série vermelha, série branca, plaquetas e 6 casos.', lnk, t - 8 * h, t - 8 * h) returning id into l5;
+  insert into public.listings(user_id, category, title, description, subject, price, created_at, updated_at) values
+    (diego, 'monitoria', 'Monitoria de Fisiologia (1 hora)', 'Aula particular por chamada de vídeo ou na biblioteca. Tiro dúvidas e reviso o conteúdo da sua prova. Combinamos o horário pelo chat.', 'Fisiologia', 80000, t - 5 * h, t - 5 * h) returning id into l6;
+
+  -- Compras já liberadas e avaliadas (para os anúncios terem reputação)
+  insert into public.orders(listing_id, buyer_id, seller_id, price, status, payment_status, created_at, released_at) values (l1, sofia, ana, 35000, 'released', 'confirmed_by_seller', t - 2 * d, t - 2 * d + h) returning id into o;
+  insert into public.listing_reviews(order_id, listing_id, buyer_id, seller_id, stars, text, created_at) values (o, l1, sofia, ana, 5, 'Salvou minha prova. As tabelas são muito claras.', t - d);
+  insert into public.orders(listing_id, buyer_id, seller_id, price, status, payment_status, created_at, released_at) values (l1, matias, ana, 35000, 'released', 'confirmed_by_seller', t - 2 * d, t - 2 * d + h) returning id into o;
+  insert into public.listing_reviews(order_id, listing_id, buyer_id, seller_id, stars, text, created_at) values (o, l1, matias, ana, 4, 'Bem completo. Senti falta de antifúngicos.', t - 20 * h);
+  insert into public.orders(listing_id, buyer_id, seller_id, price, status, payment_status, created_at, released_at) values (l1, camila, ana, 35000, 'released', 'confirmed_by_seller', t - d, t - d + h) returning id into o;
+  insert into public.listing_reviews(order_id, listing_id, buyer_id, seller_id, stars, text, created_at) values (o, l1, camila, ana, 5, '', t - 10 * h);
+  insert into public.orders(listing_id, buyer_id, seller_id, price, status, payment_status, created_at, released_at) values (l2, sofia, lucas, 25000, 'released', 'confirmed_by_seller', t - d, t - d + h) returning id into o;
+  insert into public.listing_reviews(order_id, listing_id, buyer_id, seller_id, stars, text, created_at) values (o, l2, sofia, lucas, 5, 'Mapas lindos e fáceis de revisar.', t - 12 * h);
+  insert into public.orders(listing_id, buyer_id, seller_id, price, status, payment_status, created_at, released_at) values (l3, lucas, julia, 50000, 'released', 'confirmed_by_seller', t - d, t - d + h) returning id into o;
+  insert into public.listing_reviews(order_id, listing_id, buyer_id, seller_id, stars, text, created_at) values (o, l3, lucas, julia, 4, 'Comentários muito bons.', t - 6 * h);
+  insert into public.orders(listing_id, buyer_id, seller_id, price, status, payment_status, created_at, released_at) values (l6, camila, diego, 80000, 'released', 'confirmed_by_seller', t - 4 * h, t - 3 * h) returning id into o;
+  insert into public.listing_reviews(order_id, listing_id, buyer_id, seller_id, stars, text, created_at) values (o, l6, camila, diego, 5, 'Explica com calma e manda bem nos exemplos.', t - 2 * h);
+
+  raise notice 'Pronto! 6 materiais de exemplo criados na loja.';
+end $$;

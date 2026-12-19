@@ -24,6 +24,7 @@ function pt(e) {
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Sem conexão com o servidor. Confira sua internet.';
   if (/maximum allowed size|Payload too large|exceeded/i.test(m)) return `Arquivo grande demais. O limite é ${C.maxFileMb || 20} MB.`;
   if (/mime type|invalid_mime/i.test(m)) return 'Tipo de arquivo não aceito. Use foto, PDF, Word, PowerPoint ou Excel.';
+  if (/Could not find the function|PGRST202|schema cache/i.test(m)) return 'Esta parte do app ainda não foi ativada no servidor. Rode o arquivo supabase/schema.sql atualizado no Supabase.';
   return m;
 }
 async function rpc(fn, args) {
@@ -61,6 +62,32 @@ function publicFile(f, bucket) {
   f.url = s.getPublicUrl(f.path).data.publicUrl;
   f.dl = s.getPublicUrl(f.path, { download: f.name }).data.publicUrl;
   return f;
+}
+// Loja: capa pública (bucket posts) e arquivo do material com link temporário (bucket shop, privado).
+function fixListing(l) {
+  if (l && l.cover) l.cover_url = sb.storage.from('posts').getPublicUrl(l.cover).data.publicUrl;
+  return l;
+}
+const fixListings = l => (l || []).map(fixListing);
+async function fixListingFull(l) {
+  fixListing(l);
+  const f = l && l.access && l.access.file;
+  if (f && f.path) {
+    const s = sb.storage.from('shop');
+    const [a, b] = await Promise.all([s.createSignedUrl(f.path, 3600), s.createSignedUrl(f.path, 3600, { download: f.name })]);
+    f.url = a.data && a.data.signedUrl; f.dl = b.data && b.data.signedUrl;
+  }
+  return l;
+}
+const fixOrder = o => { if (o && o.listing) fixListing(o.listing); return o; };
+const fixConv = c => { (c.orders || []).forEach(fixOrder); return c; };
+// Monta o anúncio a partir do formulário (envia capa e arquivo antes).
+async function listingBody(fd) {
+  const p = JSON.parse(fd.get('data') || '{}');
+  const cover = fd.get('cover'), file = fd.get('file');
+  if (cover && cover.size) p.cover = await upload('posts', '', cover, true);
+  if (file && file.size) p.file = await upload('shop', rid(), file, false);
+  return p;
 }
 const fixPost = p => { if (p && p.file) publicFile(p.file, 'posts'); return p; };
 const fixPosts = l => (l || []).map(fixPost);
@@ -143,7 +170,11 @@ const routes = [
   ['DELETE', /^\/me\/verify-request$/, () => rpc('request_verify', { p_cancel: true })],
   ['GET', /^\/me\/anon-posts$/, async () => fixPosts(await rpc('my_posts', { p_kind: 'anon' }))],
   ['GET', /^\/me\/saved$/, async () => fixPosts(await rpc('my_posts', { p_kind: 'saved' }))],
-  ['GET', /^\/ping$/, () => rpc('ping')],
+  // Novidades. Se o banco ainda for o antigo (sem a loja), cai no formato anterior.
+  ['GET', /^\/ping$/, async (m, b, q) => {
+    try { return await rpc('ping', { p_feed_seen: num(q.get('feed')), p_shop_seen: num(q.get('shop')) }); }
+    catch (e) { if (e.status === 401) throw e; return rpc('ping'); }
+  }],
 
   // Publicações
   ['GET', /^\/posts$/, async (m, b, q) => { const d = await rpc('feed', { p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
@@ -169,13 +200,13 @@ const routes = [
   ['GET', /^\/ranking$/, async (m, b, q) => fixPosts(await rpc('ranking', { p_period: q.get('period') || 'week' }))],
 
   // Perfis e comunidade
-  ['GET', /^\/users\/([^/]+)$/, async ([, id]) => { const d = await rpc('get_profile', { p_key: decodeURIComponent(id) }); d.posts = fixPosts(d.posts); return d; }],
+  ['GET', /^\/users\/([^/]+)$/, async ([, id]) => { const d = await rpc('get_profile', { p_key: decodeURIComponent(id) }); d.posts = fixPosts(d.posts); d.listings = fixListings(d.listings); return d; }],
   ['GET', /^\/users$/, (m, b, q) => rpc('list_users', { p_filter: q.get('filter') || '', p_q: q.get('q') || '' })],
 
   // Chat
-  ['GET', /^\/conversations$/, () => rpc('list_conversations')],
+  ['GET', /^\/conversations$/, async () => (await rpc('list_conversations')).map(fixConv)],
   ['POST', /^\/conversations$/, (m, b) => rpc('open_conversation', { p_user: b.user_id })],
-  ['GET', /^\/conversations\/(\d+)$/, ([, id]) => rpc('get_conversation', { p_id: +id })],
+  ['GET', /^\/conversations\/(\d+)$/, async ([, id]) => fixConv(await rpc('get_conversation', { p_id: +id }))],
   ['GET', /^\/conversations\/(\d+)\/messages$/, async ([, id], b, q) => { const d = await rpc('get_messages', { p_id: +id, p_after: num(q.get('after')) || 0 }); await fixMessages(d.messages); return d; }],
   ['POST', /^\/conversations\/(\d+)\/messages$/, async ([, id], fd) => {
     const file = fd.get('file');
@@ -187,7 +218,26 @@ const routes = [
   ['POST', /^\/conversations\/(\d+)\/timer$/, ([, id], b) => rpc('set_timer', { p_id: +id, p_seconds: b.seconds })],
   ['DELETE', /^\/messages\/(\d+)$/, ([, id]) => rpc('delete_message', { p_id: +id })],
 
+  // Loja: Materiais de estudo
+  ['GET', /^\/shop$/, async (m, b, q) => {
+    const d = await rpc('shop_list', { p: { category: q.get('category') || '', q: q.get('q') || '', sort: q.get('sort') || 'new', before: num(q.get('before')) } });
+    d.items = fixListings(d.items); return d;
+  }],
+  ['GET', /^\/shop\/mine\/purchases$/, async () => (await rpc('shop_mine', { p_kind: 'purchases' })).map(fixOrder)],
+  ['GET', /^\/shop\/mine\/sales$/, async () => { const d = await rpc('shop_mine', { p_kind: 'sales' }); d.orders.forEach(fixOrder); fixListings(d.listings); return d; }],
+  ['GET', /^\/shop\/(\d+)$/, async ([, id]) => fixListingFull(await rpc('shop_get', { p_id: +id }))],
+  ['POST', /^\/shop$/, async (m, fd) => fixListingFull(await rpc('shop_save', { p: await listingBody(fd) }))],
+  ['PATCH', /^\/shop\/(\d+)$/, async ([, id], fd) => fixListingFull(await rpc('shop_save', { p: fd instanceof FormData ? await listingBody(fd) : fd, p_id: +id }))],
+  ['DELETE', /^\/shop\/(\d+)$/, ([, id]) => rpc('shop_remove', { p_id: +id })],
+  ['POST', /^\/shop\/(\d+)\/order$/, async ([, id]) => fixOrder(await rpc('shop_order', { p_id: +id }))],
+  ['POST', /^\/shop\/(\d+)\/report$/, ([, id], b) => rpc('shop_report', { p_id: +id, p_reason: b.reason })],
+  ['POST', /^\/orders\/(\d+)\/(release|refuse|cancel)$/, async ([, id, a]) => fixOrder(await rpc('shop_order_action', { p_order: +id, p_action: a }))],
+  ['POST', /^\/orders\/(\d+)\/review$/, async ([, id], b) => fixListingFull(await rpc('shop_review', { p_order: +id, p_stars: b.stars, p_text: b.text || '' }))],
+
   // Moderação
+  ['GET', /^\/admin\/shop\/reports$/, async () => Promise.all((await rpc('admin_shop_reports')).map(async r => { await fixListingFull(r.listing); return r; }))],
+  ['POST', /^\/admin\/shop\/(\d+)\/(hide|restore|remove)$/, ([, id, a]) => rpc('admin_shop_moderate', { p_id: +id, p_action: a })],
+  ['POST', /^\/admin\/shop\/(\d+)\/reveal$/, ([, id]) => rpc('admin_shop_reveal', { p_id: +id })],
   ['GET', /^\/admin\/summary$/, () => rpc('admin_summary')],
   ['GET', /^\/admin\/reports$/, async () => (await rpc('admin_reports')).map(r => { fixPost(r.post); return r; })],
   ['POST', /^\/admin\/posts\/(\d+)\/(hide|restore|remove)$/, ([, id, a]) => rpc('admin_moderate', { p_id: +id, p_action: a })],

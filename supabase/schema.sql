@@ -120,8 +120,7 @@ create table if not exists public.conversations (
   b_id uuid not null references public.profiles(id),
   timer_seconds int not null default 0,
   last_at bigint not null,
-  created_at bigint not null,
-  unique (a_id, b_id)
+  created_at bigint not null
 );
 create table if not exists public.messages (
   id bigint generated always as identity primary key,
@@ -146,11 +145,86 @@ create table if not exists public.audit_log (
   created_at bigint not null
 );
 
+-- Loja de materiais de estudo
+create table if not exists public.listings (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id),
+  category text not null check (category in ('resumo','mapa','questoes','flashcards','videoaula','monitoria','outro')),
+  title text not null,
+  description text not null default '',
+  subject text not null default '',
+  price bigint not null check (price > 0),
+  currency text not null default 'PYG',
+  anon boolean not null default false,
+  anon_faculty text not null default '',
+  preview_text text not null default '',
+  cover_path text,
+  file_path text, file_name text, file_size bigint, file_mime text,
+  link_url text,
+  status text not null default 'active' check (status in ('active','paused','removed')),
+  hidden boolean not null default false,
+  hidden_reason text not null default '',
+  reviewed boolean not null default false,
+  created_at bigint not null,
+  updated_at bigint not null
+);
+create index if not exists listings_user on public.listings(user_id);
+-- Pedido de compra. payment_method 'direct' = combinado pelo chat (v1).
+-- Para pagamento dentro do app: payment_method 'pagopar'/'bancard', payment_ref
+-- (código da transação) e fee_amount (comissão do app, ver settings.shop_fee_percent).
+create table if not exists public.orders (
+  id bigint generated always as identity primary key,
+  listing_id bigint not null references public.listings(id),
+  buyer_id uuid not null references public.profiles(id),
+  seller_id uuid not null references public.profiles(id),
+  price bigint not null,
+  currency text not null default 'PYG',
+  status text not null default 'pending' check (status in ('pending','released','cancelled')),
+  cancelled_by text not null default '',
+  payment_method text not null default 'direct',
+  payment_status text not null default 'unconfirmed',
+  payment_ref text,
+  fee_amount bigint not null default 0,
+  conv_id bigint references public.conversations(id),
+  buyer_seen boolean not null default true,
+  created_at bigint not null,
+  released_at bigint,
+  cancelled_at bigint
+);
+create unique index if not exists orders_one_open on public.orders(listing_id, buyer_id) where status <> 'cancelled';
+create index if not exists orders_seller on public.orders(seller_id, status);
+create index if not exists orders_buyer on public.orders(buyer_id);
+create table if not exists public.listing_reviews (
+  order_id bigint primary key references public.orders(id),
+  listing_id bigint not null references public.listings(id),
+  buyer_id uuid not null references public.profiles(id),
+  seller_id uuid not null references public.profiles(id),
+  stars int not null check (stars between 1 and 5),
+  text text not null default '',
+  created_at bigint not null
+);
+create index if not exists listing_reviews_listing on public.listing_reviews(listing_id);
+create table if not exists public.listing_reports (
+  id bigint generated always as identity primary key,
+  listing_id bigint not null references public.listings(id),
+  user_id uuid not null references public.profiles(id),
+  reason text not null,
+  status text not null default 'open',
+  created_at bigint not null,
+  unique (listing_id, user_id)
+);
+-- Conversa de pedido em anúncio anônimo: uma por anúncio, e o vendedor (anon_id)
+-- aparece para o comprador como "Vendedor anônimo".
+alter table public.conversations add column if not exists listing_id bigint references public.listings(id);
+alter table public.conversations add column if not exists anon_id uuid references public.profiles(id);
+alter table public.conversations drop constraint if exists conversations_a_id_b_id_key;
+create unique index if not exists conversations_pair on public.conversations (a_id, b_id, coalesce(listing_id, 0));
+
 -- RLS ligado em tudo, sem políticas: acesso só pelas funções.
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','posts','poll_options','poll_votes','reactions','fofocas','comments','reports','saved','conversations','messages','settings','audit_log'] loop
+  foreach t in array array['profiles','posts','poll_options','poll_votes','reactions','fofocas','comments','reports','saved','conversations','messages','settings','audit_log','listings','orders','listing_reviews','listing_reports'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -368,10 +442,23 @@ begin
   return get_me();
 end $$;
 
-create or replace function public.ping() returns jsonb language plpgsql security definer set search_path = public as $$
+-- Ponto de novidades: o app manda até onde a pessoa já viu (feed e loja) e
+-- recebe o que há de novo desde então, além de mensagens e pedidos.
+drop function if exists public.ping();
+create or replace function public.ping(p_feed_seen bigint default null, p_shop_seen bigint default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me();
 begin
-  return jsonb_build_object('unread', (get_me()->>'unread')::int, 't', _now());
+  return jsonb_build_object('t', _now(),
+    'unread', (select count(*) from messages m join conversations c on c.id = m.conv_id
+      where (c.a_id = me.id or c.b_id = me.id) and m.sender_id <> me.id and m.kind = 'msg' and m.read_at is null and m.deleted_at is null),
+    'feed_top', coalesce((select max(id) from posts where not removed), 0),
+    'feed_new', case when p_feed_seen is null then 0 else
+      (select count(*) from (select 1 from posts where id > p_feed_seen and not removed and not hidden and user_id <> me.id limit 99) x) end,
+    'shop_top', coalesce((select max(id) from listings), 0),
+    'shop_new', case when p_shop_seen is null then 0 else
+      (select count(*) from (select 1 from listings l where l.id > p_shop_seen and l.user_id <> me.id and _listing_open(l) limit 99) x) end,
+    'shop_orders', (select count(*) from orders where seller_id = me.id and status = 'pending'),
+    'shop_released', (select count(*) from orders where buyer_id = me.id and status = 'released' and not buyer_seen));
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -547,6 +634,8 @@ begin
   return jsonb_build_object(
     'user', _user(u, me) || jsonb_build_object('bio', u.bio),
     'stats', jsonb_build_object('posts', (select count(*) from posts where user_id = u.id and not anon and not removed), 'likes', _likes(u.id), 'rank', rk),
+    'seller_rating', _rating(null, u.id),
+    'listings', coalesce((select jsonb_agg(_listing(l, me) order by l.id desc) from (select * from listings l where l.user_id = u.id and not l.anon and (_listing_open(l) or (u.id = me.id and l.status <> 'removed')) order by id desc limit 60) l), '[]'),
     'posts', coalesce((select jsonb_agg(_post(p, me) order by p.id desc) from (select * from posts where user_id = u.id and not anon and not removed order by id desc limit 60) p), '[]'));
 end $$;
 
@@ -595,6 +684,29 @@ begin
   return c;
 end $$;
 
+-- A outra pessoa da conversa. Em pedido de anúncio anônimo, o vendedor fica oculto.
+create or replace function public._conv_other(c public.conversations, me public.profiles) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare other profiles; oid uuid := case when c.a_id = me.id then c.b_id else c.a_id end;
+begin
+  if c.anon_id is not null and c.anon_id = oid then
+    return jsonb_build_object('id', null, 'anon', true, 'name', 'Vendedor anônimo', 'username', '', 'semester', '', 'verified', false, 'role', 'user',
+      'avatar', null, 'presence', null, 'faculty', coalesce((select anon_faculty from listings where id = c.listing_id), ''));
+  end if;
+  select * into other from profiles where id = oid;
+  return _user(other, me);
+end $$;
+
+-- Dados da conversa ligados à loja: anúncio (se for conversa de anúncio anônimo) e pedidos em aberto.
+create or replace function public._conv_shop(c public.conversations, me public.profiles) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return jsonb_build_object(
+    'anon_me', c.anon_id is not null and c.anon_id = me.id,
+    'listing', (select jsonb_build_object('id', l.id, 'title', l.title) from listings l where l.id = c.listing_id),
+    'orders', coalesce((select jsonb_agg(_order(o, me) order by o.id) from orders o where o.conv_id = c.id and o.status = 'pending'), '[]'));
+end $$;
+
 -- Visível para os usuários: não apagada e dentro do tempo. No banco, tudo fica guardado.
 create or replace function public._visible(m public.messages) returns boolean language sql stable as
 $$ select m.deleted_at is null and (m.expires_at is null or m.expires_at > _now()) $$;
@@ -618,14 +730,13 @@ begin
 end $$;
 
 create or replace function public.list_conversations() returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _me(); out jsonb := '[]'; c conversations; last messages; other profiles; lm jsonb;
+declare me profiles := _me(); out jsonb := '[]'; c conversations; last messages; lm jsonb;
 begin
   for c in select * from conversations where a_id = me.id or b_id = me.id order by last_at desc loop
     select * into last from messages m where m.conv_id = c.id and _visible(m) order by m.id desc limit 1;
     continue when last.id is null;
-    select * into other from profiles where id = case when c.a_id = me.id then c.b_id else c.a_id end;
     lm := _msg(last, me);
-    out := out || jsonb_build_array(jsonb_build_object('id', c.id, 'other', _user(other, me), 'timer', c.timer_seconds, 'last_at', c.last_at,
+    out := out || jsonb_build_array(_conv_shop(c, me) || jsonb_build_object('id', c.id, 'other', _conv_other(c, me), 'timer', c.timer_seconds, 'last_at', c.last_at,
       'unread', (select count(*) from messages where conv_id = c.id and sender_id <> me.id and kind = 'msg' and read_at is null and deleted_at is null),
       'last', case when last.kind = 'sys' then lm->>'text' else (case when last.sender_id = me.id then 'Você: ' else '' end) ||
         coalesce(nullif(lm->>'text', ''), case when last.file_mime like 'image/%' then 'Foto' else last.file_name end, '') end));
@@ -640,16 +751,15 @@ begin
   if p_user = me.id then perform _fail('Você não pode conversar com você mesmo.'); end if;
   if not exists(select 1 from profiles where id = p_user and not banned) then perform _fail('Estudante não encontrado.'); end if;
   if me.id < p_user then a := me.id; b := p_user; else a := p_user; b := me.id; end if;
-  select id into cid from conversations where a_id = a and b_id = b;
+  select id into cid from conversations where a_id = a and b_id = b and listing_id is null;
   if cid is null then insert into conversations(a_id, b_id, last_at, created_at) values (a, b, _now(), _now()) returning id into cid; end if;
   return jsonb_build_object('id', cid);
 end $$;
 
 create or replace function public.get_conversation(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _me(); c conversations := _conv(p_id, me); other profiles;
+declare me profiles := _me(); c conversations := _conv(p_id, me);
 begin
-  select * into other from profiles where id = case when c.a_id = me.id then c.b_id else c.a_id end;
-  return jsonb_build_object('id', c.id, 'other', _user(other, me), 'timer', c.timer_seconds);
+  return _conv_shop(c, me) || jsonb_build_object('id', c.id, 'other', _conv_other(c, me), 'timer', c.timer_seconds);
 end $$;
 
 -- Ao ler, as temporárias começam a contar o tempo para sumir.
@@ -675,6 +785,7 @@ end $$;
 create or replace function public.set_timer(p_id bigint, p_seconds int) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); c conversations := _conv(p_id, me); lbl text; first text := split_part(me.name, ' ', 1);
 begin
+  if c.anon_id = me.id then first := 'O vendedor'; end if;  -- não revela o vendedor anônimo
   lbl := case p_seconds when 0 then null when 3600 then '1 hora' when 86400 then '24 horas' when 604800 then '7 dias' else 'x' end;
   if lbl = 'x' then perform _fail('Tempo inválido.'); end if;
   update conversations set timer_seconds = p_seconds where id = c.id;
@@ -806,6 +917,374 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- Loja: Materiais de estudo
+--  * O aluno anuncia um material feito por ele (ou monitoria) com preço.
+--  * Pagamento na v1: direto entre os alunos, combinado pelo chat. O vendedor
+--    libera o acesso quando recebe. A estrutura já prevê pagamento dentro do
+--    app (colunas payment_* e fee_amount em orders, função _release_order).
+--  * A compra é invisível para os outros alunos: só comprador e vendedor veem.
+--  * Anúncio anônimo: o vendedor não aparece no anúncio nem na conversa do
+--    pedido (aparece como "Vendedor anônimo"). A administração consegue
+--    identificar (admin_shop_reveal, registrado no audit_log).
+-- ---------------------------------------------------------------------
+create or replace function public._gs(n bigint) returns text language sql immutable as
+$$ select 'Gs. ' || replace(to_char(n, 'FM999,999,999,999'), ',', '.') $$;
+
+create or replace function public._shop_fee(price bigint) returns bigint language sql stable security definer set search_path = public as
+$$ select (price * coalesce((select value::numeric from settings where key = 'shop_fee_percent'), 0) / 100)::bigint $$;
+
+-- Reputação: média e quantidade de avaliações. Por anúncio ou por vendedor
+-- (por vendedor só conta anúncios NÃO anônimos, para não revelar ninguém).
+create or replace function public._rating(p_listing bigint, p_seller uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('avg', coalesce(round(avg(r.stars)::numeric, 1), 0), 'count', count(*))
+  from listing_reviews r join listings l on l.id = r.listing_id
+  where case when p_listing is not null then r.listing_id = p_listing else l.user_id = p_seller and not l.anon end
+$$;
+
+create or replace function public._listing(l public.listings, viewer public.profiles, detail boolean default false, moderation boolean default false) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare out jsonb; seller profiles; o orders; mine boolean := l.user_id = viewer.id; access boolean;
+begin
+  select * into o from orders where listing_id = l.id and buyer_id = viewer.id and status <> 'cancelled';
+  access := mine or o.status = 'released';
+  if not l.anon then select * into seller from profiles where id = l.user_id; end if;
+  out := jsonb_build_object(
+    'id', l.id, 'category', l.category, 'title', l.title, 'subject', l.subject, 'price', l.price, 'currency', l.currency,
+    'anon', l.anon, 'anon_faculty', case when l.anon then l.anon_faculty else '' end,
+    'seller', case when l.anon then null else _user(seller, viewer) end,
+    'cover', l.cover_path, 'rating', _rating(l.id, null), 'mine', mine, 'status', l.status, 'hidden', l.hidden,
+    'service', l.category = 'monitoria', 'has_file', l.file_path is not null, 'has_link', l.link_url is not null,
+    'my_order', case when o.id is null then null else jsonb_build_object('id', o.id, 'status', o.status, 'conv_id', o.conv_id,
+      'reviewed', exists(select 1 from listing_reviews where order_id = o.id)) end,
+    'created_at', l.created_at);
+  if mine then
+    out := out || jsonb_build_object(
+      'sales', (select count(*) from orders where listing_id = l.id and status = 'released'),
+      'pending', (select count(*) from orders where listing_id = l.id and status = 'pending'));
+  end if;
+  if detail then
+    out := out || jsonb_build_object('description', l.description, 'preview_text', l.preview_text,
+      'file_info', case when l.file_path is null then null else jsonb_build_object('name', l.file_name, 'size', l.file_size) end,
+      'seller_rating', case when l.anon then null else _rating(null, l.user_id) end,
+      'access', case when access or moderation then jsonb_build_object('file', _file(l.file_path, l.file_name, l.file_size, l.file_mime), 'link', l.link_url) end,
+      'my_review', (select jsonb_build_object('stars', r.stars, 'text', r.text) from listing_reviews r where r.order_id = o.id),
+      'reviews', coalesce((select jsonb_agg(jsonb_build_object('stars', r.stars, 'text', r.text, 'created_at', r.created_at) order by r.created_at desc)
+        from (select * from listing_reviews where listing_id = l.id order by created_at desc limit 30) r), '[]'));
+  end if;
+  return out;
+end $$;
+
+create or replace function public._order(o public.orders, viewer public.profiles) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare l listings; buyer profiles; seller boolean := o.seller_id = viewer.id;
+begin
+  select * into l from listings where id = o.listing_id;
+  if seller then select * into buyer from profiles where id = o.buyer_id; end if;
+  return jsonb_build_object('id', o.id, 'status', o.status, 'price', o.price, 'role', case when seller then 'seller' else 'buyer' end,
+    'conv_id', o.conv_id, 'created_at', o.created_at, 'released_at', o.released_at, 'cancelled_by', o.cancelled_by,
+    'payment_method', o.payment_method, 'seen', o.buyer_seen,
+    'reviewed', exists(select 1 from listing_reviews where order_id = o.id),
+    'buyer', case when seller then _user(buyer, viewer) end,
+    'listing', jsonb_build_object('id', l.id, 'title', l.title, 'category', l.category, 'cover', l.cover_path, 'service', l.category = 'monitoria',
+      'anon', l.anon, 'status', l.status));
+end $$;
+
+-- Anúncio visível na loja: ativo, não oculto e de conta não suspensa.
+create or replace function public._listing_open(l public.listings) returns boolean language sql stable security definer set search_path = public as
+$$ select l.status = 'active' and not l.hidden and not exists(select 1 from profiles where id = l.user_id and banned) $$;
+
+create or replace function public._get_listing(p_id bigint, me public.profiles) returns public.listings
+language plpgsql stable security definer set search_path = public as $$
+declare l listings;
+begin
+  select * into l from listings where id = p_id;
+  if l.id is null then perform _fail('Anúncio não encontrado.'); end if;
+  -- Removido, pausado ou oculto: só o dono e quem já comprou continuam vendo.
+  if not _listing_open(l) and l.user_id <> me.id and not _is_mod(me)
+     and not exists(select 1 from orders where listing_id = l.id and buyer_id = me.id and status = 'released') then
+    perform _fail('Este anúncio não está mais disponível.');
+  end if;
+  return l;
+end $$;
+
+create or replace function public.shop_list(p jsonb default '{}') returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); arr jsonb; cat text := coalesce(p->>'category', '');
+  q text := '%' || lower(replace(replace(btrim(coalesce(p->>'q', '')), '%', ''), '_', '')) || '%';
+  before bigint := coalesce((p->>'before')::bigint, 9223372036854775807);
+begin
+  perform _need_terms(me);
+  if coalesce(p->>'sort', 'new') = 'top' then
+    select coalesce(jsonb_agg(_listing(x.l, me) order by x.av desc, x.n desc, (x.l).id desc), '[]') into arr from (
+      select l, coalesce((select avg(stars) from listing_reviews r where r.listing_id = l.id), 0) av,
+        (select count(*) from listing_reviews r where r.listing_id = l.id) n
+      from listings l where _listing_open(l) and (cat = '' or l.category = cat)
+        and (lower(l.title) like q or lower(l.subject) like q or lower(l.description) like q)
+      order by av desc, n desc, l.id desc limit 40) x;
+    return jsonb_build_object('items', arr, 'more', false);
+  end if;
+  select coalesce(jsonb_agg(_listing(l, me) order by l.id desc), '[]') into arr from (
+    select * from listings l where _listing_open(l) and l.id < before and (cat = '' or l.category = cat)
+      and (lower(l.title) like q or lower(l.subject) like q or lower(l.description) like q)
+    order by l.id desc limit 20) l;
+  return jsonb_build_object('items', arr, 'more', jsonb_array_length(arr) = 20);
+end $$;
+
+create or replace function public.shop_get(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin return _listing(_get_listing(p_id, me), me, true); end $$;
+
+-- Cria (p_id nulo) ou edita um anúncio. Categoria e anonimato não mudam depois de criado.
+create or replace function public.shop_save(p jsonb, p_id bigint default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); l listings; f jsonb; c jsonb; v_price bigint; v_link text; v_anon boolean;
+begin
+  perform _need_terms(me);
+  if p_id is not null then
+    select * into l from listings where id = p_id and user_id = me.id and status <> 'removed';
+    if l.id is null then perform _fail('Anúncio não encontrado.'); end if;
+  else
+    l.category := coalesce(p->>'category', '');
+    if l.category not in ('resumo','mapa','questoes','flashcards','videoaula','monitoria','outro') then perform _fail('Escolha o tipo de material.'); end if;
+    if not coalesce((p->>'declared')::boolean, false) then
+      perform _fail('Confirme que o material foi feito por você e que não é prova oficial nem material de terceiros.');
+    end if;
+    v_anon := coalesce((p->>'anon')::boolean, false);
+    l.anon := v_anon;
+    l.anon_faculty := case when v_anon and coalesce((p->>'show_faculty')::boolean, false) then me.faculty else '' end;
+    l.status := 'active'; l.description := ''; l.subject := ''; l.preview_text := '';
+  end if;
+  if p ? 'title' or p_id is null then l.title := _clip(p->>'title', 80, 'O título'); end if;
+  if length(l.title) < 3 then perform _fail('Escreva um título para o anúncio.'); end if;
+  if p ? 'description' or p_id is null then l.description := _clip(p->>'description', 2000, 'A descrição'); end if;
+  if length(l.description) < 10 then perform _fail('Descreva o material em pelo menos uma frase.'); end if;
+  if p ? 'subject' then l.subject := _clip(p->>'subject', 40, 'A matéria'); end if;
+  if p ? 'preview_text' then l.preview_text := _clip(p->>'preview_text', 1500, 'A prévia'); end if;
+  if p ? 'price' or p_id is null then
+    begin v_price := (p->>'price')::bigint; exception when others then v_price := null; end;
+    if v_price is null or v_price < 1000 or v_price > 50000000 then perform _fail('Informe o preço em guaranis, de Gs. 1.000 a Gs. 50.000.000.'); end if;
+    l.price := v_price;
+  end if;
+  if p ? 'status' and p_id is not null then
+    if p->>'status' not in ('active','paused') then perform _fail('Situação inválida.'); end if;
+    l.status := p->>'status';
+  end if;
+  if p ? 'cover' then
+    c := p->'cover';
+    if c is null or c = 'null'::jsonb then l.cover_path := null;
+    else
+      if coalesce(c->>'mime', '') not like 'image/%' or coalesce(c->>'path', '') !~ '^[^/]+$' then perform _fail('A capa precisa ser uma foto.'); end if;
+      l.cover_path := left(c->>'path', 300);
+    end if;
+  end if;
+  if p ? 'file' and p->'file' <> 'null'::jsonb then
+    f := p->'file';
+    if coalesce(f->>'path', '') !~ '^[0-9a-f-]{36}/[^/]+$' then perform _fail('Arquivo inválido.'); end if;
+    l.file_path := left(f->>'path', 300); l.file_name := left(f->>'name', 160); l.file_size := (f->>'size')::bigint; l.file_mime := left(f->>'mime', 120);
+    l.link_url := null;
+  end if;
+  if p ? 'link' and coalesce(btrim(p->>'link'), '') <> '' then
+    v_link := btrim(p->>'link');
+    if v_link !~* '^https://[^\s]+$' or length(v_link) > 500 then perform _fail('O link precisa começar com https://'); end if;
+    l.link_url := v_link; l.file_path := null; l.file_name := null; l.file_size := null; l.file_mime := null;
+  end if;
+  if l.category <> 'monitoria' and l.file_path is null and l.link_url is null then
+    perform _fail('Envie o arquivo do material ou informe o link de acesso.');
+  end if;
+  if p_id is null then
+    insert into listings(user_id, category, title, description, subject, price, anon, anon_faculty, preview_text, cover_path,
+      file_path, file_name, file_size, file_mime, link_url, status, created_at, updated_at)
+    values (me.id, l.category, l.title, l.description, l.subject, l.price, l.anon, l.anon_faculty, l.preview_text, l.cover_path,
+      l.file_path, l.file_name, l.file_size, l.file_mime, l.link_url, 'active', _now(), _now())
+    returning * into l;
+  else
+    update listings set title = l.title, description = l.description, subject = l.subject, price = l.price, preview_text = l.preview_text,
+      cover_path = l.cover_path, file_path = l.file_path, file_name = l.file_name, file_size = l.file_size, file_mime = l.file_mime,
+      link_url = l.link_url, status = l.status, updated_at = _now() where id = l.id
+    returning * into l;
+  end if;
+  return _listing(l, me, true);
+end $$;
+
+-- Mensagem automática na conversa do pedido (nunca cita o nome do vendedor).
+create or replace function public._order_note(o public.orders, sender uuid, txt text) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if o.conv_id is not null then perform _add_msg(o.conv_id, sender, 'sys', txt, null, 0); end if;
+end $$;
+
+create or replace function public.shop_remove(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); l listings; o orders;
+begin
+  select * into l from listings where id = p_id and user_id = me.id and status <> 'removed';
+  if l.id is null then perform _fail('Anúncio não encontrado.'); end if;
+  update listings set status = 'removed', updated_at = _now() where id = l.id;  -- quem já comprou continua com acesso
+  for o in select * from orders where listing_id = l.id and status = 'pending' loop
+    update orders set status = 'cancelled', cancelled_by = 'seller', cancelled_at = _now() where id = o.id;
+    perform _order_note(o, me.id, 'Pedido cancelado: o anúncio “' || l.title || '” foi encerrado.');
+  end loop;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Pedido de compra: abre a conversa com o vendedor para combinar o pagamento.
+create or replace function public.shop_order(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); l listings := _get_listing(p_id, me); o orders; a uuid; b uuid; cid bigint;
+begin
+  perform _need_terms(me);
+  if l.user_id = me.id then perform _fail('Este anúncio é seu.'); end if;
+  select * into o from orders where listing_id = l.id and buyer_id = me.id and status <> 'cancelled';
+  if o.id is not null then return _order(o, me); end if;
+  if not _listing_open(l) then perform _fail('Este anúncio não está mais disponível.'); end if;
+  if me.id < l.user_id then a := me.id; b := l.user_id; else a := l.user_id; b := me.id; end if;
+  if l.anon then
+    select id into cid from conversations where a_id = a and b_id = b and listing_id = l.id;
+    if cid is null then
+      insert into conversations(a_id, b_id, listing_id, anon_id, last_at, created_at) values (a, b, l.id, l.user_id, _now(), _now()) returning id into cid;
+    end if;
+  else
+    select id into cid from conversations where a_id = a and b_id = b and listing_id is null;
+    if cid is null then insert into conversations(a_id, b_id, last_at, created_at) values (a, b, _now(), _now()) returning id into cid; end if;
+  end if;
+  insert into orders(listing_id, buyer_id, seller_id, price, currency, status, payment_method, fee_amount, conv_id, created_at)
+  values (l.id, me.id, l.user_id, l.price, l.currency, 'pending', 'direct', _shop_fee(l.price), cid, _now())
+  returning * into o;
+  perform _order_note(o, me.id, case when l.category = 'monitoria'
+    then 'Pedido de monitoria: “' || l.title || '” por ' || _gs(l.price) || '. Combinem aqui o horário e o pagamento.'
+    else 'Pedido de compra: “' || l.title || '” por ' || _gs(l.price) || '. Combinem o pagamento por aqui. O vendedor libera o acesso depois de receber.' end);
+  return _order(o, me);
+end $$;
+
+-- Libera o acesso do comprador. Hoje é chamada pelo vendedor (pagamento direto);
+-- no futuro, a confirmação do gateway (Pagopar/Bancard) chama esta mesma função.
+create or replace function public._release_order(o public.orders, p_method text, p_ref text) returns public.orders
+language plpgsql security definer set search_path = public as $$
+declare l listings;
+begin
+  select * into l from listings where id = o.listing_id;
+  update orders set status = 'released', released_at = _now(), buyer_seen = false, payment_method = p_method, payment_ref = p_ref,
+    payment_status = case when p_method = 'direct' then 'confirmed_by_seller' else 'paid' end
+  where id = o.id and status = 'pending' returning * into o;
+  if o.id is null then perform _fail('Este pedido já foi concluído ou cancelado.'); end if;
+  perform _order_note(o, o.seller_id, case when l.category = 'monitoria'
+    then 'Monitoria confirmada: “' || l.title || '”. Depois da aula, o aluno pode avaliar em Materiais de estudo > Compras.'
+    else 'Acesso liberado: “' || l.title || '”. O material está em Materiais de estudo > Compras.' end);
+  return o;
+end $$;
+
+create or replace function public.shop_order_action(p_order bigint, p_action text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); o orders; l listings;
+begin
+  select * into o from orders where id = p_order and (buyer_id = me.id or seller_id = me.id);
+  if o.id is null then perform _fail('Pedido não encontrado.'); end if;
+  select * into l from listings where id = o.listing_id;
+  if o.status <> 'pending' then perform _fail('Este pedido já foi concluído ou cancelado.'); end if;
+  if p_action = 'release' and o.seller_id = me.id then
+    o := _release_order(o, 'direct', null);
+  elsif p_action = 'refuse' and o.seller_id = me.id then
+    update orders set status = 'cancelled', cancelled_by = 'seller', cancelled_at = _now() where id = o.id returning * into o;
+    perform _order_note(o, me.id, 'O vendedor recusou o pedido de “' || l.title || '”.');
+  elsif p_action = 'cancel' and o.buyer_id = me.id then
+    update orders set status = 'cancelled', cancelled_by = 'buyer', cancelled_at = _now() where id = o.id returning * into o;
+    perform _order_note(o, me.id, 'O comprador cancelou o pedido de “' || l.title || '”.');
+  else perform _fail('Ação não permitida.'); end if;
+  return _order(o, me);
+end $$;
+
+-- Minhas compras, meus anúncios e minhas vendas.
+create or replace function public.shop_mine(p_kind text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); out jsonb;
+begin
+  if p_kind = 'purchases' then
+    select coalesce(jsonb_agg(_order(o, me) order by o.id desc), '[]') into out
+      from (select * from orders where buyer_id = me.id and status <> 'cancelled' order by id desc limit 100) o;
+    update orders set buyer_seen = true where buyer_id = me.id and not buyer_seen;
+    return out;
+  elsif p_kind = 'sales' then
+    return jsonb_build_object(
+      'orders', coalesce((select jsonb_agg(_order(o, me) order by (o.status = 'pending') desc, o.id desc)
+        from (select * from orders where seller_id = me.id and status <> 'cancelled' order by (status = 'pending') desc, id desc limit 100) o), '[]'),
+      'listings', coalesce((select jsonb_agg(_listing(l, me) order by l.id desc)
+        from (select * from listings where user_id = me.id and status <> 'removed' order by id desc limit 100) l), '[]'),
+      'rating', (select jsonb_build_object('avg', coalesce(round(avg(stars)::numeric, 1), 0), 'count', count(*)) from listing_reviews where seller_id = me.id),
+      'total', (select count(*) from orders where seller_id = me.id and status = 'released'));
+  end if;
+  perform _fail('Lista inválida.');
+end $$;
+
+-- Avaliação: só quem comprou e teve o acesso liberado. Aparece sem o nome de quem avaliou.
+create or replace function public.shop_review(p_order bigint, p_stars int, p_text text default '') returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); o orders; t text := _clip(p_text, 600, 'A avaliação'); l listings;
+begin
+  select * into o from orders where id = p_order and buyer_id = me.id and status = 'released';
+  if o.id is null then perform _fail('Só quem comprou pode avaliar, depois que o acesso for liberado.'); end if;
+  if p_stars is null or p_stars < 1 or p_stars > 5 then perform _fail('Escolha de 1 a 5 estrelas.'); end if;
+  insert into listing_reviews(order_id, listing_id, buyer_id, seller_id, stars, text, created_at)
+  values (o.id, o.listing_id, me.id, o.seller_id, p_stars, t, _now())
+  on conflict (order_id) do update set stars = excluded.stars, text = excluded.text;
+  select * into l from listings where id = o.listing_id;
+  return _listing(l, me, true);
+end $$;
+
+create or replace function public.shop_report(p_id bigint, p_reason text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); l listings := _get_listing(p_id, me); n int; lim int;
+  reasons text[] := array['Prova oficial ou material de terceiros','Não recebi o material','Material diferente do anunciado','Golpe ou cobrança indevida','Revenda de material comprado','Conteúdo impróprio','Outro motivo'];
+begin
+  if l.user_id = me.id then perform _fail('Você não pode denunciar o seu próprio anúncio.'); end if;
+  insert into listing_reports(listing_id, user_id, reason, created_at)
+  values (l.id, me.id, case when p_reason = any(reasons) then p_reason else 'Outro motivo' end, _now())
+  on conflict (listing_id, user_id) do update set reason = excluded.reason, status = 'open';
+  select count(*) into n from listing_reports where listing_id = l.id and status = 'open';
+  lim := coalesce((select value::int from settings where key = 'report_threshold'), 10);
+  if not l.hidden and not l.reviewed and n >= lim then update listings set hidden = true, hidden_reason = 'auto' where id = l.id; end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Quem pode baixar um arquivo da loja: o vendedor e quem teve o acesso liberado
+-- (usado pelas regras do Storage; moderação também, para analisar denúncias).
+create or replace function public.shop_can_read(p_path text) returns boolean language sql stable security definer set search_path = public as $$
+  select exists(select 1 from listings l where l.file_path = p_path and (
+    l.user_id = auth.uid()
+    or exists(select 1 from orders o where o.listing_id = l.id and o.buyer_id = auth.uid() and o.status = 'released')
+    or exists(select 1 from profiles p where p.id = auth.uid() and p.role in ('mod','admin') and not p.banned)))
+$$;
+
+-- Moderação da loja
+create or replace function public.admin_shop_reports() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _mod();
+begin
+  return coalesce((select jsonb_agg(jsonb_build_object('count', x.n, 'reasons', x.reasons, 'auto_hidden', l.hidden and l.hidden_reason = 'auto',
+      'listing', _listing(l, me, true, true)) order by x.n desc, x.last desc)
+    from (select listing_id, sum(c)::int n, max(created_at) last, jsonb_object_agg(reason, c) reasons
+          from (select listing_id, reason, count(*) c, max(created_at) created_at from listing_reports where status = 'open' group by listing_id, reason) g group by listing_id) x
+    join listings l on l.id = x.listing_id and l.status <> 'removed'), '[]');
+end $$;
+
+create or replace function public.admin_shop_moderate(p_id bigint, p_action text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _mod(); l listings; o orders;
+begin
+  select * into l from listings where id = p_id;
+  if l.id is null then perform _fail('Anúncio não encontrado.'); end if;
+  if p_action = 'hide' then update listings set hidden = true, hidden_reason = 'moderacao' where id = l.id;
+  elsif p_action = 'restore' then update listings set hidden = false, hidden_reason = '', reviewed = true where id = l.id; update listing_reports set status = 'closed' where listing_id = l.id;
+  elsif p_action = 'remove' then
+    update listings set status = 'removed', updated_at = _now() where id = l.id; update listing_reports set status = 'closed' where listing_id = l.id;
+    for o in select * from orders where listing_id = l.id and status = 'pending' loop
+      update orders set status = 'cancelled', cancelled_by = 'moderation', cancelled_at = _now() where id = o.id;
+      perform _order_note(o, o.buyer_id, 'Pedido cancelado: o anúncio “' || l.title || '” foi removido pela moderação.');
+    end loop;
+  else perform _fail('Ação inválida.'); end if;
+  perform _log(me.id, p_action || '_listing', l.id::text);
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Só administração: vendedor real de anúncio anônimo (fica registrado).
+create or replace function public.admin_shop_reveal(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin(); u profiles;
+begin
+  select pr.* into u from listings l join profiles pr on pr.id = l.user_id where l.id = p_id;
+  if u.id is null then perform _fail('Anúncio não encontrado.'); end if;
+  perform _log(me.id, 'reveal_anon_seller', p_id::text);
+  return _user(u, me) || jsonb_build_object('email', u.email);
+end $$;
+
+-- ---------------------------------------------------------------------
 -- Permissões das funções: só as públicas (sem "_") ficam disponíveis ao app.
 -- ---------------------------------------------------------------------
 do $$
@@ -824,6 +1303,7 @@ end $$;
 --  posts:   público por link (nomes aleatórios, sem dados de quem enviou)
 --  avatars: público
 --  chat:    privado, só as duas pessoas da conversa (pasta = número da conversa)
+--  shop:    privado, só o vendedor e quem teve o acesso liberado
 -- ---------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
   ('posts', 'posts', true, 20971520, array['image/jpeg','image/png','image/webp','image/gif','application/pdf','application/msword',
@@ -831,9 +1311,10 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
     'application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.ms-excel',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/plain']),
   ('chat', 'chat', false, 20971520, null),
+  ('shop', 'shop', false, 20971520, null),
   ('avatars', 'avatars', true, 5242880, array['image/jpeg','image/png','image/webp'])
 on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
-update storage.buckets set allowed_mime_types = (select allowed_mime_types from storage.buckets where id = 'posts') where id = 'chat';
+update storage.buckets set allowed_mime_types = (select allowed_mime_types from storage.buckets where id = 'posts') where id in ('chat', 'shop');
 
 drop policy if exists "m posts upload" on storage.objects;
 create policy "m posts upload" on storage.objects for insert to authenticated
@@ -848,3 +1329,13 @@ drop policy if exists "m chat read" on storage.objects;
 create policy "m chat read" on storage.objects for select to authenticated
   using (bucket_id = 'chat' and public.is_participant((storage.foldername(name))[1]));
 grant execute on function public.is_participant(text) to authenticated;
+
+-- Loja: arquivo do material em bucket privado, em pasta de nome aleatório
+-- (sem o código do vendedor, para não revelar anúncio anônimo).
+drop policy if exists "m shop upload" on storage.objects;
+create policy "m shop upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'shop' and name ~ '^[0-9a-f-]{36}/[^/]+$');
+drop policy if exists "m shop read" on storage.objects;
+create policy "m shop read" on storage.objects for select to authenticated
+  using (bucket_id = 'shop' and public.shop_can_read(name));
+grant execute on function public.shop_can_read(text) to authenticated;

@@ -11,7 +11,7 @@ const url = process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mtest
 const db = new Client({ connectionString: url });
 
 async function fresh() {
-  await db.query('drop schema if exists public cascade; create schema public; grant usage on schema public to anon, authenticated;');
+  await db.query('drop schema if exists public cascade; create schema public;');
   await db.query('drop schema if exists auth cascade; drop schema if exists storage cascade; drop schema if exists vault cascade;');
   await db.query(fs.readFileSync(path.join(__dirname, 'stubs.sql'), 'utf8'));
   await db.query(fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8'));
@@ -198,4 +198,151 @@ test('selo de verificado, moderadores e suspensão', async () => {
   await as(admin, 'admin_ban', bia, true);
   await rejects(as(bia, 'get_me'), /suspensa/);
   await rejects(as(admin, 'admin_ban', admin, true), /Não é possível/);
+});
+
+// ---------------- Loja: Materiais de estudo ----------------
+const FILE = { path: '11111111-2222-3333-4444-555555555555/resumo.pdf', name: 'resumo.pdf', size: 1234, mime: 'application/pdf' };
+const base = { category: 'resumo', title: 'Resumo de Anatomia', description: 'Resumo completo do primeiro bimestre.', price: 45000, declared: true, file: FILE };
+let vend, comp, outro;
+
+test('loja: anunciar exige declaração, preço e arquivo ou link', async () => {
+  vend = await signup('vend@t.com', 'Vera Vendedora');
+  comp = await signup('comp@t.com', 'Caio Comprador');
+  outro = await signup('outro@t.com', 'Olga Outra');
+  await rejects(as(vend, 'shop_save', { ...base, declared: false }), /feito por você/);
+  await rejects(as(vend, 'shop_save', { ...base, price: 10 }), /preço/);
+  await rejects(as(vend, 'shop_save', { ...base, file: null }), /arquivo do material ou informe o link/);
+  await rejects(as(vend, 'shop_save', { ...base, file: { ...FILE, path: 'x.pdf' } }), /inválido/);
+  await rejects(as(vend, 'shop_save', { ...base, file: null, link: 'http://inseguro.com' }), /https/);
+  const mon = await as(vend, 'shop_save', { category: 'monitoria', title: 'Monitoria de Fisiologia', description: 'Aula particular de uma hora.', price: 80000, declared: true });
+  assert.strictEqual(mon.service, true);
+  const l = await as(vend, 'shop_save', base);
+  assert.strictEqual(l.seller.name, 'Vera Vendedora');
+  assert.strictEqual(l.access.file.path, FILE.path, 'dono vê o próprio arquivo');
+  const ed = await as(vend, 'shop_save', { price: 50000, status: 'paused' }, l.id);
+  assert.strictEqual(ed.price, 50000); assert.strictEqual(ed.status, 'paused');
+  assert.ok(!(await as(comp, 'shop_list', {})).items.some(x => x.id === l.id), 'pausado some da loja');
+  await rejects(as(comp, 'shop_save', { title: 'Hackeado' }, l.id), /não encontrado/);
+  await as(vend, 'shop_save', { status: 'active' }, l.id);
+  const lst = await as(comp, 'shop_list', { category: 'resumo', q: 'anatomia' });
+  assert.strictEqual(lst.items.length, 1);
+  assert.strictEqual(JSON.stringify(lst).includes(FILE.path), false, 'lista nunca traz o arquivo');
+});
+
+test('loja: comprar pelo chat, liberar acesso, compra invisível para os outros', async () => {
+  const l = (await as(comp, 'shop_list', { q: 'anatomia' })).items[0];
+  const before = await as(comp, 'shop_get', l.id);
+  assert.strictEqual(before.access, null, 'sem acesso antes de comprar');
+  assert.strictEqual(await as(comp, 'shop_can_read', FILE.path), false);
+  await rejects(as(vend, 'shop_order', l.id), /é seu/);
+  const o = await as(comp, 'shop_order', l.id);
+  assert.strictEqual(o.status, 'pending'); assert.strictEqual(o.role, 'buyer'); assert.strictEqual(o.buyer, null);
+  assert.strictEqual((await as(comp, 'shop_order', l.id)).id, o.id, 'pedido repetido devolve o mesmo');
+  // novidades: vendedor vê pedido pendente; conversa mostra o pedido
+  assert.strictEqual((await as(vend, 'ping', 0, 0)).shop_orders, 1);
+  const cv = await as(vend, 'get_conversation', o.conv_id);
+  assert.strictEqual(cv.orders.length, 1); assert.strictEqual(cv.orders[0].buyer.name, 'Caio Comprador');
+  assert.strictEqual(cv.other.name, 'Caio Comprador');
+  const msgs = await as(vend, 'get_messages', o.conv_id, 0);
+  assert.ok(/Pedido de compra: “Resumo de Anatomia” por Gs\. 50\.000/.test(msgs.messages[0].text));
+  // só o vendedor libera
+  await rejects(as(comp, 'shop_order_action', o.id, 'release'), /não permitida/);
+  await rejects(as(outro, 'shop_order_action', o.id, 'release'), /não encontrado/);
+  await rejects(as(comp, 'shop_review', o.id, 5, 'antes'), /Só quem comprou/);
+  const rel = await as(vend, 'shop_order_action', o.id, 'release');
+  assert.strictEqual(rel.status, 'released');
+  assert.strictEqual((await as(comp, 'ping', 0, 0)).shop_released, 1);
+  const after = await as(comp, 'shop_get', l.id);
+  assert.strictEqual(after.access.file.path, FILE.path);
+  assert.strictEqual(await as(comp, 'shop_can_read', FILE.path), true);
+  assert.strictEqual(await as(outro, 'shop_can_read', FILE.path), false);
+  assert.strictEqual((await as(comp, 'shop_mine', 'purchases')).length, 1);
+  assert.strictEqual((await as(comp, 'ping', 0, 0)).shop_released, 0, 'visto depois de abrir Compras');
+  // terceiros não veem compra nem comprador
+  const third = await as(outro, 'shop_get', l.id);
+  assert.strictEqual(third.access, null); assert.strictEqual(third.my_order, null); assert.strictEqual(third.sales, undefined);
+  assert.ok(!JSON.stringify(third).includes('Caio'));
+  assert.strictEqual((await as(outro, 'shop_mine', 'purchases')).length, 0);
+  await rejects(as(outro, 'get_conversation', o.conv_id), /não encontrada/);
+  const sales = await as(vend, 'shop_mine', 'sales');
+  assert.strictEqual(sales.total, 1); assert.strictEqual(sales.orders[0].buyer.name, 'Caio Comprador');
+  // avaliação e reputação
+  await rejects(as(outro, 'shop_review', o.id, 5, 'x'), /Só quem comprou/);
+  await rejects(as(comp, 'shop_review', o.id, 9, 'x'), /1 a 5/);
+  await as(comp, 'shop_review', o.id, 4, 'Muito bom');
+  const rv = await as(comp, 'shop_review', o.id, 5, 'Excelente');
+  assert.strictEqual(rv.rating.count, 1); assert.strictEqual(Number(rv.rating.avg), 5);
+  assert.ok(!JSON.stringify((await as(outro, 'shop_get', l.id)).reviews).includes('Caio'), 'avaliação sem nome');
+  const prof = await as(outro, 'get_profile', vend);
+  assert.strictEqual(prof.seller_rating.count, 1); assert.strictEqual(prof.listings.length, 2);
+  // registro pronto para o pagamento dentro do app
+  const row = (await db.query('select payment_method, payment_status, fee_amount from orders where id = $1', [o.id])).rows[0];
+  assert.deepStrictEqual([row.payment_method, row.payment_status, Number(row.fee_amount)], ['direct', 'confirmed_by_seller', 0]);
+});
+
+test('loja: anúncio anônimo esconde o vendedor no anúncio e na conversa', async () => {
+  const l = await as(vend, 'shop_save', { ...base, title: 'Flashcards secretos', category: 'flashcards', anon: true, show_faculty: true, link: 'https://drive.exemplo.com/abc', file: null });
+  const seen = await as(comp, 'shop_get', l.id);
+  assert.strictEqual(seen.seller, null); assert.strictEqual(seen.anon_faculty, 'UNA'); assert.strictEqual(seen.seller_rating, null);
+  assert.ok(!JSON.stringify(seen).includes('Vera') && !JSON.stringify(seen).includes(vend) && !JSON.stringify(seen).includes('drive.exemplo'));
+  assert.ok(!(await as(comp, 'get_profile', vend)).listings.some(x => x.id === l.id), 'não aparece no perfil');
+  const normal = await as(comp, 'open_conversation', vend);
+  const o = await as(comp, 'shop_order', l.id);
+  assert.notStrictEqual(o.conv_id, normal.id, 'conversa separada da conversa normal');
+  const cv = await as(comp, 'get_conversation', o.conv_id);
+  assert.strictEqual(cv.other.name, 'Vendedor anônimo'); assert.strictEqual(cv.other.id, null); assert.strictEqual(cv.anon_me, false);
+  assert.strictEqual((await as(vend, 'get_conversation', o.conv_id)).anon_me, true);
+  await as(vend, 'send_message', o.conv_id, 'pode pagar por transferência', null);
+  await as(vend, 'set_timer', o.conv_id, 3600);
+  await as(vend, 'set_timer', o.conv_id, 0);
+  const all = JSON.stringify([(await as(comp, 'list_conversations')).find(x => x.id === o.conv_id), await as(comp, 'get_messages', o.conv_id, 0), await as(comp, 'shop_mine', 'purchases')]);
+  assert.ok(!all.includes('Vera') && !all.includes(vend), 'nada revela o vendedor');
+  assert.ok(all.includes('O vendedor ativou'));
+  await as(vend, 'shop_order_action', o.id, 'release');
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).access.link, 'https://drive.exemplo.com/abc');
+  // só a administração identifica, e fica registrado
+  await rejects(as(ana, 'admin_shop_reveal', l.id), /Apenas administração/);
+  assert.strictEqual((await as(admin, 'admin_shop_reveal', l.id)).name, 'Vera Vendedora');
+  assert.strictEqual((await db.query("select count(*)::int n from audit_log where action = 'reveal_anon_seller'")).rows[0].n, 1);
+});
+
+test('loja: cancelar, recusar, encerrar anúncio e denúncias', async () => {
+  const l = await as(vend, 'shop_save', { ...base, title: 'Mapa mental de Bioquímica', category: 'mapa' });
+  let o = await as(outro, 'shop_order', l.id);
+  assert.strictEqual((await as(outro, 'shop_order_action', o.id, 'cancel')).status, 'cancelled');
+  await rejects(as(vend, 'shop_order_action', o.id, 'release'), /já foi concluído/);
+  o = await as(outro, 'shop_order', l.id);
+  assert.strictEqual((await as(vend, 'shop_order_action', o.id, 'refuse')).cancelled_by, 'seller');
+  o = await as(outro, 'shop_order', l.id);
+  await as(vend, 'shop_remove', l.id);
+  assert.strictEqual((await db.query('select status from orders where id = $1', [o.id])).rows[0].status, 'cancelled');
+  await rejects(as(outro, 'shop_get', l.id), /não está mais disponível/);
+  // quem já comprou continua com acesso depois de o anúncio sair do ar
+  const first = (await as(comp, 'shop_mine', 'purchases')).find(x => x.listing.title === 'Resumo de Anatomia');
+  await as(vend, 'shop_remove', first.listing.id);
+  assert.strictEqual((await as(comp, 'shop_get', first.listing.id)).access.file.path, FILE.path);
+  // denúncias ocultam automaticamente (limite 2 definido antes) e a moderação decide
+  const d = await as(vend, 'shop_save', { ...base, title: 'Prova oficial vazada' });
+  await rejects(as(vend, 'shop_report', d.id, 'Outro motivo'), /próprio anúncio/);
+  await as(comp, 'shop_report', d.id, 'Prova oficial ou material de terceiros');
+  await as(outro, 'shop_report', d.id, 'Prova oficial ou material de terceiros');
+  assert.ok(!(await as(comp, 'shop_list', {})).items.some(x => x.id === d.id));
+  const reps = await as(ana, 'admin_shop_reports');
+  assert.strictEqual(reps[0].count, 2); assert.strictEqual(reps[0].auto_hidden, true);
+  await rejects(as(comp, 'admin_shop_reports'), /Apenas/);
+  await as(ana, 'admin_shop_moderate', d.id, 'remove');
+  assert.strictEqual((await as(ana, 'admin_shop_reports')).length, 0);
+});
+
+test('ponto de novidades: feed e loja desde a última visita', async () => {
+  const p0 = await as(comp, 'ping', null, null);
+  assert.strictEqual(p0.feed_new, 0); assert.strictEqual(p0.shop_new, 0);
+  await as(vend, 'create_post', { type: 'text', text: 'post novo' });
+  await as(vend, 'shop_save', { ...base, title: 'Questões comentadas', category: 'questoes' });
+  const p1 = await as(comp, 'ping', p0.feed_top, p0.shop_top);
+  assert.strictEqual(p1.feed_new, 1); assert.strictEqual(p1.shop_new, 1);
+  const mine = await as(vend, 'ping', p0.feed_top, p0.shop_top);
+  assert.strictEqual(mine.feed_new, 0, 'o que eu mesmo publiquei não conta'); assert.strictEqual(mine.shop_new, 0);
+  const p2 = await as(comp, 'ping', p1.feed_top, p1.shop_top);
+  assert.strictEqual(p2.feed_new, 0); assert.strictEqual(p2.shop_new, 0);
 });

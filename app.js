@@ -12,18 +12,21 @@ function rel(ts) {
   if (d < 7 * 86400) return Math.floor(d / 86400) + ' d';
   return new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 }
+const gs = n => 'Gs. ' + String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const dec = n => String(n).replace('.', ',');
+const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(8); } catch { /* sem vibração */ } };
 const hhmm = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 // ---------- API ----------
 // As telas pedem "rotas"; o arquivo backend.js transforma cada uma em chamada ao Supabase.
 async function api(method, url, body) {
   try { return await window.M_API(method, url, body); } catch (e) {
-    if (e.status === 401 && ME) { ME = null; location.hash = 'inicio'; }
+    if (e.status === 401 && ME) { signedOut(); go('inicio'); }
     throw e;
   }
 }
 const BASE = location.origin + location.pathname;
-const fail = e => toast(e.message || String(e));
+const fail = e => toast(e && e.message || String(e));
 
 // ---------- Ícones (mesmos do protótipo) ----------
 const I = {
@@ -45,7 +48,12 @@ help:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.
 school:'M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5',check:'M5 12l5 5 9-10',dl:'M12 3v12M7 10l5 5 5-5M5 21h14',
 edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',chev:'M9 6l6 6-6 6',star:'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
 doc:'M7 3h10v18H7zM10 7h4',key:'M15 7a4 4 0 1 1-3.9 5H3v3h3v3h3v-3h2.1A4 4 0 0 1 15 7z',
-users:'M16 21a6 6 0 0 0-12 0M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21a6 6 0 0 0-4-5.6M16 4.2a4 4 0 0 1 0 7.6',trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14'
+users:'M16 21a6 6 0 0 0-12 0M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21a6 6 0 0 0-4-5.6M16 4.2a4 4 0 0 1 0 7.6',trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14',
+bag:'M5 8h14l1 13H4zM9 8V7a3 3 0 0 1 6 0v1',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+play:'M4 5h16v14H4zM10 9l5 3-5 3z',cards:'M4 8h12v12H4zM8 8V4h12v12h-4',
+map:'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 9V4M12 20v-5M9 12H4M20 12h-5M6 6l3.8 3.8M18 18l-3.8-3.8',
+refresh:'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',pause:'M8 5v14M16 5v14',
+eye:'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',wifi:'M3 3l18 18M5 12.5a10 10 0 0 1 3.4-2.2M2 8.8a15 15 0 0 1 4-2.6M10.7 5.1A15 15 0 0 1 22 8.8M15.5 10.3a10 10 0 0 1 3.5 2.2M8.5 16.4a5 5 0 0 1 7 0M12 20h.01'
 };
 const ic = (n, s = 22) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${I[n === 'down' ? 'up' : n]}"${n === 'down' ? ' transform="rotate(180 12 12)"' : ''}/></svg>`;
 const badge = s => `<svg class="vb" width="${s || 17}" height="${s || 17}" viewBox="0 0 24 24" role="img" aria-label="Verificado"><path d="M12 1l2.6 2.2 3.4-.4.9 3.3 3 1.7-1.2 3.2 1.2 3.2-3 1.7-.9 3.3-3.4-.4L12 23l-2.6-2.2-3.4.4-.9-3.3-3-1.7L3.3 12 2.1 8.8l3-1.7.9-3.3 3.4.4z" fill="var(--pink)"/><path d="M8 12l3 3 5-6" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -59,6 +67,9 @@ function avSvg(n, s) {
   return `<svg class="av" width="${s}" height="${s}" viewBox="0 0 40 40" aria-hidden="true"><g clip-path="url(#avc)"><rect width="40" height="40" fill="${b}"/>${long ? `<path d="M9 40V19a11 11 0 0 1 22 0v21z" fill="${h}"/>` : ''}<path d="M5 42c1-9 7-12 15-12s14 3 15 12z" fill="#fff"/><path d="M15 30.5l5 7 5-7z" fill="${sh}"/><path d="M17 26h6v5h-6z" fill="${k}"/><circle cx="20" cy="19" r="8" fill="${k}"/><path d="M11.8 18.5a8.2 8.2 0 0 1 16.4 0c-2.5-3.5-9.5-4.8-16.4 0z" fill="${h}"/><circle cx="17" cy="20" r="1.1" fill="#2a1b14"/><circle cx="23" cy="20" r="1.1" fill="#2a1b14"/><path d="M17.8 23.3q2.2 1.6 4.4 0" stroke="#9a4a3a" stroke-width="1" fill="none" stroke-linecap="round"/></g></svg>`;
 }
 const av = (u, s = 40) => u && u.avatar ? `<img class="av" src="${esc(u.avatar)}" width="${s}" height="${s}" alt="" loading="lazy">` : avSvg(u ? u.id : 0, s);
+const starP = 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z';
+const star = (on, s = 16) => `<svg class="star ${on ? 'on' : ''}" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="${starP}"/></svg>`;
+const stars = (n, s = 16) => `<span class="stars" role="img" aria-label="${n} de 5 estrelas">${[1, 2, 3, 4, 5].map(i => star(i <= Math.round(n), s)).join('')}</span>`;
 const anonAv = s => `<span class="anav" style="width:${s}px;height:${s}px">${ic('eyeoff', Math.round(s * .45))}</span>`;
 const ringAv = (u, s) => { const st = u.presence && u.presence.state; return `<span class="rg ${st === 'online' ? 'on' : st === 'recent' ? 'rc' : ''}">${av(u, s)}${st === 'online' ? '<i></i>' : ''}</span>`; };
 function seen(u) {
@@ -71,17 +82,65 @@ function seen(u) {
 // ---------- Estado ----------
 let ME = null, CFG = { faculties: [], maxFileMb: 20 };
 const PC = new Map(); // cache de publicações exibidas
+const LC = new Map(); // cache de anúncios exibidos
+let CUR = '';         // tela atual
 
-// ---------- Folha (sheet) e aviso ----------
+// ---------- Folha (sheet), aviso, carregamento e erro ----------
 const shw = $('#shw'), sh = $('#sheet');
-function sheet(h) { sh.innerHTML = h; shw.hidden = false; const f = sh.querySelector('input[type=text],textarea,button,input'); if (f) f.focus(); }
-const close = () => { shw.hidden = true; };
+let shT;
+function sheet(h, focus) {
+  clearTimeout(shT); sh.innerHTML = h; shw.classList.remove('out'); shw.hidden = false; document.body.classList.add('lock');
+  const f = focus ? sh.querySelector(focus) : null; if (f) f.focus(); else sh.scrollTop = 0;
+}
+function close() {
+  if (shw.hidden || shw.classList.contains('out')) return;
+  shw.classList.add('out'); document.body.classList.remove('lock');
+  shT = setTimeout(() => { shw.hidden = true; shw.classList.remove('out'); sh.innerHTML = ''; }, 190);
+}
 shw.addEventListener('click', e => { if (e.target === shw) close(); });
-addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') { close(); lbxClose(); } });
 let tt;
-function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => { t.hidden = true; }, 3000); }
+function toast(m) {
+  const t = $('#toast'); t.textContent = m; t.hidden = false; t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
+  clearTimeout(tt); tt = setTimeout(() => { t.hidden = true; }, 3200);
+}
 const loading = el => { el.innerHTML = '<span class="ldr" aria-label="Carregando"></span>'; };
-const empty = (t, s = '') => `<div class="empty"><b>${t}</b>${s ? `<span>${s}</span>` : ''}</div>`;
+const SKL = {
+  post: '<div class="post sk"><div class="ph"><i class="sk-c"></i><div class="pm"><i class="sk-l w40"></i><i class="sk-l w25"></i></div></div><i class="sk-l"></i><i class="sk-l w80"></i><i class="sk-l w60"></i></div>',
+  row: '<div class="sk skr"><i class="sk-c"></i><div><i class="sk-l w40"></i><i class="sk-l w60"></i></div></div>',
+  card: '<div class="lc sk"><i class="sk-b"></i><div class="lc-b"><i class="sk-l w80"></i><i class="sk-l w40"></i></div></div>',
+};
+const skel = (k, n = 3) => `<div class="${k === 'card' ? 'lgrid' : ''}" aria-label="Carregando" aria-busy="true">${SKL[k].repeat(n)}</div>`;
+const empty = (t, s = '', icon = '', cta = '') => `<div class="empty">${icon ? `<span class="em-i">${ic(icon, 28)}</span>` : ''}<b>${t}</b>${s ? `<span>${s}</span>` : ''}${cta}</div>`;
+const errH = e => `<div class="empty"><span class="em-i">${ic(navigator.onLine === false ? 'wifi' : 'refresh', 28)}</span><b>Não foi possível carregar</b><span>${esc(e && e.message || e)}</span><button class="btn gh sm" data-a="retry">Tentar de novo</button></div>`;
+function lbxOpen(src) { $('#lbxI').src = src; $('#lbx').hidden = false; document.body.classList.add('lock'); }
+function lbxClose() { if ($('#lbx').hidden) return; $('#lbx').hidden = true; $('#lbxI').removeAttribute('src'); if (shw.hidden) document.body.classList.remove('lock'); }
+// Carrega mais sozinho quando o botão "Carregar mais" aparece na tela.
+const IO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && !e.target.disabled) e.target.click(); }), { rootMargin: '300px' }) : null;
+const autoMore = () => { if (IO) document.querySelectorAll('.more').forEach(b => IO.observe(b)); };
+
+// ---------- Ponto de novidades ----------
+// Guarda no aparelho até onde a pessoa já viu (feed e loja) e pergunta ao servidor o que há de novo.
+let SEEN = { feed: null, shop: null }, NEWS = {};
+const seenKey = () => 'm_seen_' + ME.id;
+function loadSeen() { SEEN = { feed: null, shop: null }; try { Object.assign(SEEN, JSON.parse(localStorage.getItem(seenKey()) || '{}')); } catch { /* sem armazenamento */ } }
+function saveSeen() { try { localStorage.setItem(seenKey(), JSON.stringify(SEEN)); } catch { /* sem armazenamento */ } }
+function markSeen(k, id) {
+  if (!ME) return;
+  if (SEEN[k] === null || id > SEEN[k]) { SEEN[k] = Math.max(SEEN[k] || 0, id || 0); saveSeen(); }
+  NEWS[k + '_new'] = 0; paintNews();
+}
+function paintNews() {
+  const d = NEWS, un = d.unread || 0, shopN = (d.shop_new || 0) + (d.shop_orders || 0) + (d.shop_released || 0);
+  const b = $('#navBd'); b.hidden = !un; b.textContent = un > 99 ? '99+' : un || '';
+  $('#bdFeed').hidden = !(d.feed_new > 0) || CUR === 'feed';
+  $('#bdLoja').hidden = !shopN || (CUR === 'loja' && !d.shop_orders && !d.shop_released);
+  const pill = $('#newPill'); pill.hidden = !(d.feed_new > 0);
+  if (d.feed_new > 0) pill.innerHTML = ic('up', 16) + (d.feed_new === 1 ? '1 publicação nova' : `${d.feed_new > 98 ? '99+' : d.feed_new} publicações novas`);
+  document.title = (un ? `(${un}) ` : '') + 'M · Rede de estudantes de medicina';
+  try { if (navigator.setAppBadge) un ? navigator.setAppBadge(un) : navigator.clearAppBadge(); } catch { /* sem selo no ícone */ }
+  if (CUR === 'loja') paintShopTabs();
+}
 
 // ---------- Publicações ----------
 function fileH(f, dl = true) {
@@ -107,32 +166,56 @@ function actsH(q) {
   + `<button class="ac ${lock ? 'off' : ''}" data-a="cmt" data-id="${q.id}" aria-label="Comentários">${ic(lock ? 'lockc' : 'chat', 20)}${lock ? '' : fmt(q.comment_count)}</button>`
   + `<button class="ac ${q.anon || q.mine ? 'off' : ''}" data-a="msg" data-id="${q.id}" aria-label="Enviar mensagem ao autor">${ic('send', 20)}</button>`;
 }
+const fofH = q => q.fofoca > 0 ? `<span class="fof">${ic('fofoca', 14)}Fofoca</span>` : '';
 function postH(q) {
   PC.set(q.id, q);
   if (q.hidden) return `<article class="post hid" id="p${q.id}">${ic('eyeoff')}<div><b>Publicação ocultada</b><p>${q.hidden_reason === 'auto' ? 'Ocultada automaticamente após várias denúncias. A moderação está revisando.' : 'Ocultada pela moderação.'}</p></div></article>`;
   const w = whoH(q);
   let m = '';
-  if (q.type === 'photo' && q.file) m = `<img class="ph-img" src="${esc(q.file.url)}" alt="Foto publicada" loading="lazy">`;
+  if (q.type === 'photo' && q.file) m = `<button class="zoom" data-a="zoom" data-src="${esc(q.file.url)}" aria-label="Ampliar foto"><img class="ph-img" src="${esc(q.file.url)}" alt="Foto publicada" loading="lazy"></button>`;
   else if (q.file) m = fileH(q.file);
   if (q.type === 'poll' && q.poll) m += pollH(q);
-  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}${q.fofoca > 0 ? `<span class="fof">${ic('fofoca', 14)}Fofoca</span>` : ''}</div><div class="ps">${w.sub} · <a href="#post/${q.id}" style="color:inherit;text-decoration:none">${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${q.text ? `<div class="pt">${esc(q.text)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
+  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}<span class="fofw">${fofH(q)}</span></div><div class="ps">${w.sub} · <a href="#post/${q.id}" style="color:inherit;text-decoration:none">${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${q.text ? `<div class="pt">${esc(q.text)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
 }
 const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q); }); };
+// Atualiza só os botões (sem recarregar foto nem piscar o post).
+function reActs(q, pop) {
+  PC.set(q.id, q);
+  document.querySelectorAll('#p' + q.id).forEach(el => {
+    const a = el.querySelector('.acts'), f = el.querySelector('.fofw'), pl = el.querySelector('.poll');
+    if (!a) { el.outerHTML = postH(q); return; }
+    a.innerHTML = actsH(q); if (f) f.innerHTML = fofH(q);
+    if (pl && q.poll) pl.outerHTML = pollH(q);
+    const b = pop && a.querySelector(`[data-a="${pop}"]`); if (b) b.classList.add('pop');
+  });
+}
+// Resposta na hora: muda a tela primeiro, confirma com o servidor depois e desfaz se der erro.
+async function optimistic(q, next, pop, call) {
+  const old = PC.get(q.id) || q;
+  reActs(next, pop); buzz();
+  try {
+    const real = await call(), cur = PC.get(q.id);
+    const same = ['up', 'dn', 'my', 'fofoca', 'my_fofoca'].every(k => real[k] === cur[k]) && JSON.stringify(real.poll) === JSON.stringify(cur.poll);
+    if (same) PC.set(q.id, real); else reActs(real);
+    return real;
+  } catch (e) { reActs(old); fail(e); }
+}
 
-let feedMore = false, feedLast = 0;
+let feedMore = false, feedLast = 0, feedLoaded = false;
 async function rFeed() {
-  const L = $('#feedL'); if (!L.children.length) loading(L);
+  const L = $('#feedL'); if (!feedLoaded) L.innerHTML = skel('post');
   rOnlineStrip();
   try {
     const d = await api('GET', '/posts');
     feedMore = d.more; feedLast = d.posts.length ? d.posts[d.posts.length - 1].id : 0;
-    L.innerHTML = d.posts.length ? d.posts.map(postH).join('') + moreBtn() : empty('Nada por aqui ainda', 'Seja a primeira pessoa a compartilhar um resumo, uma dúvida ou uma prova.');
-  } catch (e) { L.innerHTML = empty('Não foi possível carregar', esc(e.message)); }
+    L.innerHTML = d.posts.length ? d.posts.map(postH).join('') + moreBtn() : empty('Nada por aqui ainda', 'Seja a primeira pessoa a compartilhar um resumo, uma dúvida ou uma dica.', 'edit', '<a class="btn sm" href="#novo">Criar publicação</a>');
+    feedLoaded = true; markSeen('feed', d.posts.length ? d.posts[0].id : 0); autoMore();
+  } catch (e) { if (feedLoaded) fail(e); else L.innerHTML = errH(e); }
 }
 const moreBtn = () => feedMore ? '<button class="btn gh sm more" data-a="feedMore">Carregar mais</button>' : '';
 async function feedMoreLoad(b) {
-  b.disabled = true;
-  try { const d = await api('GET', '/posts?before=' + feedLast); feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = d.posts.map(postH).join('') + moreBtn(); } catch (e) { fail(e); b.disabled = false; }
+  if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
+  try { const d = await api('GET', '/posts?before=' + feedLast); feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = d.posts.map(postH).join('') + moreBtn(); autoMore(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
 async function rOnlineStrip() {
   try {
@@ -144,25 +227,27 @@ async function rOnlineStrip() {
 }
 
 async function rPost(id) {
-  const C = $('#postC'); loading(C);
-  try { C.innerHTML = postH(await api('GET', '/posts/' + id)); } catch (e) { C.innerHTML = empty('Publicação indisponível', esc(e.message)); }
+  const C = $('#postC'), c = PC.get(+id); C.innerHTML = c ? postH(c) : skel('post', 1);
+  try { C.innerHTML = postH(await api('GET', '/posts/' + id)); } catch (e) { C.innerHTML = empty('Publicação indisponível', esc(e.message), 'eyeoff', '<a class="btn gh sm" href="#feed">Ir para o início</a>'); }
 }
 
 // ---------- Comentários ----------
 async function cmSheet(q) {
-  sheet('<h3>Comentários</h3><span class="ldr"></span>');
+  if (!sh.querySelector('#cmF')) sheet('<h3>Comentários</h3><span class="ldr"></span>');
   let list = [];
   try { list = await api('GET', `/posts/${q.id}/comments`); } catch (e) { sheet(`<h3>Comentários</h3><p class="mut">${esc(e.message)}</p>`); return; }
   const canDel = c => c.mine || q.mine || (ME.role !== 'user');
-  const lh = list.length ? `<div class="cms">${list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : esc(c.author.name)}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${rel(c.created_at)}</small>${canDel(c) ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${esc(c.text)}</p></div></div>`).join('')}</div>` : '<p class="mut">Nenhum comentário ainda.</p>';
+  const lh = list.length ? `<div class="cms" id="cmsL">${list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : esc(c.author.name)}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${rel(c.created_at)}</small>${canDel(c) ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${esc(c.text)}</p></div></div>`).join('')}</div>` : `<p class="mut">${q.comments_open ? 'Nenhum comentário ainda. Comece a conversa.' : 'Nenhum comentário.'}</p>`;
   const lockMsg = q.anon && !q.comments_open ? 'Publicação anônima: comentários desativados.' : 'O autor travou os comentários desta publicação.';
-  sheet(`<h3>Comentários</h3>${!q.comments_open ? `<div class="lockd">${ic('lockc', 20)}${lockMsg}</div>` : ''}${lh}${q.comments_open ? `<form class="cmf" id="cmF"><input type="text" id="cmI" placeholder="Escreva um comentário" aria-label="Escreva um comentário" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>` : ''}`);
-  const f = $('#cmF');
+  sheet(`<h3>Comentários</h3>${!q.comments_open ? `<div class="lockd">${ic('lockc', 20)}${lockMsg}</div>` : ''}${lh}${q.comments_open ? `<form class="cmf" id="cmF"><input type="text" id="cmI" placeholder="Escreva um comentário" aria-label="Escreva um comentário" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>` : ''}`, '#cmI');
+  const f = $('#cmF'), cl = $('#cmsL');
+  if (cl) cl.scrollIntoView({ block: 'end' });
   if (f) {
-    $('#cmI').focus();
+    let busy = false;
     f.addEventListener('submit', async e => {
-      e.preventDefault(); const v = $('#cmI').value.trim(); if (!v) return;
-      try { await api('POST', `/posts/${q.id}/comments`, { text: v }); const nq = await api('GET', '/posts/' + q.id); rePost(nq); cmSheet(nq); } catch (er) { fail(er); }
+      e.preventDefault(); const v = $('#cmI').value.trim(); if (!v || busy) return;
+      busy = true; f.classList.add('busy');
+      try { await api('POST', `/posts/${q.id}/comments`, { text: v }); const nq = await api('GET', '/posts/' + q.id); reActs(nq); cmSheet(nq); } catch (er) { fail(er); busy = false; f.classList.remove('busy'); }
     });
   }
 }
@@ -171,40 +256,40 @@ async function cmSheet(q) {
 let rk = 'week';
 async function rRank() {
   document.querySelectorAll('#rkC .chip').forEach(c => c.classList.toggle('on', c.dataset.k === rk));
-  const L = $('#rkL'); loading(L);
+  const L = $('#rkL'); L.innerHTML = skel('row', 4);
   try {
     const l = await api('GET', '/ranking?period=' + rk);
     L.innerHTML = l.length ? l.map((q, i) => {
       PC.set(q.id, q);
       const w = whoH(q, 28), pc = Math.round(q.up / ((q.up + q.dn) || 1) * 100);
       return `<li><span class="pos">${i + 1}º</span><div><div class="ps" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(q.text || (q.file ? q.file.name : ''))}</p></a><div class="bar"><i style="width:${pc}%"></i></div><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei · ${pc}% acharam útil</small></div></li>`;
-    }).join('') : `<li style="background:none">${empty('Ainda sem ranking neste período', 'Os posts com mais Gostei (menos Não gostei) aparecem aqui.')}</li>`;
-  } catch (e) { L.innerHTML = empty('Não foi possível carregar', esc(e.message)); }
+    }).join('') : `<li class="plain">${empty('Ainda sem ranking neste período', 'Os posts com mais Gostei (menos Não gostei) aparecem aqui.', 'up')}</li>`;
+  } catch (e) { L.innerHTML = `<li class="plain">${errH(e)}</li>`; }
 }
 
 // ---------- Comunidade ----------
 let tu = 'online';
 async function rTurma() {
   document.querySelectorAll('#tuC .chip').forEach(c => c.classList.toggle('on', c.dataset.k === tu));
-  const L = $('#tuL'); loading(L);
+  const L = $('#tuL'); L.innerHTML = skel('row', 5);
   try {
     const d = await api('GET', '/users?filter=' + tu);
     const num = tu === 'top';
     const you = tu !== 'top' ? `<div class="you">${ic(ME.show_online ? 'users' : 'eyeoff', 20)}<div>${ME.show_online ? 'Você aparece como <b>online</b> para os outros estudantes.' : 'Seu status online está <b>oculto</b>. Você também não vê quando os outros foram vistos por último.'}</div><a href="#ajustes">Mudar</a></div>` : '';
     const l = d.users;
     L.innerHTML = you + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${esc(u.name)}${u.me ? ' (você)' : ''}${u.verified ? badge() : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Faculdade não informada'}</small>${u.presence ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><br><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
-      : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : ''));
-  } catch (e) { L.innerHTML = empty('Não foi possível carregar', esc(e.message)); }
+      : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users'));
+  } catch (e) { L.innerHTML = errH(e); }
 }
 
 let bqT;
 async function rBuscar() {
   const q = $('#bq').value.trim(); const L = $('#bL');
-  if (!q) { L.innerHTML = empty('Encontre estudantes', 'Busque pelo nome, @usuário ou faculdade para ver o perfil ou conversar.'); return; }
+  if (!q) { L.innerHTML = empty('Encontre estudantes', 'Busque pelo nome, @usuário ou faculdade para ver o perfil ou conversar.', 'search'); return; }
   try {
     const d = await api('GET', '/users?q=' + encodeURIComponent(q));
-    L.innerHTML = d.users.length ? `<ul class="cl">${d.users.map(u => `<li><a href="#perfil/${u.id}">${ringAv(u, 48)}<div><b>${esc(u.name)}${u.verified ? badge() : ''}</b><span>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''}</span></div></a></li>`).join('')}</ul>` : empty('Ninguém encontrado');
-  } catch (e) { L.innerHTML = empty('Erro na busca', esc(e.message)); }
+    L.innerHTML = d.users.length ? `<ul class="cl">${d.users.map(u => `<li><a href="#perfil/${u.id}">${ringAv(u, 48)}<div><b>${esc(u.name)}${u.verified ? badge() : ''}</b><span>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''}</span></div></a></li>`).join('')}</ul>` : empty('Ninguém encontrado', 'Confira se o nome está certo.', 'search');
+  } catch (e) { L.innerHTML = errH(e); }
 }
 
 // ---------- Nova publicação ----------
@@ -237,90 +322,126 @@ async function publish() {
   fd.append('comments_open', $('#cmOk').checked ? '1' : '0');
   if (nv.type === 'poll') fd.append('options', JSON.stringify(nv.opts.map(s => s.trim()).filter(Boolean)));
   if ((nv.type === 'photo' || nv.type === 'file') && nv.file) fd.append('file', nv.file);
-  const b = $('#pubB'); b.disabled = true; b.textContent = 'Enviando…';
+  const b = $('#pubB'); if (b.disabled) return; b.disabled = true; b.textContent = 'Enviando…';
   try {
     const an = $('#anon').checked;
     await api('POST', '/posts', fd);
-    resetNovo(); location.hash = 'feed'; toast(an ? 'Publicado como anônimo' : 'Publicado');
+    resetNovo(); feedLoaded = false; SCRL.delete('#feed'); go('feed'); toast(an ? 'Publicado como anônimo' : 'Publicado');
   } catch (e) { fail(e); } finally { b.disabled = false; b.textContent = 'Publicar'; }
 }
 
 // ---------- Chat ----------
-let convs = [];
+let convs = [], convsLoaded = false;
 async function rChats() {
-  const L = $('#chatL'); if (!convs.length) loading(L);
-  try { convs = await api('GET', '/conversations'); drawChats(); } catch (e) { L.innerHTML = empty('Não foi possível carregar', esc(e.message)); }
+  const L = $('#chatL'); if (!convsLoaded) L.innerHTML = skel('row', 5);
+  try { convs = await api('GET', '/conversations'); convsLoaded = true; drawChats(); } catch (e) { if (convsLoaded) fail(e); else L.innerHTML = `<li>${errH(e)}</li>`; }
 }
 function drawChats() {
   const q = ($('#cs').value || '').toLowerCase();
-  const l = convs.filter(c => c.other.name.toLowerCase().includes(q));
-  $('#chatL').innerHTML = l.length ? l.map(c => `<li><a href="#conversa/${c.id}">${ringAv(c.other, 52)}<div><b>${esc(c.other.name)}${c.other.verified ? badge() : ''}</b><span>${c.timer ? ic('timer', 14) : ''}${esc(c.last)}</span></div><em>${rel(c.last_at)}${c.unread ? `<span class="un">${c.unread}</span>` : ''}</em></a></li>`).join('')
-    : `<li>${empty(convs.length ? 'Nenhuma conversa encontrada' : 'Nenhuma conversa ainda', 'Toque no lápis acima ou no perfil de alguém para começar.')}</li>`;
+  const l = convs.filter(c => (c.other.name + ' ' + (c.listing ? c.listing.title : '')).toLowerCase().includes(q));
+  $('#chatL').innerHTML = l.length ? l.map(c => `<li><a href="#conversa/${c.id}" class="${c.unread ? 'unr' : ''}">${c.other.anon ? anonAv(52) : ringAv(c.other, 52)}<div><b>${esc(c.other.name)}${c.other.verified ? badge() : ''}${c.listing ? `<span class="pill">${ic('bag', 12)}${c.anon_me ? 'Você como anônimo' : 'Pedido'}</span>` : ''}</b><span>${c.timer ? ic('timer', 14) : ''}<i>${esc(c.last)}</i></span></div><em>${rel(c.last_at)}${c.unread ? `<span class="un">${c.unread}</span>` : c.orders && c.orders.length ? `<span class="un o">${ic('bag', 12)}</span>` : ''}</em></a></li>`).join('')
+    : `<li>${convs.length ? empty('Nenhuma conversa encontrada', '', 'search') : empty('Nenhuma conversa ainda', 'Toque no lápis acima ou no perfil de alguém para começar.', 'chat', '<a class="btn sm" href="#buscar">Buscar estudantes</a>')}</li>`;
 }
 
-let cv = null, cvLast = 0, cvPoll = null;
+let cv = null, cvLast = 0, cvPoll = null, cvDay = '';
 const TIMERS = [[0, 'Desligado'], [3600, '1 hora'], [86400, '24 horas'], [604800, '7 dias']];
 const tLabel = s => (TIMERS.find(t => t[0] === s) || [0, 'Desligado'])[1];
+const atBottom = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 120;
+const toBottom = () => requestAnimationFrame(() => scrollTo(0, document.documentElement.scrollHeight));
 async function rConv(id) {
-  stopConv();
-  $('#msgs').innerHTML = '<span class="ldr"></span>'; $('#cvH').innerHTML = '';
+  stopConv(); cv = null;
+  $('#msgs').innerHTML = '<span class="ldr"></span>'; $('#cvH').innerHTML = ''; $('#cvO').innerHTML = ''; $('#tmrB').innerHTML = '';
   try {
-    cv = await api('GET', '/conversations/' + id);
-    const u = cv.other;
-    $('#cvH').innerHTML = `<a href="#perfil/${u.id}">${av(u, 40)}</a><div><b>${esc(u.name)}${u.verified ? badge() : ''}</b><small>${u.faculty ? esc(u.faculty) : ''}${u.faculty && seen(u) ? ' · ' : ''}${esc(seen(u).replace('Online agora', 'online'))}</small></div>`;
-    $('#msgs').innerHTML = ''; cvLast = 0;
+    const c = await api('GET', '/conversations/' + id);
+    if (location.hash !== '#conversa/' + id) return;
+    cv = c; drawConvHead();
+    $('#msgs').innerHTML = ''; cvLast = 0; cvDay = '';
     await pollConv(true);
     cvPoll = setInterval(() => pollConv(false), 3000);
-  } catch (e) { $('#msgs').innerHTML = empty('Conversa indisponível', esc(e.message)); }
+  } catch (e) { $('#msgs').innerHTML = empty('Conversa indisponível', esc(e.message), 'chat', '<a class="btn gh sm" href="#chat">Ver conversas</a>'); }
 }
+function drawConvHead() {
+  const u = cv.other, sn = u.anon ? '' : seen(u).replace('Online agora', 'online');
+  const sub = u.anon ? (cv.listing ? cv.listing.title : 'Materiais de estudo') : [u.faculty, sn].filter(Boolean).join(' · ');
+  $('#cvH').innerHTML = (u.anon ? anonAv(40) : `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, 40)}</a>`) + `<div><b>${esc(u.name)}${u.verified ? badge() : ''}</b><small>${esc(sub)}</small></div>`;
+  $('#cvO').innerHTML = (cv.anon_me ? `<div class="obn">${ic('eyeoff', 16)}Nesta conversa você aparece como <b>Vendedor anônimo</b>${cv.listing ? ` (${esc(cv.listing.title)})` : ''}.</div>` : '') + (cv.orders || []).map(orderBar).join('');
+}
+// Pedido em aberto, preso no topo da conversa: o vendedor libera, o comprador acompanha.
+function orderBar(o) {
+  const sv = o.listing.service, sell = o.role === 'seller';
+  return `<div class="ob"><a class="ob-t" href="#material/${o.listing.id}">${coverH(o.listing, 'sm')}<div><b>${esc(o.listing.title)}</b><small>${gs(o.price)} · ${sell ? 'Pedido de ' + esc(o.buyer.name.split(' ')[0]) : sv ? 'Aguardando a confirmação da monitoria' : 'Aguardando o vendedor liberar o acesso'}</small></div></a><div class="ob-b">${sell
+    ? `<button class="btn sm" data-a="oRel" data-id="${o.id}" data-sv="${sv ? 1 : ''}">${ic('check', 16)}${sv ? 'Confirmar monitoria' : 'Liberar acesso'}</button><button class="btn gh sm" data-a="oAct" data-k="refuse" data-id="${o.id}">Recusar</button>`
+    : `<button class="btn gh sm" data-a="oAct" data-k="cancel" data-id="${o.id}">Cancelar pedido</button>`}</div></div>`;
+}
+async function refreshConv() { if (!cv) return; try { const c = await api('GET', '/conversations/' + cv.id); if (cv && cv.id === c.id) { cv = c; drawConvHead(); } } catch { /* tenta no próximo ciclo */ } }
 function stopConv() { if (cvPoll) clearInterval(cvPoll); cvPoll = null; }
+const dayOf = ts => { const d = new Date(ts), t = new Date(), y = new Date(Date.now() - 86400000); return d.toDateString() === t.toDateString() ? 'Hoje' : d.toDateString() === y.toDateString() ? 'Ontem' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' }); };
+function msgsH(list) {
+  return list.map(m => { const d = dayOf(m.created_at); let h = ''; if (d !== cvDay) { cvDay = d; h = `<div class="day">${d}</div>`; } return h + msgH(m); }).join('');
+}
 async function pollConv(first) {
   if (!cv || document.hidden && !first) return;
+  const id = cv.id;
   try {
-    const d = await api('GET', `/conversations/${cv.id}/messages?after=${cvLast}`);
+    const d = await api('GET', `/conversations/${id}/messages?after=${cvLast}`);
+    if (!cv || cv.id !== id) return;
     cv.timer = d.timer; $('#tmrB').innerHTML = ic('timer', 16) + tLabel(d.timer);
     const vis = new Set(d.visible);
     document.querySelectorAll('#msgs [data-m]').forEach(el => { if (!vis.has(+el.dataset.m)) el.remove(); });
-    if (d.messages.length) {
-      const atBottom = innerHeight + scrollY >= document.body.scrollHeight - 80;
-      $('#msgs').insertAdjacentHTML('beforeend', d.messages.map(msgH).join(''));
-      cvLast = d.messages[d.messages.length - 1].id;
-      if (first || atBottom) requestAnimationFrame(() => scrollTo(0, document.body.scrollHeight));
-    } else if (first) $('#msgs').innerHTML = `<div class="sys">${ic('lock', 16)}Início da conversa. Diga oi!</div>`;
+    const fresh = d.messages.filter(m => m.id > cvLast);
+    if (fresh.length) {
+      const stick = first || atBottom();
+      $('#msgs').insertAdjacentHTML('beforeend', msgsH(fresh));
+      cvLast = fresh[fresh.length - 1].id;
+      const st = $('#msgs .start'); if (st) st.remove();
+      if (stick) toBottom();
+      if (!first && fresh.some(m => m.kind === 'sys')) refreshConv();
+    } else if (first) $('#msgs').innerHTML = `<div class="sys start">${ic('lock', 16)}Início da conversa. Diga oi!</div>`;
     if (first) ping();
   } catch { /* tenta de novo no próximo ciclo */ }
 }
 function msgH(m) {
-  if (m.kind === 'sys') return `<div class="sys" data-m="${m.id}">${ic('timer', 16)}${esc(m.text)}</div>`;
+  if (m.kind === 'sys') return `<div class="sys" data-m="${m.id}">${ic(/pedido|acesso|monitoria|anúncio/i.test(m.text) ? 'bag' : 'timer', 16)}<span>${esc(m.text)}</span></div>`;
   let c = '';
-  if (m.file && m.file.image) c = `<a href="${esc(m.file.url)}" target="_blank" rel="noopener"><img src="${esc(m.file.url)}" alt="Foto enviada" loading="lazy"></a>`;
+  if (m.file && m.file.image) c = `<button class="zoom" data-a="zoom" data-src="${esc(m.file.url)}" aria-label="Ampliar foto"><img src="${esc(m.file.url)}" alt="Foto enviada" loading="lazy"></button>`;
   else if (m.file) c = fileH(m.file);
-  if (m.text) c += esc(m.text);
-  return `<div class="msg ${m.mine ? 'me' : ''}" data-m="${m.id}">${c}<span class="mt">${m.timer ? ic('timer', 12) : ''}${hhmm(m.created_at)}${m.mine ? `<button class="x" data-a="mDel" data-id="${m.id}">apagar</button>` : ''}</span></div>`;
+  if (m.text) c += `<span class="mx">${esc(m.text)}</span>`;
+  return `<div class="msg ${m.mine ? 'me' : ''}" data-m="${m.id}"${m.mine ? ` data-a="mMenu" data-id="${m.id}" tabindex="0" role="button" aria-label="Opções da mensagem"` : ''}>${c}<span class="mt">${m.timer ? ic('timer', 12) : ''}${hhmm(m.created_at)}</span></div>`;
 }
+let tmpN = 0;
 async function sendMsg(text, file) {
   if (!cv) return;
+  const id = cv.id, tid = 'tmp' + (++tmpN);
   const fd = new FormData(); fd.append('text', text || ''); if (file) fd.append('file', file);
+  // Aparece na hora, com aparência de "enviando", e é trocada pela mensagem real.
+  const st = $('#msgs .start'); if (st) st.remove();
+  $('#msgs').insertAdjacentHTML('beforeend', `<div class="msg me pend" id="${tid}">${file ? `<span class="mx">${ic(file.type.startsWith('image/') ? 'image' : 'file', 16)} Enviando ${esc(file.name)}…</span>` : `<span class="mx">${esc(text)}</span>`}<span class="mt">enviando…</span></div>`);
+  toBottom();
   try {
-    const m = await api('POST', `/conversations/${cv.id}/messages`, fd);
-    const s = $('#msgs .sys'); if (s && s.textContent.startsWith('Início da conversa')) s.remove();
-    if (m.id > cvLast) { $('#msgs').insertAdjacentHTML('beforeend', msgH(m)); cvLast = m.id; }
-    scrollTo(0, document.body.scrollHeight);
-  } catch (e) { fail(e); }
+    const m = await api('POST', `/conversations/${id}/messages`, fd);
+    const el = document.getElementById(tid); if (el) el.remove();
+    if (cv && cv.id === id && m.id > cvLast && !document.querySelector(`#msgs [data-m="${m.id}"]`)) { $('#msgs').insertAdjacentHTML('beforeend', msgsH([m])); cvLast = m.id; toBottom(); }
+  } catch (e) {
+    const el = document.getElementById(tid); if (el) el.remove();
+    if (text && cv && cv.id === id && !$('#cin').value) $('#cin').value = text;
+    fail(e);
+  }
 }
 async function openChatWith(userId) {
-  try { const r = await api('POST', '/conversations', { user_id: userId }); location.hash = 'conversa/' + r.id; } catch (e) { fail(e); }
+  try { const r = await api('POST', '/conversations', { user_id: userId }); go('conversa/' + r.id); } catch (e) { fail(e); }
 }
 
 // ---------- Perfil ----------
-let pfTab = 'g', pfUser = null;
+let pfTab = 'g', pfUser = null, pfLast = '';
 async function rProf(id) {
   const own = !id || id === String(ME.id);
-  const C = $('#pfC'); loading(C);
+  const C = $('#pfC'), key = own ? 'me' : id; if (C.dataset.u !== key) { C.innerHTML = '<div class="pf">' + skel('row', 1) + '</div>' + skel('post', 1); C.dataset.u = ''; }
   $('#pfTop').innerHTML = own
     ? `<h2 style="font:700 20px Inter,sans-serif">${esc(ME.username)}</h2><a class="ib" href="#novo" aria-label="Nova publicação">${ic('plusq')}</a><a class="ib" href="#ajustes" aria-label="Menu e configurações">${ic('menu')}</a>`
-    : `<button class="ib" data-a="back" aria-label="Voltar">${ic('back')}</button><h2 style="font:700 20px Inter,sans-serif" id="pfUn"></h2>`;
-  if (own) pfTab = pfTab || 'g'; else pfTab = 'g';
+    : `<button class="ib" data-a="back" aria-label="Voltar">${ic('back')}</button><h2 style="font:700 20px Inter,sans-serif" id="pfUn"></h2><button class="ib" data-a="share" aria-label="Compartilhar perfil">${ic('send')}</button>`;
+  if (!own && pfLast !== id) pfTab = 'g';
+  if (!own && (pfTab === 's' || pfTab === 'a')) pfTab = 'g';
+  pfLast = own ? 'me' : id;
   try {
     const d = await api('GET', '/users/' + (own ? ME.id : id));
     pfUser = d.user;
@@ -328,6 +449,8 @@ async function rProf(id) {
     let list = d.posts;
     if (own && pfTab === 'a') list = await api('GET', '/me/anon-posts');
     if (own && pfTab === 's') list = await api('GET', '/me/saved');
+    if (location.hash.slice(1).split('/')[0] !== 'perfil') return;
+    const sr = d.seller_rating || { count: 0 }, mats = d.listings || [];
     const u = d.user;
     const TB = ['linear-gradient(140deg,#efe4ff,#ffd9ea)', 'linear-gradient(140deg,#ffe3f0,#fff)', 'linear-gradient(140deg,#dcd0ff,#f6efff)', 'linear-gradient(140deg,#ffd2e6,#ead9ff)'];
     const ik = { file: 'file', poll: 'poll', text: 'text', photo: 'image' };
@@ -335,13 +458,15 @@ async function rProf(id) {
       : q.type === 'photo' && q.file ? `<a class="tile ph" href="#post/${q.id}"><img src="${esc(q.file.url)}" alt="" loading="lazy"></a>`
         : `<a class="tile" href="#post/${q.id}" style="background:${TB[i % 4]}">${ic(ik[q.type], 20)}<span>${esc(q.text || (q.file ? q.file.name : ''))}</span></a>`; }).join('');
     C.innerHTML = `<div class="pf"><div class="pf-h"><div class="pf-av">${av(u, 86)}${own ? `<label aria-label="Trocar foto">${ic('camera', 16)}<input type="file" id="avIn" accept="image/jpeg,image/png,image/webp"></label>` : ''}</div><div class="stats"><div><b>${fmt(d.stats.posts)}</b><span>publicações</span></div><div><b>${fmt(d.stats.likes)}</b><span>gostei recebidos</span></div><div><b>${d.stats.rank ? d.stats.rank + 'º' : '–'}</b><span>no ranking da semana</span></div></div></div>
-      <h3>${esc(u.name)}${u.verified ? badge() : ''}</h3>${u.faculty || u.semester ? `<div class="fac">${ic('school', 16)}${esc([u.faculty, u.semester].filter(Boolean).join(' · '))}</div>` : ''}${u.bio ? `<p>${esc(u.bio)}</p>` : ''}${!own && seen(u) ? `<p class="hint">${esc(seen(u))}</p>` : ''}
+      <h3>${esc(u.name)}${u.verified ? badge() : ''}</h3>${u.faculty || u.semester ? `<div class="fac">${ic('school', 16)}${esc([u.faculty, u.semester].filter(Boolean).join(' · '))}</div>` : ''}${u.bio ? `<p>${esc(u.bio)}</p>` : ''}${!own && seen(u) ? `<p class="hint">${esc(seen(u))}</p>` : ''}${sr.count ? `<button class="srt" data-a="pt" data-k="m">${star(true, 16)}<b>${dec(sr.avg)}</b> como vendedor · ${sr.count} ${sr.count === 1 ? 'avaliação' : 'avaliações'}</button>` : ''}
       ${own && ME.verify_status === 'pending' ? `<a class="pend" href="#selo" style="text-decoration:none">${ic('timer', 16)}Pedido de selo enviado. Aguardando análise.</a>` : ''}
       <div class="pfb">${own ? '<a class="btn gh" href="#editar">Editar perfil</a><button class="btn gh" data-a="share">Compartilhar perfil</button>' : `<button class="btn" data-a="chatWith" data-id="${u.id}">${ic('chat', 18)}Mensagem</button><button class="btn gh" data-a="share">Compartilhar</button>`}</div></div>
-      ${own ? `<div class="tabs"><button class="${pfTab === 'g' ? 'on' : ''}" data-a="pt" data-k="g" aria-label="Publicações">${ic('grid')}</button><button class="${pfTab === 's' ? 'on' : ''}" data-a="pt" data-k="s" aria-label="Salvos">${ic('bookmark')}</button><button class="${pfTab === 'a' ? 'on' : ''}" data-a="pt" data-k="a" aria-label="Minhas anônimas">${ic('eyeoff')}</button></div>` : '<div class="tabs" style="grid-template-columns:1fr"><button class="on" aria-label="Publicações">' + ic('grid') + '</button></div>'}
-      ${pfTab === 'a' ? `<div class="gnote">${ic('lock', 16)}Só você vê suas publicações anônimas aqui.</div>` : pfTab === 's' ? `<div class="gnote">${ic('lock', 16)}Só você vê o que salvou.</div>` : ''}
-      ${list.length ? `<div class="grid">${tiles}</div>` : empty(pfTab === 's' ? 'Nada salvo ainda' : pfTab === 'a' ? 'Nenhuma publicação anônima' : 'Nenhuma publicação ainda')}`;
-  } catch (e) { C.innerHTML = empty('Perfil indisponível', esc(e.message)); }
+      <div class="tabs" style="grid-template-columns:repeat(${own ? 4 : 2},1fr)"><button class="${pfTab === 'g' ? 'on' : ''}" data-a="pt" data-k="g" aria-label="Publicações">${ic('grid')}</button><button class="${pfTab === 'm' ? 'on' : ''}" data-a="pt" data-k="m" aria-label="Materiais de estudo">${ic('bag')}</button>${own ? `<button class="${pfTab === 's' ? 'on' : ''}" data-a="pt" data-k="s" aria-label="Salvos">${ic('bookmark')}</button><button class="${pfTab === 'a' ? 'on' : ''}" data-a="pt" data-k="a" aria-label="Minhas anônimas">${ic('eyeoff')}</button>` : ''}</div>
+      ${pfTab === 'a' ? `<div class="gnote">${ic('lock', 16)}Só você vê suas publicações anônimas aqui.</div>` : pfTab === 's' ? `<div class="gnote">${ic('lock', 16)}Só você vê o que salvou.</div>` : pfTab === 'm' && own ? `<div class="gnote">${ic('eyeoff', 16)}Anúncios anônimos não aparecem aqui. Veja todos em Materiais > Vendas.</div>` : ''}
+      ${pfTab === 'm' ? (mats.length ? `<div class="lgrid">${mats.map(l => cardH(l)).join('')}</div>` : empty('Nenhum material anunciado', own ? 'Anuncie um resumo, mapa mental ou monitoria.' : '', 'bag', own ? '<a class="btn sm" href="#anunciar">Anunciar material</a>' : ''))
+        : list.length ? `<div class="grid">${tiles}</div>` : empty(pfTab === 's' ? 'Nada salvo ainda' : pfTab === 'a' ? 'Nenhuma publicação anônima' : 'Nenhuma publicação ainda', pfTab === 's' ? 'Toque nos três pontinhos de uma publicação para salvar.' : '', pfTab === 's' ? 'bookmark' : pfTab === 'a' ? 'eyeoff' : 'grid', own && pfTab === 'g' ? '<a class="btn sm" href="#novo">Criar publicação</a>' : '')}`;
+    C.dataset.u = key;
+  } catch (e) { C.innerHTML = empty('Perfil indisponível', esc(e.message), 'user', '<a class="btn gh sm" href="#feed">Ir para o início</a>'); C.dataset.u = ''; }
 }
 
 function rEditar() {
@@ -357,7 +482,7 @@ const facOpts = sel => `<option value="">Prefiro não informar</option>` + CFG.f
 async function saveProf() {
   try {
     ME = await api('PATCH', '/me', { name: $('#edN').value, username: $('#edU').value, faculty: $('#edF2').value, semester: $('#edS').value, bio: $('#edB').value });
-    paintMe(); toast('Perfil atualizado'); location.hash = 'perfil';
+    paintMe(); toast('Perfil atualizado'); back('perfil');
   } catch (e) { fail(e); }
 }
 
@@ -367,6 +492,7 @@ function rCfg() {
   const S = [
     ['Sua conta', [['user', 'Editar perfil', '', '#editar'], ['key', 'Senha e segurança', '', '#senha']]],
     ['Como você usa', [['bookmark', 'Salvos', '', 'saved'], ['users', 'Buscar estudantes', '', '#buscar']]],
+    ['Materiais de estudo', [['bag', 'Minhas compras', NEWS.shop_released ? 'Novo' : '', '#loja/compras'], ['star', 'Minhas vendas', NEWS.shop_orders ? `${NEWS.shop_orders} ${NEWS.shop_orders === 1 ? 'pedido' : 'pedidos'}` : '', '#loja/vendas'], ['plusq', 'Anunciar material', '', '#anunciar']]],
     ['Verificação', [['star', ME.verified ? 'Perfil verificado' : 'Pedir selo de verificado', ME.verified ? '✓' : ME.verify_status === 'pending' ? 'Em análise' : '', '#selo']]],
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
     ['Suporte', [['doc', 'Termos de uso e privacidade', '', 'termos.html']]],
@@ -392,11 +518,10 @@ let at = 'den';
 async function rAdmin() {
   if (ME.role === 'user') { location.hash = 'feed'; return; }
   const isAdmin = ME.role === 'admin';
-  const tabs = [['den', 'Denúncias'], ...(isAdmin ? [['selos', 'Selos'], ['mods', 'Equipe'], ['users', 'Usuários']] : [])];
+  const tabs = [['den', 'Denúncias'], ['loja', 'Materiais'], ...(isAdmin ? [['selos', 'Selos'], ['mods', 'Equipe'], ['users', 'Usuários']] : [])];
   if (!tabs.some(t => t[0] === at)) at = 'den';
-  $('#atB').style.gridTemplateColumns = `repeat(${tabs.length},1fr)`;
   $('#atB').innerHTML = tabs.map(t => `<button class="${at === t[0] ? 'on' : ''}" data-a="at" data-k="${t[0]}">${t[1]}</button>`).join('');
-  const C = $('#admC'); loading(C);
+  const C = $('#admC'); C.innerHTML = skel('post', 2);
   try {
     if (at === 'den') {
       const [sum, list] = await Promise.all([api('GET', '/admin/summary'), api('GET', '/admin/reports')]);
@@ -405,7 +530,14 @@ async function rAdmin() {
           return `<div class="ad"><div class="ad-h"><span class="tag p">${d.count} ${d.count === 1 ? 'denúncia' : 'denúncias'}</span>${d.auto_hidden ? '<span class="tag">Ocultado automaticamente</span>' : q.hidden ? '<span class="tag">Ocultado</span>' : ''}<span class="mut">${esc(Object.entries(d.reasons).map(([r, n]) => n > 1 ? `${r} (${n})` : r).join(', '))}</span></div>
           <p>${esc(q.text || '')}</p>${q.file ? (q.file.image ? `<img class="ph-img" src="${esc(q.file.url)}" alt="Foto denunciada">` : fileH(q.file)) : ''}
           <p class="mut" style="font-size:14px" id="who${q.id}">Autor: ${esc(who)}</p>
-          <div class="ad-b">${q.anon && isAdmin ? `<button class="btn gh sm" data-a="reveal" data-id="${q.id}">Ver autor real</button>` : ''}${q.hidden ? '' : `<button class="btn gh sm" data-a="admHide" data-id="${q.id}">Ocultar</button>`}<button class="btn gh sm" data-a="keep" data-id="${q.id}">${q.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="rm" data-id="${q.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia pendente', 'Tudo em ordem por aqui.'));
+          <div class="ad-b">${q.anon && isAdmin ? `<button class="btn gh sm" data-a="reveal" data-id="${q.id}">Ver autor real</button>` : ''}${q.hidden ? '' : `<button class="btn gh sm" data-a="admHide" data-id="${q.id}">Ocultar</button>`}<button class="btn gh sm" data-a="keep" data-id="${q.id}">${q.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="rm" data-id="${q.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia pendente', 'Tudo em ordem por aqui.', 'shield'));
+    } else if (at === 'loja') {
+      const list = await api('GET', '/admin/shop/reports');
+      C.innerHTML = list.length ? list.map(d => { const l = d.listing; LC.set(l.id, l); const f = l.access && l.access.file;
+        return `<div class="ad"><div class="ad-h"><span class="tag p">${d.count} ${d.count === 1 ? 'denúncia' : 'denúncias'}</span>${d.auto_hidden ? '<span class="tag">Ocultado automaticamente</span>' : l.hidden ? '<span class="tag">Ocultado</span>' : ''}<span class="mut">${esc(Object.entries(d.reasons).map(([r, n]) => n > 1 ? `${r} (${n})` : r).join(', '))}</span></div>
+        <a class="ob-t" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${catName(l.category)} · ${gs(l.price)}</small></div></a><p>${esc(l.description)}</p>${f && f.path ? fileH(f) : l.access && l.access.link ? `<a class="file" href="${esc(l.access.link)}" target="_blank" rel="noopener noreferrer">${ic('link')}<div><b>Abrir link do material</b><span>${esc(l.access.link)}</span></div></a>` : ''}
+        <p class="mut" style="font-size:14px" id="lwho${l.id}">Vendedor: ${l.anon ? 'Anônimo' : '@' + esc(l.seller.username)}</p>
+        <div class="ad-b">${l.anon && isAdmin ? `<button class="btn gh sm" data-a="lReveal" data-id="${l.id}">Ver vendedor real</button>` : ''}${l.hidden ? '' : `<button class="btn gh sm" data-a="lMod" data-k="hide" data-id="${l.id}">Ocultar</button>`}<button class="btn gh sm" data-a="lMod" data-k="restore" data-id="${l.id}">${l.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="lMod" data-k="remove" data-id="${l.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia de material', 'Tudo em ordem na loja.', 'bag');
     } else if (at === 'selos') {
       const l = await api('GET', '/admin/verifications');
       C.innerHTML = `<p class="hint" style="padding:0 16px 10px">Confira os documentos que chegaram em ${esc(CFG.verifyEmail)} antes de liberar.</p>` + (l.length ? l.map(u => `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}</b><small>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''} · ${esc(u.email)}</small><small>Pedido ${rel(u.requested_at)}</small></div></div><div class="ad-b"><button class="btn sm" data-a="ok" data-id="${u.id}">Liberar selo</button><button class="btn gh sm" data-a="no" data-id="${u.id}">Recusar</button></div></div>`).join('') : empty('Nenhum pedido de selo pendente'));
@@ -417,15 +549,207 @@ async function rAdmin() {
       C.innerHTML = `<div style="padding:0 12px 10px" class="inl"><input type="search" id="auq" placeholder="Buscar por nome, @usuário ou e-mail" aria-label="Buscar usuário"></div><div id="auL"></div>`;
       admUsers('');
     }
-  } catch (e) { C.innerHTML = empty('Não foi possível carregar', esc(e.message)); }
+  } catch (e) { C.innerHTML = errH(e); }
 }
 async function admUsers(q, target = '#auL', pick = false) {
   try {
     const l = await api('GET', '/admin/users?q=' + encodeURIComponent(q));
     $(target).innerHTML = l.length ? l.map(u => pick
       ? `<button class="nw" data-a="mod" data-id="${u.id}">${av(u, 36)}<div><b>${esc(u.name)}</b><small>@${esc(u.username)} · ${esc(u.email)}</small></div></button>`
-      : `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}${u.verified ? badge() : ''}</b><small>@${esc(u.username)} · ${esc(u.email)}</small><small>${u.role === 'admin' ? 'Administrador' : u.role === 'mod' ? 'Moderador(a)' : 'Estudante'}${u.banned ? ' · <b style="color:var(--pink)">Suspenso</b>' : ''}</small></div></div>${u.role === 'admin' ? '' : `<div class="ad-b"><button class="btn gh sm" data-a="ban" data-id="${u.id}" data-v="${u.banned ? 0 : 1}">${u.banned ? 'Reativar conta' : 'Suspender conta'}</button>${u.verified ? `<button class="btn gh sm" data-a="unverify" data-id="${u.id}">Tirar selo</button>` : `<button class="btn gh sm" data-a="ok" data-id="${u.id}">Dar selo</button>`}</div>`}</div>`).join('') : empty('Ninguém encontrado');
+      : `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}${u.verified ? badge() : ''}</b><small>@${esc(u.username)} · ${esc(u.email)}</small><small>${u.role === 'admin' ? 'Administrador' : u.role === 'mod' ? 'Moderador(a)' : 'Estudante'}${u.banned ? ' · <b style="color:var(--pink)">Suspenso</b>' : ''}</small></div></div>${u.role === 'admin' ? '' : `<div class="ad-b"><button class="btn gh sm" data-a="ban" data-id="${u.id}" data-v="${u.banned ? 0 : 1}">${u.banned ? 'Reativar conta' : 'Suspender conta'}</button>${u.verified ? `<button class="btn gh sm" data-a="unverify" data-id="${u.id}">Tirar selo</button>` : `<button class="btn gh sm" data-a="ok" data-id="${u.id}">Dar selo</button>`}</div>`}</div>`).join('') : empty('Ninguém encontrado', '', 'search');
   } catch (e) { fail(e); }
+}
+
+// ---------- Loja: Materiais de estudo ----------
+const CATS = [['resumo', 'Resumos', 'text', 'Resumo'], ['mapa', 'Mapas mentais', 'map', 'Mapa mental'], ['questoes', 'Questões', 'help', 'Questões comentadas'], ['flashcards', 'Flashcards', 'cards', 'Flashcards'], ['videoaula', 'Aulas gravadas', 'play', 'Aula gravada'], ['monitoria', 'Monitoria', 'school', 'Aula particular ou monitoria'], ['outro', 'Outros', 'file', 'Outro material']];
+const catOf = k => CATS.find(c => c[0] === k) || CATS[6];
+const catName = k => catOf(k)[3];
+const coverH = (l, cls = '') => `<span class="cov ${cls} ${l.cover_url ? '' : 'c-' + esc(l.category)}">${l.cover_url ? `<img src="${esc(l.cover_url)}" alt="" loading="lazy">` : ic(catOf(l.category)[2], cls === 'sm' ? 22 : 36)}</span>`;
+const rateH = r => r && r.count ? `<span class="rate">${star(true, 14)}<b>${dec(r.avg)}</b> (${r.count})</span>` : '';
+const sellerLine = l => l.anon ? `${ic('eyeoff', 13)}Anônimo${l.anon_faculty ? ' · ' + esc(l.anon_faculty) : ''}` : l.seller ? esc(l.seller.name) + (l.seller.verified ? badge(13) : '') : '';
+function cardH(l, isNew) {
+  LC.set(l.id, l);
+  return `<a class="lc ${l.status === 'paused' ? 'off' : ''}" href="#material/${l.id}">${coverH(l)}${l.status === 'paused' ? '<i class="nwt g">Pausado</i>' : isNew ? '<i class="nwt">Novo</i>' : ''}<div class="lc-b"><small class="lc-c">${catName(l.category)}${l.subject ? ' · ' + esc(l.subject) : ''}</small><b>${esc(l.title)}</b><div class="lc-f"><strong>${gs(l.price)}</strong>${rateH(l.rating)}</div><small class="lc-s">${sellerLine(l)}</small></div></a>`;
+}
+
+let shTab = 'x', shCat = '', shQ = '', shSort = 'new', shMore = false, shLast = 0, shLoaded = false, shqT;
+function paintShopTabs() {
+  $('#shT').innerHTML = [['x', 'Explorar', 0], ['c', 'Compras', NEWS.shop_released || 0], ['v', 'Vendas', NEWS.shop_orders || 0]].map(t => `<button class="${shTab === t[0] ? 'on' : ''}" data-a="shTab" data-k="${t[0]}">${t[1]}${t[2] ? `<i class="un">${t[2]}</i>` : ''}</button>`).join('');
+}
+function rLoja(arg) {
+  const t = arg === 'compras' ? 'c' : arg === 'vendas' ? 'v' : 'x';
+  if (t !== shTab || t !== 'x') shLoaded = false;
+  shTab = t; paintShopTabs();
+  $('#shX').hidden = t !== 'x';
+  if (t === 'c') return shPurchases();
+  if (t === 'v') return shSales();
+  $('#shC').innerHTML = `<button class="chip ${shSort === 'top' ? 'on' : ''}" data-a="shSort" aria-pressed="${shSort === 'top'}">${star(true, 14)}Mais bem avaliados</button><button class="chip ${shCat === '' ? 'on' : ''}" data-a="shCat" data-k="">Todos</button>` + CATS.map(c => `<button class="chip ${shCat === c[0] ? 'on' : ''}" data-a="shCat" data-k="${c[0]}">${c[1]}</button>`).join('');
+  if (shLoaded) { ping(); return; }
+  return shExplore();
+}
+const shUrl = () => `/shop?category=${shCat}&q=${encodeURIComponent(shQ)}&sort=${shSort}`;
+const shMoreBtn = () => shMore ? '<button class="btn gh sm more" data-a="shMore">Carregar mais</button>' : '';
+async function shExplore() {
+  const L = $('#shL'), prev = SEEN.shop; if (!shLoaded) L.innerHTML = skel('card', 4);
+  try {
+    const d = await api('GET', shUrl());
+    if (CUR !== 'loja' || shTab !== 'x') return;
+    shMore = d.more; shLast = d.items.length ? d.items[d.items.length - 1].id : 0;
+    L.innerHTML = d.items.length ? `<div class="lgrid" id="shG">${d.items.map(l => cardH(l, prev !== null && l.id > prev && !l.mine)).join('')}</div>` + shMoreBtn()
+      : shQ || shCat ? empty('Nada encontrado', 'Tente outra busca ou outra categoria.', 'search') : empty('Nenhum material por aqui ainda', 'Seja a primeira pessoa a anunciar um resumo, mapa mental ou monitoria.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>');
+    shLoaded = true; autoMore();
+    if (!shCat && !shQ) markSeen('shop', Math.max(NEWS.shop_top || 0, ...d.items.map(x => x.id)));
+  } catch (e) { L.innerHTML = errH(e); shLoaded = false; }
+}
+async function shMoreLoad(b) {
+  if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
+  try { const d = await api('GET', shUrl() + '&before=' + shLast); shMore = d.more; if (d.items.length) shLast = d.items[d.items.length - 1].id; b.remove(); $('#shG').insertAdjacentHTML('beforeend', d.items.map(l => cardH(l)).join('')); $('#shG').insertAdjacentHTML('afterend', shMoreBtn()); autoMore(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
+}
+const ordStatus = o => o.status === 'pending' ? ['pend', o.listing.service ? 'Aguardando confirmação' : 'Aguardando liberação'] : ['ok', (o.listing.service ? 'Monitoria confirmada' : 'Acesso liberado') + (o.role === 'buyer' && !o.reviewed ? ' · avalie' : '')];
+async function shPurchases() {
+  const L = $('#shL'); L.innerHTML = skel('row', 3);
+  try {
+    const l = await api('GET', '/shop/mine/purchases');
+    if (CUR !== 'loja' || shTab !== 'c') return;
+    NEWS.shop_released = 0; paintNews();
+    L.innerHTML = l.length ? `<div class="gnote">${ic('lock', 16)}Suas compras são privadas: só você e o vendedor ficam sabendo.</div><ul class="ol">${l.map(o => { const st = ordStatus(o); return `<li><a class="orw" href="#material/${o.listing.id}">${coverH(o.listing, 'sm')}<div><b>${esc(o.listing.title)}</b><small>${gs(o.price)} · ${rel(o.created_at)}</small><span class="os ${st[0]}">${o.seen ? '' : '<i></i>'}${st[1]}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>`
+      : empty('Você ainda não comprou nada', 'Os materiais que você comprar ficam guardados aqui.', 'bag', '<button class="btn sm" data-a="shTab" data-k="x">Explorar materiais</button>');
+  } catch (e) { L.innerHTML = errH(e); }
+}
+async function shSales() {
+  const L = $('#shL'); L.innerHTML = skel('row', 3);
+  try {
+    const d = await api('GET', '/shop/mine/sales');
+    if (CUR !== 'loja' || shTab !== 'v') return;
+    const pend = d.orders.filter(o => o.status === 'pending'), done = d.orders.filter(o => o.status === 'released');
+    if (!d.listings.length && !d.orders.length) { L.innerHTML = empty('Você ainda não anunciou nada', 'Venda resumos, mapas mentais, questões comentadas, flashcards, aulas gravadas ou monitoria feitos por você.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>'); return; }
+    L.innerHTML = `<div class="sstat"><div><b>${fmt(d.total)}</b><span>${d.total === 1 ? 'venda' : 'vendas'}</span></div><div><b>${d.rating.count ? star(true, 18) + dec(d.rating.avg) : '–'}</b><span>${d.rating.count} ${d.rating.count === 1 ? 'avaliação' : 'avaliações'}</span></div><div><b>${d.listings.length}</b><span>${d.listings.length === 1 ? 'anúncio' : 'anúncios'}</span></div></div>`
+      + (pend.length ? `<h4 class="sh4">Pedidos aguardando você</h4>${pend.map(o => `<div class="ob flat"><div class="ob-t">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}${o.buyer.verified ? badge() : ''}</b><small>${esc(o.listing.title)} · ${gs(o.price)} · ${rel(o.created_at)}</small></div></div><div class="ob-b"><button class="btn sm" data-a="oRel" data-id="${o.id}" data-sv="${o.listing.service ? 1 : ''}">${ic('check', 16)}${o.listing.service ? 'Confirmar' : 'Liberar acesso'}</button><a class="btn gh sm" href="#conversa/${o.conv_id}">${ic('chat', 16)}Conversar</a><button class="btn gh sm" data-a="oAct" data-k="refuse" data-id="${o.id}">Recusar</button></div></div>`).join('')}` : '')
+      + `<h4 class="sh4">Meus anúncios</h4>${d.listings.length ? `<ul class="ol">${d.listings.map(l => { LC.set(l.id, l); return `<li><a class="orw" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${gs(l.price)} · ${fmt(l.sales)} ${l.sales === 1 ? 'venda' : 'vendas'}${l.anon ? ' · anônimo' : ''}</small><span class="os ${l.hidden ? 'pend' : l.status === 'paused' ? 'off' : 'ok'}">${l.hidden ? 'Oculto pela moderação' : l.status === 'paused' ? 'Pausado' : 'No ar'}${l.pending ? ` · ${l.pending} ${l.pending === 1 ? 'pedido' : 'pedidos'}` : ''}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>` : '<p class="mut" style="padding:0 16px">Nenhum anúncio no ar.</p>'}`
+      + (done.length ? `<h4 class="sh4">Vendas concluídas</h4><ul class="ol">${done.map(o => `<li><a class="orw" href="#conversa/${o.conv_id}">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}</b><small>${esc(o.listing.title)}</small><span class="os ok">${gs(o.price)} · ${rel(o.released_at || o.created_at)}</span></div>${ic('chat', 18)}</a></li>`).join('')}</ul><div class="gnote">${ic('lock', 16)}Só você vê quem comprou.</div>` : '');
+  } catch (e) { L.innerHTML = errH(e); }
+}
+
+// Página do material
+let mt = null;
+function accessH(l) {
+  const a = l.access; if (!a) return '';
+  if (l.service) return l.mine ? '' : `<div class="acc">${ic('check', 22)}<div><b>Monitoria confirmada</b><small>Combine os detalhes na conversa. Depois da aula, deixe sua avaliação.</small></div></div>`;
+  const inner = a.file && a.file.path ? fileH(a.file) : a.link ? `<a class="file" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer"><span class="fi" style="background:var(--pur)">LINK</span><div><b>Abrir o material</b><span>${esc(a.link.replace(/^https:\/\//, '').slice(0, 38))}</span></div><span class="ib">${ic('chev')}</span></a>` : '';
+  return `<div class="accw"><div class="lbl">${l.mine ? 'Seu material (só você e quem comprar veem)' : ic('check', 14) + 'Acesso liberado'}</div>${inner}${l.mine ? '' : '<p class="hint">Uso pessoal. Repassar ou revender este material é proibido pelos Termos.</p>'}</div>`;
+}
+function matH(l) {
+  const full = l.description !== undefined, r = l.rating || { count: 0 }, sr = l.seller_rating;
+  const who = l.anon ? `<div class="ph">${anonAv(40)}<div class="pm"><div class="pn"><b>Vendedor anônimo</b></div><div class="ps">${l.anon_faculty ? esc(l.anon_faculty) : 'Faculdade oculta'}</div></div></div>`
+    : l.seller ? `<a class="ph" href="#perfil/${l.seller.id}" style="color:inherit;text-decoration:none">${av(l.seller, 40)}<div class="pm"><div class="pn"><b>${esc(l.seller.name)}</b>${l.seller.verified ? badge() : ''}</div><div class="ps">${l.seller.faculty ? esc(l.seller.faculty) : '@' + esc(l.seller.username)}${sr && sr.count ? ` · ${dec(sr.avg)} ★ em ${sr.count} ${sr.count === 1 ? 'avaliação' : 'avaliações'}` : ''}</div></div>${ic('chev', 18)}</a>` : '';
+  return `${l.cover_url ? `<button class="zoom mt-cov" data-a="zoom" data-src="${esc(l.cover_url)}" aria-label="Ampliar capa">${coverH(l, 'big')}</button>` : `<div class="mt-cov">${coverH(l, 'big')}</div>`}
+    <div class="mtx"><div class="mt-p"><span class="pill">${ic(catOf(l.category)[2], 13)}${catName(l.category)}</span>${l.subject ? `<span class="pill g">${esc(l.subject)}</span>` : ''}${l.status === 'paused' ? '<span class="pill g">Pausado</span>' : l.status === 'removed' ? '<span class="pill g">Anúncio encerrado</span>' : ''}${l.hidden ? '<span class="pill g">Oculto pela moderação</span>' : ''}</div>
+    <h3>${esc(l.title)}</h3>
+    <div class="mt-r"><strong>${gs(l.price)}</strong>${r.count ? `<span class="rate">${stars(r.avg)}<b>${dec(r.avg)}</b> (${r.count})</span>` : '<span class="rate new">Sem avaliações ainda</span>'}</div>
+    ${l.mine && full ? `<a class="you" href="#loja/vendas" style="margin:0;text-decoration:none">${ic('star', 20)}<div>Anúncio seu · <b>${fmt(l.sales)}</b> ${l.sales === 1 ? 'venda' : 'vendas'}${l.pending ? ` · <b>${l.pending}</b> ${l.pending === 1 ? 'pedido aguardando' : 'pedidos aguardando'}` : ''}</div>${ic('chev', 18)}</a>` : ''}
+    ${full ? accessH(l) : ''}
+    <div class="box sell">${who}</div>
+    ${full ? `<div><div class="lbl">Sobre o material</div><div class="pt" style="margin:0">${esc(l.description)}</div>${l.file_info ? `<p class="hint" style="margin-top:8px">${ic('file', 14)} ${esc((l.file_info.name.split('.').pop() || '').toUpperCase())} · ${size(l.file_info.size)}</p>` : l.has_link ? `<p class="hint" style="margin-top:8px">${ic('link', 14)} Entrega por link</p>` : ''}</div>
+    ${l.preview_text ? `<div><div class="lbl">Prévia</div><div class="prevt">${esc(l.preview_text)}</div></div>` : ''}
+    <div><div class="lbl">Avaliações de quem comprou</div>${l.reviews.length ? `<div class="rvl">${l.reviews.map(v => `<div class="rvw"><div>${stars(v.stars, 14)}<small>${rel(v.created_at)}</small></div>${v.text ? `<p>${esc(v.text)}</p>` : ''}</div>`).join('')}</div>` : '<p class="mut" style="font-size:14px">Ainda sem avaliações. Só quem compra pode avaliar.</p>'}</div>
+    <p class="hint">${ic('shield', 14)} O pagamento é combinado direto entre comprador e vendedor pelo chat. Problemas? Toque nos três pontinhos e denuncie o anúncio.</p>` : '<span class="ldr"></span>'}</div>`;
+}
+function drawBuy() {
+  const l = mt, B = $('#mtB'), o = l.my_order; let h;
+  if (l.mine) h = l.status === 'removed' ? '' : `<a class="btn gh" href="#anunciar/${l.id}">${ic('edit', 18)}Editar</a><button class="btn gh" data-a="lPause">${l.status === 'paused' ? ic('play', 18) + 'Reativar' : ic('pause', 18) + 'Pausar'}</button>`;
+  else if (!o) h = l.status !== 'active' || l.hidden ? '<div class="bst">Este anúncio não está disponível no momento.</div>' : `<button class="btn w" data-a="buy">${l.service ? 'Quero agendar' : 'Quero comprar'} · ${gs(l.price)}</button>`;
+  else if (o.status === 'pending') h = `<div class="bst">${ic('timer', 18)}<span>${l.service ? 'Pedido enviado. Combine o horário e o pagamento na conversa.' : 'Pedido enviado. Combine o pagamento na conversa; o vendedor libera o acesso.'}</span></div><a class="btn w" href="#conversa/${o.conv_id}">${ic('chat', 18)}Abrir conversa</a>`;
+  else h = `<a class="btn gh" href="#conversa/${o.conv_id}">${ic('chat', 18)}Conversa</a><button class="btn" data-a="rev">${ic('star', 18)}${o.reviewed ? 'Editar nota' : 'Avaliar'}</button>`;
+  B.innerHTML = h; B.hidden = !h;
+}
+function drawMat() { LC.set(mt.id, Object.assign(LC.get(mt.id) || {}, mt)); $('#mtC').innerHTML = matH(mt); drawBuy(); }
+async function rMaterial(id) {
+  const C = $('#mtC'), c = LC.get(+id); $('#mtB').hidden = true; mt = null;
+  C.innerHTML = c ? matH(Object.assign({}, c, { description: undefined })) : skel('post', 1);
+  try {
+    const l = await api('GET', '/shop/' + id);
+    if (location.hash !== '#material/' + id) return;
+    mt = l; drawMat();
+  } catch (e) { C.innerHTML = empty('Material indisponível', esc(e.message), 'bag', '<a class="btn gh sm" href="#loja">Ver materiais</a>'); }
+}
+let rvN = 0;
+const rvStars = () => [1, 2, 3, 4, 5].map(i => `<button type="button" data-a="rvStar" data-v="${i}" aria-label="${i} ${i === 1 ? 'estrela' : 'estrelas'}" aria-pressed="${i <= rvN}">${star(i <= rvN, 38)}</button>`).join('');
+function revSheet() {
+  const v = mt.my_review || { stars: 0, text: '' }; rvN = v.stars;
+  sheet(`<h3>${mt.service ? 'Avaliar monitoria' : 'Avaliar material'}</h3><p class="mut">Sua avaliação aparece sem o seu nome e ajuda outros estudantes a escolher.</p><div class="rvs" id="rvS">${rvStars()}</div><label class="fld">Comentário (opcional)<textarea id="rvT" maxlength="600" placeholder="O que você achou?" style="min-height:90px">${esc(v.text)}</textarea></label><button class="btn w" data-a="rvOk">Enviar avaliação</button>`);
+}
+const SHOP_REASONS = ['Prova oficial ou material de terceiros', 'Não recebi o material', 'Material diferente do anunciado', 'Golpe ou cobrança indevida', 'Revenda de material comprado', 'Conteúdo impróprio', 'Outro motivo'];
+
+// Anunciar / editar anúncio
+const an0 = () => ({ id: null, category: 'resumo', title: '', description: '', subject: '', price: '', preview_text: '', mode: 'file', link: '', file: null, fileInfo: null, cover: null, coverUrl: '', anon: false, showFac: true, declared: false });
+let an = an0();
+const digits = v => String(v || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 8);
+const dots = v => digits(v).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+function anSync() {
+  const g = id => document.getElementById(id); if (!g('anTi')) return;
+  an.title = g('anTi').value; an.subject = g('anSu').value; an.description = g('anDe').value; an.price = digits(g('anPr').value); an.preview_text = g('anPv').value;
+  if (g('anLk')) an.link = g('anLk').value.trim();
+  an.anon = g('anAn').checked; if (g('anSf')) an.showFac = g('anSf').checked; if (g('anOk')) an.declared = g('anOk').checked;
+}
+function drawAn() {
+  const ed = !!an.id, sv = an.category === 'monitoria', hasF = an.file || an.fileInfo;
+  $('#anT').textContent = ed ? 'Editar anúncio' : 'Anunciar material'; $('#anB').textContent = ed ? 'Salvar' : 'Publicar';
+  $('#anF').innerHTML = `<div><div class="lbl">O que você vai anunciar?</div><div class="chips wrap">${CATS.map(c => `<button type="button" class="chip ${an.category === c[0] ? 'on' : ''}" data-a="anCat" data-k="${c[0]}" aria-pressed="${an.category === c[0]}" ${ed && an.category !== c[0] ? 'disabled' : ''}>${ic(c[2], 16)}${c[3]}</button>`).join('')}</div></div>
+    <label class="fld">Título<input id="anTi" type="text" maxlength="80" placeholder="${sv ? 'Ex.: Monitoria de Fisiologia (1 hora)' : 'Ex.: Resumo de Farmacologia I'}" value="${esc(an.title)}"></label>
+    <label class="fld">Matéria (opcional)<input id="anSu" type="text" maxlength="40" placeholder="Ex.: Fisiologia" value="${esc(an.subject)}"></label>
+    <label class="fld">Descrição<textarea id="anDe" maxlength="2000" placeholder="${sv ? 'Como funciona a aula, por onde será e quais assuntos você cobre.' : 'O que tem no material, quantas páginas e para qual prova serve.'}">${esc(an.description)}</textarea></label>
+    <label class="fld">Preço em guaranis<span class="money"><i>Gs.</i><input id="anPr" type="text" inputmode="numeric" autocomplete="off" placeholder="35.000" value="${dots(an.price)}"></span><small class="mut">O pagamento é combinado direto com o comprador, pelo chat.</small></label>
+    <div><div class="lbl">Prévia (todos veem antes de comprar)</div>
+      <label class="drop">${an.coverUrl ? `<img src="${esc(an.coverUrl)}" alt="Capa escolhida">` : ic('image', 30)}<span>${an.coverUrl ? 'Toque para trocar a capa' : 'Foto de capa (opcional)'}</span><input type="file" id="anCv" accept="image/jpeg,image/png,image/webp"></label>
+      <label class="fld" style="margin-top:12px">Trecho de amostra (opcional)<textarea id="anPv" maxlength="1500" style="min-height:84px" placeholder="Um pedaço do sumário ou um exemplo do conteúdo.">${esc(an.preview_text)}</textarea></label></div>
+    ${sv ? `<div class="obn">${ic('chat', 16)}Monitoria e aula particular são combinadas pelo chat. Não precisa enviar arquivo.</div>`
+      : `<div><div class="lbl">Material (só quem comprar recebe)</div><div class="seg"><button type="button" class="${an.mode === 'file' ? 'on' : ''}" data-a="anMode" data-k="file">Arquivo</button><button type="button" class="${an.mode === 'link' ? 'on' : ''}" data-a="anMode" data-k="link">Link</button></div>
+        ${an.mode === 'file' ? `<label class="drop" style="margin-top:10px">${hasF ? fileH(an.file ? { name: an.file.name, size: an.file.size } : an.fileInfo, false) : ic('file', 30)}<span>${hasF ? 'Toque para trocar o arquivo' : `PDF, Word, PowerPoint ou Excel, até ${CFG.maxFileMb} MB`}</span><input type="file" id="anFi" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></label>`
+          : `<label class="fld" style="margin-top:10px">Link de acesso<input id="anLk" type="url" inputmode="url" autocapitalize="none" placeholder="https://" value="${esc(an.link)}"><small class="mut">Por exemplo, uma pasta do Drive ou um vídeo não listado. Só aparece para quem comprar.</small></label>`}</div>`}
+    <div><div class="lbl">Identidade</div><div class="box">
+      <div class="row">${ic('eyeoff')}<div><b>Anunciar como anônimo</b><small>${ed ? 'Não dá para mudar depois de publicado.' : 'Seu nome não aparece no anúncio nem na conversa do pedido.'}</small></div><label class="sw"><input type="checkbox" id="anAn" ${an.anon ? 'checked' : ''} ${ed ? 'disabled' : ''} aria-label="Anunciar como anônimo"><span></span></label></div>
+      ${ed || !ME.faculty ? '' : `<div class="row" id="anFr" ${an.anon ? '' : 'hidden'}>${ic('school')}<div><b>Mostrar minha faculdade</b><small>Aparece “Anônimo · ${esc(ME.faculty)}”.</small></div><label class="sw"><input type="checkbox" id="anSf" ${an.showFac ? 'checked' : ''} aria-label="Mostrar minha faculdade"><span></span></label></div>`}</div>
+      <p class="hint" id="anNt" style="margin-top:8px" ${an.anon ? '' : 'hidden'}>A administração pode identificar o vendedor em caso de denúncia, conforme os Termos.</p></div>
+    ${ed ? '' : `<label class="chk"><input type="checkbox" id="anOk" ${an.declared ? 'checked' : ''}><span>Declaro que este material foi feito por mim e que não é prova oficial da faculdade nem material de outra pessoa. Li as <a href="termos.html#loja" target="_blank" style="color:var(--pink)">regras da loja</a>.</span></label>`}
+    <div class="err" id="anErr" hidden></div>
+    <button class="btn w" type="submit" id="anB2">${ed ? 'Salvar alterações' : 'Publicar anúncio'}</button>`;
+}
+async function rAnunciar(id) {
+  if (id && an.id !== +id) {
+    $('#anF').innerHTML = '<span class="ldr"></span>';
+    try {
+      const l = await api('GET', '/shop/' + id);
+      if (!l.mine) throw new Error('Este anúncio não é seu.');
+      an = Object.assign(an0(), { id: l.id, category: l.category, title: l.title, description: l.description, subject: l.subject, price: String(l.price), preview_text: l.preview_text, coverUrl: l.cover_url || '', anon: l.anon, declared: true,
+        mode: l.access && l.access.link ? 'link' : 'file', link: l.access && l.access.link || '', fileInfo: l.file_info });
+    } catch (e) { $('#anF').innerHTML = empty('Não foi possível abrir o anúncio', esc(e.message), 'bag'); return; }
+  } else if (!id && an.id) an = an0();
+  drawAn();
+}
+async function anPub() {
+  anSync();
+  const b = $('#anB'), b2 = $('#anB2'), er = $('#anErr'), ed = !!an.id, sv = an.category === 'monitoria';
+  if (!b2 || b.disabled) return;
+  const bad = m => { er.textContent = m; er.hidden = false; er.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  if (an.title.trim().length < 3) return bad('Escreva um título para o anúncio.');
+  if (an.description.trim().length < 10) return bad('Descreva o material em pelo menos uma frase.');
+  if (!(+an.price >= 1000)) return bad('Informe o preço em guaranis (mínimo Gs. 1.000).');
+  if (!sv && an.mode === 'file' && !an.file && !an.fileInfo) return bad('Envie o arquivo do material ou escolha “Link”.');
+  if (!sv && an.mode === 'link' && !/^https:\/\/\S+$/i.test(an.link)) return bad('O link precisa começar com https://');
+  if (!ed && !an.declared) return bad('Marque a declaração de que o material foi feito por você.');
+  er.hidden = true;
+  const p = { title: an.title, description: an.description, subject: an.subject, price: +an.price, preview_text: an.preview_text };
+  if (!ed) Object.assign(p, { category: an.category, anon: an.anon, show_faculty: an.showFac, declared: true });
+  if (!sv && an.mode === 'link') p.link = an.link;
+  const fd = new FormData(); fd.append('data', JSON.stringify(p));
+  if (an.cover) fd.append('cover', an.cover);
+  if (!sv && an.mode === 'file' && an.file) fd.append('file', an.file);
+  b.disabled = b2.disabled = true; b2.textContent = an.file || an.cover ? 'Enviando arquivos…' : 'Salvando…';
+  try {
+    const l = await api(ed ? 'PATCH' : 'POST', ed ? '/shop/' + an.id : '/shop', fd);
+    LC.set(l.id, l); an = an0(); shLoaded = false; $('#pfC').dataset.u = '';
+    toast(ed ? 'Anúncio atualizado' : 'Anúncio publicado'); go('material/' + l.id, true);
+  } catch (e) { bad(e.message || String(e)); b2.textContent = ed ? 'Salvar alterações' : 'Publicar anúncio'; } finally { b.disabled = b2.disabled = false; }
 }
 
 // ---------- Login / cadastro ----------
@@ -470,101 +794,200 @@ function orbit() {
 
 // ---------- Rotas ----------
 const PUBLIC = ['inicio', 'entrar'];
-const NAV = ['feed', 'ranking', 'turma', 'chat', 'perfil'];
+const NAV = ['feed', 'ranking', 'turma', 'loja', 'chat', 'perfil'];
+// Pilha das telas visitadas: decide a direção da animação, o "voltar" e a posição da rolagem.
+const HST = [], SCRL = new Map();
+let DIR = 'tab';
+try { history.scrollRestoration = 'manual'; } catch { /* navegador antigo */ }
+const isRoot = h => { const [a, b] = (h || '').slice(1).split('/'); return NAV.includes(a) && (!b || a === 'loja'); };
+function go(h, replace) {
+  const t = '#' + h;
+  if (replace) { history.replaceState(null, '', t); if (HST.length) HST[HST.length - 1] = t; DIR = 'tab'; route(); }
+  else if (location.hash === t) { DIR = 'tab'; route(); }
+  else location.hash = h;
+}
+function back(fb) { if (HST.length > 1) history.back(); else go(fb || 'feed', true); }
+function onHash() {
+  const h = location.hash || '#', prev = HST[HST.length - 1];
+  if (prev !== undefined) SCRL.set(prev, scrollY);
+  if (HST.length > 1 && HST[HST.length - 2] === h) { HST.pop(); DIR = 'back'; }
+  else if (prev !== h) { HST.push(h); if (HST.length > 40) HST.shift(); DIR = 'fwd'; }
+  if (isRoot(h) && isRoot(prev)) DIR = 'tab';
+  route();
+}
 function route() {
   let [h, arg] = (location.hash.slice(1) || '').split('/');
-  if (!ME && !PUBLIC.includes(h)) h = h === 'entrar' ? 'entrar' : 'inicio';
+  if (!ME && !PUBLIC.includes(h)) h = 'inicio';
   if (ME && (PUBLIC.includes(h) || !h)) h = 'feed';
   if (ME && ME.needs_terms) h = 'aceite';
   if (ME && window.M_RECOVERY) h = 'senha';
   if (!document.getElementById('s-' + h)) h = ME ? 'feed' : 'inicio';
-  if (h !== 'conversa') stopConv();
-  document.querySelectorAll('.scr').forEach(s => { s.hidden = s.id !== 's-' + h; });
+  if (!HST.length) HST.push(location.hash || '#');
+  if (h !== 'conversa') { stopConv(); cv = null; }
+  CUR = h;
+  document.querySelectorAll('.scr').forEach(s => {
+    const on = s.id === 's-' + h;
+    if (on && s.hidden) { s.classList.remove('in-fwd', 'in-back', 'in-tab'); void s.offsetWidth; s.classList.add('in-' + DIR); }
+    s.hidden = !on;
+  });
   $('#nav').hidden = !ME || !NAV.includes(h);
-  const own = h === 'perfil' && (!arg || arg === String(ME?.id));
-  document.querySelectorAll('#nav a[data-n]').forEach(a => a.classList.toggle('on', a.dataset.n === h && (h !== 'perfil' || own) || (h === 'ranking' && a.dataset.n === 'turma')));
-  close();
-  const R = { feed: rFeed, ranking: rRank, turma: rTurma, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo };
-  if (R[h]) R[h]();
-  if (h !== 'conversa') scrollTo(0, 0);
+  const own = h === 'perfil' && (!arg || arg === String(ME && ME.id));
+  document.querySelectorAll('#nav a[data-n]').forEach(a => { const on = a.dataset.n === h && (h !== 'perfil' || own) || (h === 'ranking' && a.dataset.n === 'turma'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const f = !ME ? null : h === 'feed' ? ['novo', 'Publicar'] : h === 'loja' && arg !== 'compras' ? ['anunciar', 'Anunciar'] : null;
+  $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; }
+  document.body.classList.toggle('fabon', !!f);
+  close(); lbxClose();
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg) };
+  const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
+  const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
+  const r = R[h] ? R[h]() : null;
+  if (h !== 'conversa') { if (y) { restore(); if (r && r.then) r.then(restore, () => {}); } else scrollTo(0, 0); }
+  if (ME) paintNews();
 }
 
 function paintMe() {
-  $('#navMe').innerHTML = av(ME, 28);
+  $('#navMe').innerHTML = av(ME, 26);
   const c = $('#cmpAv'); c.querySelectorAll('.av,.i').forEach(x => x.remove());
   c.insertAdjacentHTML('afterbegin', av(ME, 40)); c.insertAdjacentHTML('beforeend', ic('image'));
 }
 let pingT;
 async function ping() {
   if (!ME) return;
-  try { const d = await api('GET', '/ping'); $('#navBd').hidden = !d.unread; document.title = (d.unread ? `(${d.unread}) ` : '') + 'M · Rede de estudantes de medicina'; } catch { /* sem rede */ }
+  try {
+    const d = await api('GET', `/ping?feed=${SEEN.feed === null ? '' : SEEN.feed}&shop=${SEEN.shop === null ? '' : SEEN.shop}`);
+    if (!ME) return;
+    if (SEEN.feed === null && d.feed_top !== undefined) SEEN.feed = d.feed_top;
+    if (SEEN.shop === null && d.shop_top !== undefined) SEEN.shop = d.shop_top;
+    saveSeen();
+    const before = NEWS.unread || 0; NEWS = d; paintNews();
+    if (CUR === 'chat' && d.unread !== before) rChats();
+  } catch { /* sem rede: tenta de novo no próximo ciclo */ }
 }
 async function boot(goTo) {
   try { ME = await api('GET', '/me'); } catch { ME = null; }
   if (ME) {
-    paintMe(); clearInterval(pingT); pingT = setInterval(ping, 20000); ping();
+    loadSeen(); paintMe(); clearInterval(pingT); pingT = setInterval(() => { if (!document.hidden) ping(); }, 20000); ping();
     if (goTo) { if (location.hash === '#' + goTo) route(); else location.hash = goTo; return; }
   }
   route();
 }
+function signedOut() {
+  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; an = an0();
+  $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
+  clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
+  try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* sem selo */ }
+}
 
 // ---------- Eventos ----------
-const act = async (fn) => { try { await fn(); } catch (e) { fail(e); } };
+// Uma ação por vez em cada botão (evita toque duplo) e erro sempre vira aviso.
+const act = async (fn, b) => {
+  if (b) { if (b.dataset.busy) return; b.dataset.busy = '1'; b.classList.add('busy'); }
+  try { await fn(); } catch (e) { fail(e); } finally { if (b) { delete b.dataset.busy; b.classList.remove('busy'); } }
+};
+const copy = (u, ok) => (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => toast(ok), () => toast(u));
 const REASONS_DEF = ['Informação falsa', 'Ofensa ou assédio', 'Exposição de uma pessoa', 'Spam ou golpe', 'Conteúdo impróprio', 'Direitos autorais', 'Outro motivo'];
+const radios = (l, name) => l.map((r, i) => `<label class="rad"><input type="radio" name="${name}" value="${esc(r)}" ${i ? '' : 'checked'}>${r}</label>`).join('');
+async function afterOrder() { if (CUR === 'conversa') { await refreshConv(); pollConv(false); } else if (CUR === 'loja') rLoja(shTab === 'v' ? 'vendas' : shTab === 'c' ? 'compras' : undefined); else if (CUR === 'material' && mt) rMaterial(mt.id); ping(); }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const a = b.dataset.a, raw = b.dataset.id || '', id = /^\d+$/.test(raw) ? +raw : raw, q = PC.get(id); // posts: número; pessoas: código (uuid)
   switch (a) {
-  case 'back': history.length > 1 ? history.back() : (location.hash = 'feed'); break;
+  case 'back': e.preventDefault(); back((b.getAttribute('href') || '#feed').slice(1)); break;
+  case 'retry': DIR = 'tab'; route(); break;
   case 'mode': setMode(+b.dataset.m); break;
-  case 'up': case 'dn': { const v = a === 'up' ? 1 : -1; act(async () => rePost(await api('POST', `/posts/${id}/react`, { value: q.my === v ? 0 : v }))); break; }
-  case 'fo': act(async () => { const n = await api('POST', `/posts/${id}/fofoca`); rePost(n); if (n.my_fofoca) toast('Você marcou como Fofoca'); }); break;
-  case 'vote': act(async () => rePost(await api('POST', `/posts/${id}/vote`, { option_id: +b.dataset.o }))); break;
-  case 'cmt': cmSheet(q); break;
-  case 'cmDel': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); rePost(n); cmSheet(n); }); break;
-  case 'msg': if (q.anon) toast('Publicações anônimas não recebem mensagens'); else if (q.mine) toast('Esta publicação é sua'); else openChatWith(q.author.id); break;
-  case 'chatWith': openChatWith(id); break;
-  case 'more': sheet(`<h3>Publicação</h3>${q.mine ? `<button class="rad" data-a="lock" data-id="${id}">${ic('lockc')}${q.comments_open ? 'Travar comentários' : 'Abrir comentários'}</button>` : ''}<button class="rad" data-a="save" data-id="${id}">${ic('bookmark')}${q.saved ? 'Tirar dos salvos' : 'Salvar publicação'}</button><button class="rad" data-a="link" data-id="${id}">${ic('clip')}Copiar link</button>${q.mine ? `<button class="rad" style="color:var(--pink);font-weight:600" data-a="delPost" data-id="${id}">${ic('trash')}Apagar publicação</button>` : `<button class="rad" style="color:var(--pink);font-weight:600" data-a="rep" data-id="${id}">${ic('flag')}Denunciar</button>`}`); break;
-  case 'lock': act(async () => { const n = await api('POST', `/posts/${id}/comments-open`, { open: !q.comments_open }); close(); rePost(n); toast(n.comments_open ? 'Comentários abertos' : 'Comentários travados'); }); break;
-  case 'save': act(async () => { const n = await api('POST', `/posts/${id}/save`); close(); rePost(n); toast(n.saved ? 'Salvo no seu perfil' : 'Removido dos salvos'); }); break;
-  case 'link': { const u = BASE + '#post/' + id; close(); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => toast('Link copiado'), () => toast(u)); break; }
+  case 'zoom': lbxOpen(b.dataset.src); break;
+  case 'lbxClose': lbxClose(); break;
+  case 'up': case 'dn': { if (!q) break; const v = a === 'up' ? 1 : -1, nv2 = q.my === v ? 0 : v;
+    const n = Object.assign({}, q, { my: nv2, up: q.up - (q.my === 1 ? 1 : 0) + (nv2 === 1 ? 1 : 0), dn: q.dn - (q.my === -1 ? 1 : 0) + (nv2 === -1 ? 1 : 0) });
+    optimistic(q, n, nv2 ? a : '', () => api('POST', `/posts/${id}/react`, { value: nv2 })); break; }
+  case 'fo': { if (!q) break; const on = !q.my_fofoca, n = Object.assign({}, q, { my_fofoca: on, fofoca: q.fofoca + (on ? 1 : -1) });
+    optimistic(q, n, on ? 'fo' : '', () => api('POST', `/posts/${id}/fofoca`)).then(r => { if (r && r.my_fofoca) toast('Você marcou como Fofoca'); }); break; }
+  case 'vote': { if (!q || !q.poll) break; const o = +b.dataset.o, P = q.poll; if (P.my_vote === o) break;
+    const n = Object.assign({}, q, { poll: { my_vote: o, total: P.total + (P.my_vote === null ? 1 : 0), options: P.options.map(x => Object.assign({}, x, { votes: x.votes + (x.id === o ? 1 : 0) - (x.id === P.my_vote ? 1 : 0) })) } });
+    optimistic(q, n, '', () => api('POST', `/posts/${id}/vote`, { option_id: o })); break; }
+  case 'cmt': if (q) cmSheet(q); break;
+  case 'cmDel': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); cmSheet(n); }, b); break;
+  case 'msg': if (!q) break; if (q.anon) toast('Publicações anônimas não recebem mensagens'); else if (q.mine) toast('Esta publicação é sua'); else act(() => openChatWith(q.author.id), b); break;
+  case 'chatWith': act(() => openChatWith(id), b); break;
+  case 'more': if (!q) break; sheet(`<h3>Publicação</h3>${q.mine ? `<button class="rad" data-a="lock" data-id="${id}">${ic('lockc')}${q.comments_open ? 'Travar comentários' : 'Abrir comentários'}</button>` : ''}<button class="rad" data-a="save" data-id="${id}">${ic('bookmark')}${q.saved ? 'Tirar dos salvos' : 'Salvar publicação'}</button><button class="rad" data-a="link" data-id="${id}">${ic('clip')}Copiar link</button>${q.mine ? `<button class="rad red" data-a="delPost" data-id="${id}">${ic('trash')}Apagar publicação</button>` : `<button class="rad red" data-a="rep" data-id="${id}">${ic('flag')}Denunciar</button>`}`); break;
+  case 'lock': act(async () => { const n = await api('POST', `/posts/${id}/comments-open`, { open: !q.comments_open }); close(); rePost(n); toast(n.comments_open ? 'Comentários abertos' : 'Comentários travados'); }, b); break;
+  case 'save': act(async () => { const n = await api('POST', `/posts/${id}/save`); close(); PC.set(n.id, n); toast(n.saved ? 'Salvo no seu perfil' : 'Removido dos salvos'); if (CUR === 'perfil' && pfTab === 's') rProf(); }, b); break;
+  case 'link': close(); copy(BASE + '#post/' + id, 'Link copiado'); break;
   case 'delPost': sheet(`<h3>Apagar publicação?</h3><p class="mut">Ela some do feed e do seu perfil.</p><button class="btn w" data-a="delPostOk" data-id="${id}">Apagar</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`); break;
-  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); document.querySelectorAll('#p' + id).forEach(el => el.remove()); toast('Publicação apagada'); if (location.hash.startsWith('#post/')) location.hash = 'feed'; }); break;
+  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll('#p' + id).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); }, b); break;
   case 'closeSheet': close(); break;
-  case 'rep': sheet(`<h3>Denunciar publicação</h3><p class="mut">Sua denúncia é anônima. Publicações com muitas denúncias ficam ocultas até a moderação revisar.</p>${REASONS_DEF.map((r, i) => `<label class="rad"><input type="radio" name="rep" value="${esc(r)}" ${i ? '' : 'checked'}>${r}</label>`).join('')}<button class="btn w" data-a="repok" data-id="${id}">Enviar denúncia</button>`); break;
-  case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }); break;
+  case 'rep': sheet(`<h3>Denunciar publicação</h3><p class="mut">Sua denúncia é anônima. Publicações com muitas denúncias ficam ocultas até a moderação revisar.</p>${radios(REASONS_DEF, 'rep')}<button class="btn w" data-a="repok" data-id="${id}">Enviar denúncia</button>`); break;
+  case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;
   case 'feedMore': feedMoreLoad(b); break;
-  case 'timer': sheet(`<h3>Mensagens temporárias</h3><p class="mut">As novas mensagens somem para as duas pessoas depois do tempo escolhido, contado a partir de quando forem vistas. Por segurança, uma cópia fica guardada no servidor (veja os Termos).</p>${TIMERS.map(([s, l]) => `<button class="rad" data-a="tset" data-v="${s}">${ic('timer')}${l}${cv && cv.timer === s ? ' ✓' : ''}</button>`).join('')}`); break;
-  case 'tset': act(async () => { await api('POST', `/conversations/${cv.id}/timer`, { seconds: +b.dataset.v }); close(); pollConv(false); }); break;
-  case 'mDel': act(async () => { await api('DELETE', '/messages/' + id); const el = document.querySelector(`[data-m="${id}"]`); if (el) el.remove(); toast('Mensagem apagada'); }); break;
+  case 'feedNew': scrollTo({ top: 0, behavior: 'smooth' }); NEWS.feed_new = 0; paintNews(); rFeed(); break;
+  case 'timer': if (!cv) break; sheet(`<h3>Mensagens temporárias</h3><p class="mut">As novas mensagens somem para as duas pessoas depois do tempo escolhido, contado a partir de quando forem vistas. Por segurança, uma cópia fica guardada no servidor (veja os Termos).</p>${TIMERS.map(([s, l]) => `<button class="rad" data-a="tset" data-v="${s}">${ic('timer')}${l}${cv.timer === s ? ic('check', 18) : ''}</button>`).join('')}`); break;
+  case 'tset': act(async () => { await api('POST', `/conversations/${cv.id}/timer`, { seconds: +b.dataset.v }); close(); pollConv(false); }, b); break;
+  case 'mMenu': sheet(`<h3>Mensagem</h3><button class="rad red" data-a="mDel" data-id="${id}">${ic('trash')}Apagar para todos</button><button class="rad" data-a="closeSheet">${ic('x')}Cancelar</button>`); break;
+  case 'mDel': act(async () => { await api('DELETE', '/messages/' + id); close(); const el = document.querySelector(`[data-m="${id}"]`); if (el) el.remove(); toast('Mensagem apagada'); }, b); break;
   case 'ty': nv.type = b.dataset.k; nv.file = null; nv.preview = ''; rNovo(); break;
   case 'addopt': nv.opts.push(''); rNovo(); break;
   case 'pub': publish(); break;
-  case 'pt': pfTab = b.dataset.k; rProf(); break;
-  case 'saved': pfTab = 's'; location.hash = 'perfil'; break;
-  case 'share': { const u = BASE + '#perfil/' + (pfUser ? pfUser.id : ME.id); (navigator.share ? navigator.share({ url: u }) : navigator.clipboard.writeText(u).then(() => toast('Link do perfil copiado'))).catch(() => {}); break; }
+  case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;
+  case 'saved': pfTab = 's'; $('#pfC').dataset.u = ''; go('perfil'); break;
+  case 'share': { const u = BASE + '#perfil/' + (pfUser ? pfUser.id : ME.id); (navigator.share ? navigator.share({ url: u }) : copy(u, 'Link do perfil copiado')).catch(() => {}); break; }
   case 'saveProf': saveProf(); break;
-  case 'selo1': act(async () => { ME = await api('POST', '/me/verify-request'); rSelo(); toast('Pedido enviado'); }); break;
-  case 'selo0': act(async () => { ME = await api('DELETE', '/me/verify-request'); rSelo(); }); break;
-  case 'google': act(async () => { await api('POST', '/auth/google'); }); break;
-  case 'forgot': act(async () => { const em = $('#email').value.trim(); if (!em) { $('#lgErr').textContent = 'Escreva seu e-mail acima e toque de novo em “Esqueci minha senha”.'; $('#lgErr').hidden = false; return; } await api('POST', '/auth/forgot', { email: em }); $('#lgErr').hidden = true; okMsg('Se existir uma conta com esse e-mail, enviamos um link para criar uma nova senha.'); }); break;
-  case 'termsOut': case 'logout': act(async () => { await api('POST', '/auth/logout'); ME = null; $('#lgForm').reset(); setMode(0); convs = []; PC.clear(); $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; clearInterval(pingT); location.hash = 'inicio'; route(); }); break;
+  case 'selo1': act(async () => { ME = await api('POST', '/me/verify-request'); rSelo(); toast('Pedido enviado'); }, b); break;
+  case 'selo0': act(async () => { ME = await api('DELETE', '/me/verify-request'); rSelo(); }, b); break;
+  case 'google': act(async () => { await api('POST', '/auth/google'); }, b); break;
+  case 'forgot': act(async () => { const em = $('#email').value.trim(); if (!em) { $('#lgErr').textContent = 'Escreva seu e-mail acima e toque de novo em “Esqueci minha senha”.'; $('#lgErr').hidden = false; return; } await api('POST', '/auth/forgot', { email: em }); $('#lgErr').hidden = true; okMsg('Se existir uma conta com esse e-mail, enviamos um link para criar uma nova senha.'); }, b); break;
+  case 'termsOut': case 'logout': act(async () => { await api('POST', '/auth/logout'); signedOut(); go('inicio'); }, b); break;
   case 'rk': rk = b.dataset.k; rRank(); break;
   case 'tu': tu = b.dataset.k; rTurma(); break;
   case 'at': at = b.dataset.k; rAdmin(); break;
-  case 'reveal': act(async () => { const u = await api('POST', `/admin/posts/${id}/reveal`); $('#who' + id).innerHTML = `Autor real: <b>${esc(u.name)}</b> (@${esc(u.username)} · ${esc(u.email)}). Visível só para administração; esta consulta fica registrada.`; b.remove(); }); break;
-  case 'admHide': act(async () => { await api('POST', `/admin/posts/${id}/hide`); toast('Publicação ocultada'); rAdmin(); }); break;
-  case 'keep': act(async () => { await api('POST', `/admin/posts/${id}/restore`); toast('Publicação mantida no feed'); rAdmin(); }); break;
-  case 'rm': act(async () => { await api('POST', `/admin/posts/${id}/remove`); toast('Publicação removida'); rAdmin(); }); break;
-  case 'ok': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: true }); toast('Selo liberado'); rAdmin(); }); break;
-  case 'no': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: false }); toast('Pedido recusado'); rAdmin(); }); break;
-  case 'unverify': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: false }); toast('Selo retirado'); rAdmin(); }); break;
-  case 'unmod': act(async () => { await api('POST', `/admin/users/${id}/role`, { role: 'user' }); rAdmin(); }); break;
-  case 'addmod': sheet(`<h3>Nomear moderador</h3><p class="mut">Moderadores podem ocultar publicações e analisar denúncias. Não veem o autor de posts anônimos.</p><div class="inl"><input type="search" id="mq" placeholder="Buscar estudante" aria-label="Buscar estudante"></div><div id="mL"></div>`); admUsers('', '#mL', true); break;
-  case 'mod': act(async () => { await api('POST', `/admin/users/${id}/role`, { role: 'mod' }); close(); toast('Moderador(a) nomeado(a)'); rAdmin(); }); break;
-  case 'ban': act(async () => { await api('POST', `/admin/users/${id}/ban`, { banned: b.dataset.v === '1' }); toast(b.dataset.v === '1' ? 'Conta suspensa' : 'Conta reativada'); admUsers($('#auq').value); }); break;
+  case 'reveal': act(async () => { const u = await api('POST', `/admin/posts/${id}/reveal`); $('#who' + id).innerHTML = `Autor real: <b>${esc(u.name)}</b> (@${esc(u.username)} · ${esc(u.email)}). Visível só para administração; esta consulta fica registrada.`; b.remove(); }, b); break;
+  case 'admHide': act(async () => { await api('POST', `/admin/posts/${id}/hide`); toast('Publicação ocultada'); rAdmin(); }, b); break;
+  case 'keep': act(async () => { await api('POST', `/admin/posts/${id}/restore`); toast('Publicação mantida no feed'); rAdmin(); }, b); break;
+  case 'rm': act(async () => { await api('POST', `/admin/posts/${id}/remove`); toast('Publicação removida'); rAdmin(); }, b); break;
+  case 'ok': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: true }); toast('Selo liberado'); rAdmin(); }, b); break;
+  case 'no': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: false }); toast('Pedido recusado'); rAdmin(); }, b); break;
+  case 'unverify': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: false }); toast('Selo retirado'); rAdmin(); }, b); break;
+  case 'unmod': act(async () => { await api('POST', `/admin/users/${id}/role`, { role: 'user' }); rAdmin(); }, b); break;
+  case 'addmod': sheet(`<h3>Nomear moderador</h3><p class="mut">Moderadores podem ocultar publicações e anúncios e analisar denúncias. Não veem o autor de posts anônimos.</p><div class="inl"><input type="search" id="mq" placeholder="Buscar estudante" aria-label="Buscar estudante"></div><div id="mL"></div>`, '#mq'); admUsers('', '#mL', true); break;
+  case 'mod': act(async () => { await api('POST', `/admin/users/${id}/role`, { role: 'mod' }); close(); toast('Moderador(a) nomeado(a)'); rAdmin(); }, b); break;
+  case 'ban': act(async () => { await api('POST', `/admin/users/${id}/ban`, { banned: b.dataset.v === '1' }); toast(b.dataset.v === '1' ? 'Conta suspensa' : 'Conta reativada'); admUsers($('#auq').value); }, b); break;
+  // Loja
+  case 'shTab': go(b.dataset.k === 'c' ? 'loja/compras' : b.dataset.k === 'v' ? 'loja/vendas' : 'loja', true); break;
+  case 'shCat': shCat = b.dataset.k; shLoaded = false; rLoja(); break;
+  case 'shSort': shSort = shSort === 'top' ? 'new' : 'top'; shLoaded = false; rLoja(); break;
+  case 'shMore': shMoreLoad(b); break;
+  case 'buy': if (!mt) break; sheet(`<h3>${mt.service ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${gs(mt.price)}</small></div></div>
+    <ol class="steps"><li><i>1</i><div><b>Você faz o pedido</b><span>Abrimos uma conversa entre você e o vendedor.</span></div></li><li><i>2</i><div><b>Vocês combinam o pagamento</b><span>Direto entre vocês, pelo chat. Nesta versão o app não recebe nem repassa dinheiro.</span></div></li><li><i>3</i><div><b>${mt.service ? 'O vendedor confirma a monitoria' : 'O vendedor libera o acesso'}</b><span>${mt.service ? 'Depois da aula você pode avaliar.' : 'O material aparece em Materiais > Compras e você pode avaliar.'}</span></div></li></ol>
+    <p class="hint">${ic('lock', 14)} Sua compra é privada: só o vendedor fica sabendo.</p><button class="btn w" data-a="buyOk">Fazer pedido</button><button class="btn gh w" data-a="closeSheet">Agora não</button>`); break;
+  case 'buyOk': act(async () => { const o = await api('POST', `/shop/${mt.id}/order`); close(); convsLoaded = false; toast('Pedido enviado ao vendedor'); go('conversa/' + o.conv_id); }, b); break;
+  case 'oRel': sheet(`<h3>${b.dataset.sv ? 'Confirmar a monitoria?' : 'Liberar o acesso?'}</h3><p class="mut">${b.dataset.sv ? 'Confirme depois de combinar o horário e receber o pagamento.' : 'Confirme só depois de receber o pagamento. O comprador recebe o material na hora e isso não pode ser desfeito.'}</p><button class="btn w" data-a="oAct" data-k="release" data-id="${id}">${ic('check', 18)}${b.dataset.sv ? 'Confirmar monitoria' : 'Já recebi, liberar acesso'}</button><button class="btn gh w" data-a="closeSheet">Ainda não</button>`); break;
+  case 'oAct': act(async () => { const k = b.dataset.k; await api('POST', `/orders/${id}/${k}`); close(); toast(k === 'release' ? 'Acesso liberado' : k === 'refuse' ? 'Pedido recusado' : 'Pedido cancelado'); await afterOrder(); }, b); break;
+  case 'rev': if (mt) revSheet(); break;
+  case 'rvStar': rvN = +b.dataset.v; $('#rvS').innerHTML = rvStars(); buzz(); break;
+  case 'rvOk': if (!rvN) { toast('Toque nas estrelas para dar a nota'); break; } act(async () => { mt = await api('POST', `/orders/${mt.my_order.id}/review`, { stars: rvN, text: $('#rvT').value }); close(); drawMat(); shLoaded = false; toast('Avaliação enviada. Obrigado!'); }, b); break;
+  case 'lMore': if (!mt) break; sheet(`<h3>Anúncio</h3><button class="rad" data-a="lLink">${ic('clip')}Copiar link</button>${mt.mine ? (mt.status === 'removed' ? '' : `<button class="rad red" data-a="lDel">${ic('trash')}Encerrar anúncio</button>`) : `<button class="rad red" data-a="lRep">${ic('flag')}Denunciar anúncio</button>`}`); break;
+  case 'lLink': close(); copy(BASE + '#material/' + mt.id, 'Link copiado'); break;
+  case 'lRep': sheet(`<h3>Denunciar anúncio</h3><p class="mut">Sua denúncia é anônima. Anúncios com muitas denúncias saem do ar até a moderação revisar.</p>${radios(SHOP_REASONS, 'lrep')}<button class="btn w" data-a="lRepOk">Enviar denúncia</button>`); break;
+  case 'lRepOk': act(async () => { await api('POST', `/shop/${mt.id}/report`, { reason: (sh.querySelector('input[name=lrep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;
+  case 'lDel': sheet('<h3>Encerrar anúncio?</h3><p class="mut">Ele sai da loja e os pedidos em aberto são cancelados. Quem já comprou continua com acesso.</p><button class="btn w" data-a="lDelOk">Encerrar anúncio</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>'); break;
+  case 'lDelOk': act(async () => { await api('DELETE', '/shop/' + mt.id); close(); LC.delete(mt.id); shLoaded = false; $('#pfC').dataset.u = ''; toast('Anúncio encerrado'); back('loja/vendas'); }, b); break;
+  case 'lPause': act(async () => { mt = await api('PATCH', '/shop/' + mt.id, { status: mt.status === 'paused' ? 'active' : 'paused' }); shLoaded = false; drawMat(); toast(mt.status === 'paused' ? 'Anúncio pausado' : 'Anúncio no ar de novo'); }, b); break;
+  case 'lReveal': act(async () => { const u = await api('POST', `/admin/shop/${id}/reveal`); $('#lwho' + id).innerHTML = `Vendedor real: <b>${esc(u.name)}</b> (@${esc(u.username)} · ${esc(u.email)}). Visível só para administração; esta consulta fica registrada.`; b.remove(); }, b); break;
+  case 'lMod': act(async () => { const k = b.dataset.k; await api('POST', `/admin/shop/${id}/${k}`); toast(k === 'hide' ? 'Anúncio ocultado' : k === 'remove' ? 'Anúncio removido' : 'Anúncio mantido na loja'); rAdmin(); }, b); break;
+  case 'anCat': if (b.disabled) break; anSync(); an.category = b.dataset.k; drawAn(); break;
+  case 'anMode': anSync(); an.mode = b.dataset.k; drawAn(); break;
+  case 'anPub': anPub(); break;
   }
 });
+// Tocar na aba em que você já está: volta ao topo e atualiza.
+$('#nav').addEventListener('click', e => {
+  const a = e.target.closest('a[data-n]'); if (!a) return;
+  if (a.getAttribute('href') === (location.hash || '#')) {
+    e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' });
+    if (CUR === 'feed') rFeed(); else if (CUR === 'loja') { shLoaded = false; rLoja(); } else if (CUR === 'chat') rChats(); else if (CUR === 'turma') rTurma(); else if (CUR === 'perfil') rProf();
+    ping();
+  }
+});
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.msg[data-a]')) { e.preventDefault(); e.target.click(); } });
 
 document.addEventListener('change', e => {
   const t = e.target;
@@ -575,8 +998,11 @@ document.addEventListener('change', e => {
   if (t.id === 'nvImg' && t.files[0] && !big(t.files[0])) { nv.file = t.files[0]; nv.preview = URL.createObjectURL(nv.file); rNovo(); }
   if (t.id === 'nvFile' && t.files[0] && !big(t.files[0])) { nv.file = t.files[0]; rNovo(); }
   if ((t.id === 'cf' || t.id === 'cim') && t.files[0]) { if (!big(t.files[0])) sendMsg('', t.files[0]); t.value = ''; }
-  if (t.id === 'avIn' && t.files[0]) { const fd = new FormData(); fd.append('file', t.files[0]); act(async () => { ME = await api('POST', '/me/avatar', fd); paintMe(); rProf(); toast('Foto atualizada'); }); }
+  if (t.id === 'avIn' && t.files[0]) { const fd = new FormData(); fd.append('file', t.files[0]); act(async () => { ME = await api('POST', '/me/avatar', fd); paintMe(); $('#pfC').dataset.u = ''; rProf(); toast('Foto atualizada'); }); }
   if (t.id === 'lim') act(async () => { await api('POST', '/admin/settings', { report_threshold: +t.value }); toast('Limite salvo'); });
+  if (t.id === 'anCv' && t.files[0] && !big(t.files[0])) { anSync(); an.cover = t.files[0]; an.coverUrl = URL.createObjectURL(an.cover); drawAn(); }
+  if (t.id === 'anFi' && t.files[0] && !big(t.files[0])) { anSync(); an.file = t.files[0]; drawAn(); }
+  if (t.id === 'anAn') { const r = $('#anFr'); if (r) r.hidden = !t.checked; $('#anNt').hidden = !t.checked; }
 });
 document.addEventListener('input', e => {
   const t = e.target;
@@ -586,13 +1012,19 @@ document.addEventListener('input', e => {
   if (t.id === 'bq') { clearTimeout(bqT); bqT = setTimeout(rBuscar, 250); }
   if (t.id === 'auq') { clearTimeout(bqT); bqT = setTimeout(() => admUsers(t.value), 250); }
   if (t.id === 'mq') { clearTimeout(bqT); bqT = setTimeout(() => admUsers(t.value, '#mL', true), 250); }
+  if (t.id === 'shq') { clearTimeout(shqT); shqT = setTimeout(() => { shQ = t.value.trim(); shLoaded = false; if (CUR === 'loja' && shTab === 'x') shExplore(); }, 300); }
+  if (t.id === 'anPr') t.value = dots(t.value);
 });
-$('#cbar').addEventListener('submit', e => { e.preventDefault(); const i = $('#cin'), v = i.value.trim(); if (!v) return; i.value = ''; sendMsg(v); });
+$('#cbar').addEventListener('submit', e => { e.preventDefault(); const i = $('#cin'), v = i.value.trim(); if (!v) return; i.value = ''; i.focus(); sendMsg(v); });
 $('#lgForm').addEventListener('submit', submitLogin);
 $('#edF').addEventListener('submit', e => { e.preventDefault(); saveProf(); });
-$('#pwF').addEventListener('submit', e => { e.preventDefault(); act(async () => { const rec = window.M_RECOVERY; await api('POST', '/auth/password', { current: $('#pw0').value, next: $('#pw1').value }); ME.has_password = true; toast('Senha alterada'); location.hash = rec ? 'feed' : 'ajustes'; }); });
+$('#anF').addEventListener('submit', e => { e.preventDefault(); anPub(); });
+$('#pwF').addEventListener('submit', e => { e.preventDefault(); act(async () => { const rec = window.M_RECOVERY; await api('POST', '/auth/password', { current: $('#pw0').value, next: $('#pw1').value }); ME.has_password = true; toast('Senha alterada'); go(rec ? 'feed' : 'ajustes'); }, e.target); });
 $('#tF').addEventListener('submit', submitTerms);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
+$('#lbx').addEventListener('click', lbxClose);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { ping(); if (CUR === 'conversa') pollConv(false); } });
+const netState = () => { $('#offl').hidden = navigator.onLine !== false; if (navigator.onLine !== false && ME) ping(); };
+addEventListener('online', netState); addEventListener('offline', netState);
 
 // Ícones estáticos
 document.querySelectorAll('[data-i]').forEach(el => { if (el.tagName !== 'INPUT') el.insertAdjacentHTML('afterbegin', ic(el.dataset.i, +(el.dataset.s || 22))); });
@@ -600,7 +1032,7 @@ document.querySelectorAll('[data-i]').forEach(el => { if (el.tagName !== 'INPUT'
 // Início
 orbit();
 setMode(0);
-addEventListener('hashchange', route);
+addEventListener('hashchange', onHash);
 api('GET', '/config').then(c => { CFG = c; $('#facSel').innerHTML = facOpts(''); setupGoogle(); $('#notCfg').hidden = c.configured; }).catch(() => {}).finally(async () => {
   if (window.M_SB) {
     // Volta do Google, do link de confirmação ou de "esqueci a senha".

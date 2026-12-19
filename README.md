@@ -1,4 +1,4 @@
-# M · Rede social para estudantes de medicina (v0.2)
+# M · Rede social para estudantes de medicina (v0.3)
 
 Site estático (GitHub Pages) + Supabase (banco Postgres, login, arquivos). Tudo no plano grátis.
 Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.md](COMO-PUBLICAR.md).**
@@ -13,6 +13,17 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Selo de verificado (pedido no app, documentos por e-mail, liberação no painel).
 - Painel de moderação: denúncias, ocultar/manter/remover, limite de ocultação automática, ver autor real de anônimo (só admin, registrado), selos, moderadores, suspender contas.
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.
+
+## Novo na v0.3
+- **Materiais de estudo (loja):** o aluno anuncia resumo, mapa mental, questões comentadas, flashcards, aula gravada ou monitoria, com preço em guaranis, prévia (capa e trecho) e o arquivo ou link. Pode anunciar com o nome ou anônimo. A compra abre uma conversa com o vendedor para combinar o pagamento; o vendedor libera o acesso; o comprador avalia (1 a 5 estrelas) e o vendedor ganha reputação. A compra só é vista pelo comprador e pelo vendedor. Denúncia, ocultação automática e moderação também na loja.
+- **Ponto de novidades:** bolinha em Início (posts novos), em Materiais (anúncios novos, pedidos e acessos liberados) e número em Mensagens. No feed aparece o aviso "1 publicação nova".
+- **Fluidez:** barra inferior com nomes, botão Publicar/Anunciar, transições entre telas, Gostei/Fofoca/enquete respondem na hora, mensagem aparece na hora ao enviar, carregamento em esqueleto, erro com "Tentar de novo", rolagem mantida ao voltar, foto ampliada, aviso sem internet, carregar mais automático.
+- **Pagamento dentro do app (futuro):** a tabela `orders` já tem `payment_method`, `payment_ref`, `payment_status` e `fee_amount`; a função `_release_order` é a que o retorno do gateway (Pagopar ou Bancard) deve chamar. A comissão fica em `settings.shop_fee_percent`.
+
+## Como atualizar um site que já está no ar
+1. Supabase > SQL Editor: rode o `supabase/schema.sql` novo inteiro (não apaga dados).
+2. Opcional: rode `supabase/demo.sql` de novo para criar os materiais de exemplo.
+3. Suba os arquivos novos no GitHub (o GitHub Pages atualiza sozinho).
 
 ## Segurança
 - Todas as tabelas com RLS ligado e sem acesso direto: o app só chama funções do banco (`supabase/schema.sql`), que conferem quem está logado.
@@ -29,10 +40,13 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - `manifest.webmanifest`, `sw.js`, ícones: app instalável no celular.
 
 ## Testes (para desenvolvedores)
-Precisa de um PostgreSQL local: `npm install` e depois `TEST_DB=postgres://usuario:senha@localhost/banco npm test`. O teste usa `supabase/test/stubs.sql`, que simula o mínimo do Supabase.
+Precisa de um PostgreSQL local e `npm install`.
+- Banco: `TEST_DB=postgres://usuario:senha@localhost/banco npm test` (usa `supabase/test/stubs.sql`, que simula o mínimo do Supabase).
+- App inteiro no navegador: num banco com `stubs.sql` + `schema.sql` + `demo.sql`, rode `TEST_DB=... npm run dev` (abre em http://localhost:8787 com as funções reais do banco) e depois `npm run e2e` e `node supabase/test/local/e2e-extra.js` (precisam do Playwright).
 
 ## Ainda falta
 - Nome, logo e domínio definitivos.
 - App nas lojas (empacotar com Capacitor), com login Apple, notificações push e aviso de print.
 - Revisão jurídica dos Termos, excluir conta pelo app, rotina de backup.
+- Pagamento dentro do app (Pagopar ou Bancard) com comissão.
 - Backlog: filtro por faculdade e por matéria/semestre, comunidades/grupos, chat em grupo.

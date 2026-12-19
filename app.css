@@ -507,3 +507,6 @@ button.rad{border:0;width:100%;text-align:left;color:inherit;font-size:15px}
 .cl .anav{color:#fff;display:grid}
 .cv-h b,.cv-h small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cv-h div{flex:1}
+.cl .empty a.btn{display:inline-flex;color:#fff;padding:0 16px;border-radius:999px}
+.cl .empty span:not(.em-i){display:block;font-size:15px}
+.cl .empty .em-i{display:grid}

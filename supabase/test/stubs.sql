@@ -2,6 +2,7 @@
 do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
   if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin; end if;
 end $$;
 create schema if not exists extensions;
 create schema if not exists auth;
@@ -25,3 +26,4 @@ $$ insert into vault.secrets(name, secret, description) values (n, s, d) returni
 create or replace view vault.decrypted_secrets as select id, name, secret as decrypted_secret from vault.secrets;
 grant usage on schema auth, storage, public to anon, authenticated;
 grant execute on function auth.uid() to anon, authenticated;
+grant usage on schema public to service_role;

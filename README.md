@@ -1,4 +1,4 @@
-# M · Rede social para estudantes de medicina (v0.3)
+# M · Rede social para estudantes de medicina (v0.4)
 
 Site estático (GitHub Pages) + Supabase (banco Postgres, login, arquivos). Tudo no plano grátis.
 Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.md](COMO-PUBLICAR.md).**
@@ -13,6 +13,15 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Selo de verificado (pedido no app, documentos por e-mail, liberação no painel).
 - Painel de moderação: denúncias, ocultar/manter/remover, limite de ocultação automática, ver autor real de anônimo (só admin, registrado), selos, moderadores, suspender contas.
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.
+
+## Novo na v0.4: pagamento pelo app
+- O aluno paga ao app pelo **Pagopar**; o acesso é liberado assim que o pagamento é confirmado.
+- O app fica com a **comissão** (20% por padrão) e o resto vira **saldo do vendedor**, "a liberar" por 7 dias (cobre estornos).
+- Tela **Saldo e saques**: saldo, extrato e pedido de saque por Pix, conta bancária ou carteira digital (dados criptografados).
+- **Painel > Pagamentos** (só admin): ligar/desligar, comissão, dias, saque mínimo, totais e saques para transferir.
+- Função `supabase/functions/pagamento` (Edge Function): começa o pagamento, recebe o aviso do Pagopar, confere o token e consulta o Pagopar antes de liberar.
+- Para ligar: **[PAGAMENTO-PELO-APP.md](PAGAMENTO-PELO-APP.md)**. Desligado, tudo funciona como na v0.3 (pagamento combinado pelo chat).
+- Testes: `npm test` (20 testes do banco, incluindo a função de pagamento com Pagopar simulado) e `supabase/test/local/e2e-pagamento.js` (navegador).
 
 ## Novo na v0.3
 - **Materiais de estudo (loja):** o aluno anuncia resumo, mapa mental, questões comentadas, flashcards, aula gravada ou monitoria, com preço em guaranis, prévia (capa e trecho) e o arquivo ou link. Pode anunciar com o nome ou anônimo. A compra abre uma conversa com o vendedor para combinar o pagamento; o vendedor libera o acesso; o comprador avalia (1 a 5 estrelas) e o vendedor ganha reputação. A compra só é vista pelo comprador e pelo vendedor. Denúncia, ocultação automática e moderação também na loja.

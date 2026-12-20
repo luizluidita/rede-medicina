@@ -213,6 +213,55 @@ create table if not exists public.listing_reports (
   created_at bigint not null,
   unique (listing_id, user_id)
 );
+-- Pagamento pelo app (Pagopar). Cada tentativa de pagamento de um pedido é uma
+-- linha em payments; o "hash" é o código do pedido no Pagopar.
+create table if not exists public.payments (
+  id bigint generated always as identity primary key,
+  order_id bigint not null references public.orders(id),
+  provider text not null default 'pagopar',
+  hash text unique,
+  amount bigint not null,
+  fee bigint not null default 0,
+  status text not null default 'created' check (status in ('created','waiting','paid','cancelled','reversed','duplicate')),
+  method text not null default '',
+  raw jsonb,
+  created_at bigint not null,
+  paid_at bigint,
+  updated_at bigint
+);
+create index if not exists payments_order on public.payments(order_id);
+-- Saque do vendedor. dest_enc = dados de recebimento (Pix, conta ou carteira), criptografados.
+create table if not exists public.payouts (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id),
+  amount bigint not null check (amount > 0),
+  method text not null check (method in ('pix','banco','carteira')),
+  dest_enc bytea,
+  status text not null default 'requested' check (status in ('requested','paid','rejected','cancelled')),
+  admin_note text not null default '',
+  user_seen boolean not null default true,
+  created_at bigint not null,
+  done_at bigint,
+  done_by uuid
+);
+create index if not exists payouts_user on public.payouts(user_id, id);
+create index if not exists payouts_status on public.payouts(status);
+-- Extrato do vendedor: o saldo é a soma. Venda entra (já sem a comissão) e fica
+-- "a liberar" até available_at; saque sai na hora; estorno tira o valor de volta.
+create table if not exists public.wallet_entries (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id),
+  kind text not null check (kind in ('sale','reversal','payout','payout_back')),
+  amount bigint not null,
+  order_id bigint references public.orders(id),
+  payout_id bigint references public.payouts(id),
+  available_at bigint not null,
+  created_at bigint not null
+);
+create index if not exists wallet_entries_user on public.wallet_entries(user_id, id);
+insert into public.settings(key, value) values ('shop_fee_percent', '20'), ('shop_hold_days', '7'), ('shop_min_payout', '50000'), ('pay_online', 'off')
+  on conflict (key) do nothing;
+
 -- Conversa de pedido em anúncio anônimo: uma por anúncio, e o vendedor (anon_id)
 -- aparece para o comprador como "Vendedor anônimo".
 alter table public.conversations add column if not exists listing_id bigint references public.listings(id);
@@ -224,7 +273,7 @@ create unique index if not exists conversations_pair on public.conversations (a_
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','posts','poll_options','poll_votes','reactions','fofocas','comments','reports','saved','conversations','messages','settings','audit_log','listings','orders','listing_reviews','listing_reports'] loop
+  foreach t in array array['profiles','posts','poll_options','poll_votes','reactions','fofocas','comments','reports','saved','conversations','messages','settings','audit_log','listings','orders','listing_reviews','listing_reports','payments','payouts','wallet_entries'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -457,8 +506,9 @@ begin
     'shop_top', coalesce((select max(id) from listings), 0),
     'shop_new', case when p_shop_seen is null then 0 else
       (select count(*) from (select 1 from listings l where l.id > p_shop_seen and l.user_id <> me.id and _listing_open(l) limit 99) x) end,
-    'shop_orders', (select count(*) from orders where seller_id = me.id and status = 'pending'),
-    'shop_released', (select count(*) from orders where buyer_id = me.id and status = 'released' and not buyer_seen));
+    'shop_orders', (select count(*) from orders where seller_id = me.id and status = 'pending' and payment_method = 'direct'),
+    'shop_released', (select count(*) from orders where buyer_id = me.id and status = 'released' and not buyer_seen),
+    'wallet_news', (select count(*) from payouts where user_id = me.id and not user_seen));
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -704,7 +754,7 @@ begin
   return jsonb_build_object(
     'anon_me', c.anon_id is not null and c.anon_id = me.id,
     'listing', (select jsonb_build_object('id', l.id, 'title', l.title) from listings l where l.id = c.listing_id),
-    'orders', coalesce((select jsonb_agg(_order(o, me) order by o.id) from orders o where o.conv_id = c.id and o.status = 'pending'), '[]'));
+    'orders', coalesce((select jsonb_agg(_order(o, me) order by o.id) from orders o where o.conv_id = c.id and o.status = 'pending' and o.payment_method = 'direct'), '[]'));
 end $$;
 
 -- Visível para os usuários: não apagada e dentro do tempo. No banco, tudo fica guardado.
@@ -954,16 +1004,16 @@ begin
     'seller', case when l.anon then null else _user(seller, viewer) end,
     'cover', l.cover_path, 'rating', _rating(l.id, null), 'mine', mine, 'status', l.status, 'hidden', l.hidden,
     'service', l.category = 'monitoria', 'has_file', l.file_path is not null, 'has_link', l.link_url is not null,
-    'my_order', case when o.id is null then null else jsonb_build_object('id', o.id, 'status', o.status, 'conv_id', o.conv_id,
+    'my_order', case when o.id is null then null else jsonb_build_object('id', o.id, 'status', o.status, 'conv_id', o.conv_id, 'method', o.payment_method,
       'reviewed', exists(select 1 from listing_reviews where order_id = o.id)) end,
     'created_at', l.created_at);
   if mine then
     out := out || jsonb_build_object(
       'sales', (select count(*) from orders where listing_id = l.id and status = 'released'),
-      'pending', (select count(*) from orders where listing_id = l.id and status = 'pending'));
+      'pending', (select count(*) from orders where listing_id = l.id and status = 'pending' and payment_method = 'direct'));
   end if;
   if detail then
-    out := out || jsonb_build_object('description', l.description, 'preview_text', l.preview_text,
+    out := out || jsonb_build_object('description', l.description, 'preview_text', l.preview_text, 'pay_online', _pay_online(),
       'file_info', case when l.file_path is null then null else jsonb_build_object('name', l.file_name, 'size', l.file_size) end,
       'seller_rating', case when l.anon then null else _rating(null, l.user_id) end,
       'access', case when access or moderation then jsonb_build_object('file', _file(l.file_path, l.file_name, l.file_size, l.file_mime), 'link', l.link_url) end,
@@ -983,6 +1033,7 @@ begin
   return jsonb_build_object('id', o.id, 'status', o.status, 'price', o.price, 'role', case when seller then 'seller' else 'buyer' end,
     'conv_id', o.conv_id, 'created_at', o.created_at, 'released_at', o.released_at, 'cancelled_by', o.cancelled_by,
     'payment_method', o.payment_method, 'seen', o.buyer_seen,
+    'seller_amount', case when seller and o.payment_method <> 'direct' then o.price - o.fee_amount end,
     'reviewed', exists(select 1 from listing_reviews where order_id = o.id),
     'buyer', case when seller then _user(buyer, viewer) end,
     'listing', jsonb_build_object('id', l.id, 'title', l.title, 'category', l.category, 'cover', l.cover_path, 'service', l.category = 'monitoria',
@@ -1123,16 +1174,11 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
--- Pedido de compra: abre a conversa com o vendedor para combinar o pagamento.
-create or replace function public.shop_order(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _me(); l listings := _get_listing(p_id, me); o orders; a uuid; b uuid; cid bigint;
+-- Conversa do pedido entre comprador e vendedor (separada quando o anúncio é anônimo).
+create or replace function public._order_conv(l public.listings, buyer uuid) returns bigint language plpgsql security definer set search_path = public as $$
+declare a uuid; b uuid; cid bigint;
 begin
-  perform _need_terms(me);
-  if l.user_id = me.id then perform _fail('Este anúncio é seu.'); end if;
-  select * into o from orders where listing_id = l.id and buyer_id = me.id and status <> 'cancelled';
-  if o.id is not null then return _order(o, me); end if;
-  if not _listing_open(l) then perform _fail('Este anúncio não está mais disponível.'); end if;
-  if me.id < l.user_id then a := me.id; b := l.user_id; else a := l.user_id; b := me.id; end if;
+  if buyer < l.user_id then a := buyer; b := l.user_id; else a := l.user_id; b := buyer; end if;
   if l.anon then
     select id into cid from conversations where a_id = a and b_id = b and listing_id = l.id;
     if cid is null then
@@ -1142,8 +1188,32 @@ begin
     select id into cid from conversations where a_id = a and b_id = b and listing_id is null;
     if cid is null then insert into conversations(a_id, b_id, last_at, created_at) values (a, b, _now(), _now()) returning id into cid; end if;
   end if;
+  return cid;
+end $$;
+
+create or replace function public._pay_online() returns boolean language sql stable security definer set search_path = public as
+$$ select coalesce((select value from settings where key = 'pay_online'), 'off') = 'on' $$;
+
+-- Pedido de compra: abre a conversa com o vendedor para combinar o pagamento.
+-- Com o pagamento pelo app ligado, a compra passa pelo Pagopar (ver _pay_begin).
+create or replace function public.shop_order(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); l listings := _get_listing(p_id, me); o orders; cid bigint;
+begin
+  perform _need_terms(me);
+  if l.user_id = me.id then perform _fail('Este anúncio é seu.'); end if;
+  select * into o from orders where listing_id = l.id and buyer_id = me.id and status <> 'cancelled';
+  if o.id is not null and o.status = 'pending' and o.payment_method <> 'direct' and not _pay_online() then
+    -- Pagamento pelo app foi desligado: o pedido em aberto volta a ser combinado pelo chat.
+    update orders set payment_method = 'direct', payment_status = 'unconfirmed', fee_amount = 0, conv_id = coalesce(conv_id, _order_conv(l, me.id))
+      where id = o.id returning * into o;
+    perform _order_note(o, me.id, 'Pedido de compra: “' || l.title || '” por ' || _gs(l.price) || '. Combinem o pagamento por aqui. O vendedor libera o acesso depois de receber.');
+  end if;
+  if o.id is not null then return _order(o, me); end if;
+  if not _listing_open(l) then perform _fail('Este anúncio não está mais disponível.'); end if;
+  if _pay_online() then perform _fail('A compra agora é paga pelo app. Atualize a página e toque em Comprar.'); end if;
+  cid := _order_conv(l, me.id);
   insert into orders(listing_id, buyer_id, seller_id, price, currency, status, payment_method, fee_amount, conv_id, created_at)
-  values (l.id, me.id, l.user_id, l.price, l.currency, 'pending', 'direct', _shop_fee(l.price), cid, _now())
+  values (l.id, me.id, l.user_id, l.price, l.currency, 'pending', 'direct', 0, cid, _now())  -- combinado pelo chat: sem comissão
   returning * into o;
   perform _order_note(o, me.id, case when l.category = 'monitoria'
     then 'Pedido de monitoria: “' || l.title || '” por ' || _gs(l.price) || '. Combinem aqui o horário e o pagamento.'
@@ -1175,6 +1245,9 @@ begin
   if o.id is null then perform _fail('Pedido não encontrado.'); end if;
   select * into l from listings where id = o.listing_id;
   if o.status <> 'pending' then perform _fail('Este pedido já foi concluído ou cancelado.'); end if;
+  if p_action in ('release','refuse') and o.payment_method <> 'direct' then
+    perform _fail('Este pedido é pago pelo app: o acesso é liberado sozinho quando o pagamento é confirmado.');
+  end if;
   if p_action = 'release' and o.seller_id = me.id then
     o := _release_order(o, 'direct', null);
   elsif p_action = 'refuse' and o.seller_id = me.id then
@@ -1199,7 +1272,8 @@ begin
   elsif p_kind = 'sales' then
     return jsonb_build_object(
       'orders', coalesce((select jsonb_agg(_order(o, me) order by (o.status = 'pending') desc, o.id desc)
-        from (select * from orders where seller_id = me.id and status <> 'cancelled' order by (status = 'pending') desc, id desc limit 100) o), '[]'),
+        from (select * from orders where seller_id = me.id and (status = 'released' or (status = 'pending' and payment_method = 'direct'))
+          order by (status = 'pending') desc, id desc limit 100) o), '[]'),
       'listings', coalesce((select jsonb_agg(_listing(l, me) order by l.id desc)
         from (select * from listings where user_id = me.id and status <> 'removed' order by id desc limit 100) l), '[]'),
       'rating', (select jsonb_build_object('avg', coalesce(round(avg(stars)::numeric, 1), 0), 'count', count(*)) from listing_reviews where seller_id = me.id),
@@ -1285,6 +1359,270 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- Pagamento pelo app, comissão, saldo e saque
+--  1. O comprador paga ao app (Pagopar). O dinheiro cai na conta do app.
+--  2. Confirmado o pagamento, o acesso é liberado e o valor da venda, já sem a
+--     comissão (settings.shop_fee_percent), entra no saldo do vendedor. Ele
+--     fica "a liberar" por settings.shop_hold_days dias, para cobrir estornos.
+--  3. O vendedor pede o saque (mínimo settings.shop_min_payout) por Pix, conta
+--     bancária ou carteira; a administração transfere e marca como pago.
+-- As funções _pay_* são chamadas só pela função "pagamento" do Supabase
+-- (Edge Function, com a chave secreta). O app nunca confirma pagamento sozinho.
+-- ---------------------------------------------------------------------
+create or replace function public._setting_int(k text, def bigint) returns bigint language sql stable security definer set search_path = public as
+$$ select coalesce((select nullif(value, '')::bigint from settings where key = k), def) $$;
+
+-- Começa (ou recomeça) o pagamento de um anúncio. Devolve os dados que a Edge
+-- Function manda ao Pagopar. Cada tentativa vira uma linha nova em payments.
+create or replace function public._pay_begin(p_listing bigint, p_buyer uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles; l listings; o orders; pay payments; v_fee bigint;
+begin
+  if not _pay_online() then perform _fail('O pagamento pelo app ainda não está ligado.'); end if;
+  select * into me from profiles where id = p_buyer;
+  if me.id is null then raise exception 'Entre na sua conta para continuar.' using errcode = '28000'; end if;
+  if me.banned then raise exception 'Esta conta foi suspensa pela administração.' using errcode = '28000'; end if;
+  perform _need_terms(me);
+  l := _get_listing(p_listing, me);
+  if l.user_id = me.id then perform _fail('Este anúncio é seu.'); end if;
+  if not _listing_open(l) then perform _fail('Este anúncio não está mais disponível.'); end if;
+  select * into o from orders where listing_id = l.id and buyer_id = me.id and status <> 'cancelled' for update;
+  if o.status = 'released' then perform _fail('Você já tem acesso a este material. Veja em Materiais de estudo > Compras.'); end if;
+  v_fee := _shop_fee(l.price);
+  if o.id is null then
+    insert into orders(listing_id, buyer_id, seller_id, price, currency, status, payment_method, payment_status, fee_amount, conv_id, created_at)
+    values (l.id, me.id, l.user_id, l.price, l.currency, 'pending', 'pagopar', 'awaiting', v_fee, null, _now())
+    returning * into o;
+  else
+    -- Pedido antigo combinado pelo chat também pode ser pago pelo app.
+    update orders set price = l.price, fee_amount = v_fee, payment_method = 'pagopar', payment_status = 'awaiting' where id = o.id returning * into o;
+  end if;
+  update payments set status = 'cancelled', updated_at = _now() where order_id = o.id and status = 'created';
+  insert into payments(order_id, amount, fee, status, created_at) values (o.id, l.price, v_fee, 'created', _now()) returning * into pay;
+  return jsonb_build_object('payment_id', pay.id, 'ref', 'M' || pay.id, 'order_id', o.id, 'amount', pay.amount,
+    'listing_id', l.id, 'title', l.title, 'description', left(l.description, 200), 'cover', l.cover_path,
+    'buyer_name', me.name, 'buyer_email', me.email);
+end $$;
+
+create or replace function public._pay_set_hash(p_payment bigint, p_hash text) returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(p_hash, '') !~ '^[A-Za-z0-9_-]{8,200}$' then perform _fail('Código de pagamento inválido.'); end if;
+  update payments set hash = p_hash, status = 'waiting', updated_at = _now() where id = p_payment and status = 'created';
+  if not found then perform _fail('Pagamento não encontrado.'); end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Recebe a situação do pagamento vinda do Pagopar (aviso automático ou consulta).
+-- Pode ser chamada várias vezes para o mesmo pagamento sem duplicar nada.
+create or replace function public._pay_update(p_hash text, p_paid boolean, p_cancelled boolean, p_amount bigint, p_method text, p_raw jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare pay payments; o orders; l listings; cid bigint; net bigint;
+begin
+  select * into pay from payments where hash = p_hash for update;
+  if pay.id is null then return jsonb_build_object('ok', false, 'reason', 'unknown'); end if;
+  select * into o from orders where id = pay.order_id for update;
+  select * into l from listings where id = o.listing_id;
+  net := pay.amount - pay.fee;
+  if p_paid then
+    if pay.status in ('paid','duplicate') then return jsonb_build_object('ok', true, 'status', pay.status); end if;
+    if coalesce(p_amount, 0) < pay.amount then
+      update payments set raw = p_raw, updated_at = _now() where id = pay.id;
+      perform _log(o.buyer_id, 'pay_amount_mismatch', pay.id::text);
+      return jsonb_build_object('ok', false, 'reason', 'amount');
+    end if;
+    if o.status = 'cancelled' and not exists(select 1 from orders where listing_id = o.listing_id and buyer_id = o.buyer_id and status <> 'cancelled') then
+      update orders set status = 'pending', cancelled_by = '', cancelled_at = null where id = o.id returning * into o;
+    end if;
+    if o.status <> 'pending' then
+      -- Pagou duas vezes (ou o pedido já foi concluído): fica para a administração devolver.
+      update payments set status = 'duplicate', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+      perform _log(o.buyer_id, 'pay_duplicate', pay.id::text);
+      return jsonb_build_object('ok', true, 'status', 'duplicate');
+    end if;
+    cid := coalesce(o.conv_id, _order_conv(l, o.buyer_id));
+    update orders set conv_id = cid, price = pay.amount, fee_amount = pay.fee where id = o.id returning * into o;
+    perform _order_note(o, o.buyer_id, 'Pagamento de ' || _gs(pay.amount) || ' confirmado pelo app.');
+    o := _release_order(o, 'pagopar', p_hash);
+    update payments set status = 'paid', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+    update payments set status = 'cancelled', updated_at = _now() where order_id = o.id and id <> pay.id and status in ('created','waiting');
+    insert into wallet_entries(user_id, kind, amount, order_id, available_at, created_at)
+    values (o.seller_id, 'sale', net, o.id, _now() + _setting_int('shop_hold_days', 7) * 86400000, _now());
+    return jsonb_build_object('ok', true, 'status', 'paid');
+  end if;
+  if pay.status = 'paid' then
+    -- Estorno: o acesso é encerrado e o valor sai do saldo do vendedor.
+    update payments set status = 'reversed', raw = p_raw, updated_at = _now() where id = pay.id;
+    insert into wallet_entries(user_id, kind, amount, order_id, available_at, created_at) values (o.seller_id, 'reversal', -net, o.id, _now(), _now());
+    update orders set status = 'cancelled', cancelled_by = 'payment', cancelled_at = _now(), payment_status = 'reversed' where id = o.id and status = 'released';
+    perform _order_note(o, o.buyer_id, 'O pagamento de “' || l.title || '” foi estornado e o acesso foi encerrado.');
+    perform _log(o.buyer_id, 'pay_reversed', pay.id::text);
+    return jsonb_build_object('ok', true, 'status', 'reversed');
+  end if;
+  if p_cancelled and pay.status in ('created','waiting') then
+    update payments set status = 'cancelled', raw = p_raw, updated_at = _now() where id = pay.id;
+    return jsonb_build_object('ok', true, 'status', 'cancelled');
+  end if;
+  return jsonb_build_object('ok', true, 'status', pay.status);
+end $$;
+
+-- Situação do pagamento para o comprador, na volta do Pagopar.
+create or replace function public._pay_status(p_hash text, p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare pay payments; o orders;
+begin
+  select * into pay from payments where hash = p_hash;
+  if pay.id is not null then select * into o from orders where id = pay.order_id; end if;
+  if pay.id is null or o.buyer_id <> p_user then perform _fail('Pagamento não encontrado.'); end if;
+  return jsonb_build_object('status', pay.status, 'listing_id', o.listing_id, 'amount', pay.amount, 'order_status', o.status);
+end $$;
+
+-- Último pagamento em aberto de um anúncio (o app confere sozinho na página do material).
+create or replace function public._pay_last_hash(p_listing bigint, p_user uuid) returns text language sql stable security definer set search_path = public as $$
+  select y.hash from payments y join orders o on o.id = y.order_id
+  where o.listing_id = p_listing and o.buyer_id = p_user and o.status = 'pending' and y.status = 'waiting' and y.hash is not null
+  order by y.id desc limit 1
+$$;
+
+-- Carteira do vendedor
+create or replace function public._wallet(uid uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'available', coalesce(sum(amount) filter (where available_at <= _now()), 0),
+    'held', coalesce(sum(amount) filter (where available_at > _now()), 0),
+    'earned', coalesce(sum(amount) filter (where kind in ('sale','reversal')), 0),
+    'paid_out', coalesce(-sum(amount) filter (where kind in ('payout','payout_back')), 0))
+  from wallet_entries where user_id = uid
+$$;
+
+create or replace function public._payout_dest(p jsonb, m text) returns jsonb language plpgsql as $$
+declare d jsonb := coalesce(p->'dest', '{}'); holder text := btrim(coalesce(d->>'holder', ''));
+begin
+  if length(holder) < 3 or length(holder) > 80 then perform _fail('Informe o nome completo do titular.'); end if;
+  if m = 'pix' then
+    if length(btrim(coalesce(d->>'key', ''))) < 5 or length(d->>'key') > 120 then perform _fail('Informe a chave Pix.'); end if;
+    return jsonb_build_object('holder', holder, 'key', btrim(d->>'key'));
+  elsif m = 'banco' then
+    if length(btrim(coalesce(d->>'bank', ''))) < 2 or length(d->>'bank') > 60 then perform _fail('Informe o banco.'); end if;
+    if length(btrim(coalesce(d->>'account', ''))) < 4 or length(d->>'account') > 40 then perform _fail('Informe o número da conta.'); end if;
+    if length(btrim(coalesce(d->>'doc', ''))) < 4 or length(d->>'doc') > 20 then perform _fail('Informe o documento (CI) do titular.'); end if;
+    return jsonb_build_object('holder', holder, 'bank', btrim(d->>'bank'), 'account', btrim(d->>'account'), 'doc', btrim(d->>'doc'));
+  elsif m = 'carteira' then
+    if coalesce(d->>'wallet', '') not in ('Tigo Money','Billetera Personal','Claro Giros','Zimple','Outra') then perform _fail('Escolha a carteira.'); end if;
+    if coalesce(d->>'phone', '') !~ '^\+?[0-9 ()-]{6,20}$' then perform _fail('Informe o número da carteira.'); end if;
+    return jsonb_build_object('holder', holder, 'wallet', d->>'wallet', 'phone', btrim(d->>'phone'));
+  end if;
+  perform _fail('Escolha como quer receber.');
+end $$;
+
+create or replace function public._payout(p payouts, with_dest boolean) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', p.id, 'amount', p.amount, 'method', p.method, 'status', p.status, 'note', p.admin_note,
+    'created_at', p.created_at, 'done_at', p.done_at) ||
+    case when with_dest then jsonb_build_object('dest', nullif(_dec(p.dest_enc), '')::jsonb) else '{}'::jsonb end
+$$;
+
+create or replace function public.wallet_get() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); out jsonb; last payouts;
+begin
+  select * into last from payouts where user_id = me.id order by id desc limit 1;
+  out := _wallet(me.id) || jsonb_build_object(
+    'pay_online', _pay_online(),
+    'fee_percent', _setting_int('shop_fee_percent', 0), 'hold_days', _setting_int('shop_hold_days', 7), 'min_payout', _setting_int('shop_min_payout', 50000),
+    'open_payout', (select _payout(x, false) from payouts x where user_id = me.id and status = 'requested' order by id desc limit 1),
+    'last_dest', case when last.id is null then null else jsonb_build_object('method', last.method, 'dest', nullif(_dec(last.dest_enc), '')::jsonb) end,
+    'payouts', coalesce((select jsonb_agg(_payout(x, false) order by x.id desc) from (select * from payouts where user_id = me.id order by id desc limit 30) x), '[]'),
+    'entries', coalesce((select jsonb_agg(jsonb_build_object('id', e.id, 'kind', e.kind, 'amount', e.amount, 'available_at', e.available_at, 'created_at', e.created_at,
+        'title', (select l.title from orders o join listings l on l.id = o.listing_id where o.id = e.order_id)) order by e.id desc)
+      from (select * from wallet_entries where user_id = me.id order by id desc limit 50) e), '[]'));
+  update payouts set user_seen = true where user_id = me.id and not user_seen;
+  return out;
+end $$;
+
+create or replace function public.wallet_payout(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); v_amount bigint; m text := coalesce(p->>'method', ''); d jsonb; bal bigint; po payouts;
+begin
+  perform _need_terms(me);
+  perform 1 from profiles where id = me.id for update;  -- um pedido de saque por vez
+  if exists(select 1 from payouts where user_id = me.id and status = 'requested') then
+    perform _fail('Você já tem um saque em andamento. Aguarde a transferência.');
+  end if;
+  begin v_amount := (p->>'amount')::bigint; exception when others then v_amount := null; end;
+  bal := (_wallet(me.id)->>'available')::bigint;
+  if v_amount is null or v_amount <= 0 then perform _fail('Informe o valor do saque.'); end if;
+  if v_amount < _setting_int('shop_min_payout', 50000) then perform _fail('O saque mínimo é de ' || _gs(_setting_int('shop_min_payout', 50000)) || '.'); end if;
+  if v_amount > bal then perform _fail('Seu saldo disponível é de ' || _gs(greatest(bal, 0)) || '.'); end if;
+  d := _payout_dest(p, m);
+  insert into payouts(user_id, amount, method, dest_enc, created_at) values (me.id, v_amount, m, _enc(d::text), _now()) returning * into po;
+  insert into wallet_entries(user_id, kind, amount, payout_id, available_at, created_at) values (me.id, 'payout', -v_amount, po.id, _now(), _now());
+  return wallet_get();
+end $$;
+
+create or replace function public.wallet_payout_cancel(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); po payouts;
+begin
+  update payouts set status = 'cancelled', done_at = _now() where id = p_id and user_id = me.id and status = 'requested' returning * into po;
+  if po.id is null then perform _fail('Este saque não pode mais ser cancelado.'); end if;
+  insert into wallet_entries(user_id, kind, amount, payout_id, available_at, created_at) values (me.id, 'payout_back', po.amount, po.id, _now(), _now());
+  return wallet_get();
+end $$;
+
+-- Administração dos pagamentos (só admin)
+create or replace function public.admin_wallet() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin();
+begin
+  return jsonb_build_object(
+    'settings', jsonb_build_object('pay_online', _pay_online(), 'fee_percent', _setting_int('shop_fee_percent', 0),
+      'hold_days', _setting_int('shop_hold_days', 7), 'min_payout', _setting_int('shop_min_payout', 50000)),
+    'totals', jsonb_build_object(
+      'gross', (select coalesce(sum(amount), 0) from payments where status = 'paid'),
+      'fees', (select coalesce(sum(fee), 0) from payments where status = 'paid'),
+      'sales', (select count(*) from payments where status = 'paid'),
+      'balances', (select coalesce(sum(amount), 0) from wallet_entries),
+      'requested', (select coalesce(sum(amount), 0) from payouts where status = 'requested'),
+      'paid_out', (select coalesce(sum(amount), 0) from payouts where status = 'paid'),
+      'duplicates', (select count(*) from payments where status = 'duplicate')),
+    'payouts', coalesce((select jsonb_agg(_payout(x, true) || jsonb_build_object('user', _user(u, me) || jsonb_build_object('email', u.email))
+        order by (x.status = 'requested') desc, x.id desc)
+      from (select * from payouts order by (status = 'requested') desc, id desc limit 60) x join profiles u on u.id = x.user_id), '[]'),
+    'payments', coalesce((select jsonb_agg(jsonb_build_object('id', y.id, 'amount', y.amount, 'fee', y.fee, 'status', y.status, 'method', y.method,
+        'hash', y.hash, 'created_at', y.created_at, 'paid_at', y.paid_at, 'title', l.title) order by y.id desc)
+      from (select * from payments where status in ('paid','reversed','duplicate') order by id desc limit 40) y
+      join orders o on o.id = y.order_id join listings l on l.id = o.listing_id), '[]'));
+end $$;
+
+create or replace function public.admin_payout_set(p_id bigint, p_action text, p_note text default '') returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin(); po payouts; n text := _clip(p_note, 300, 'A observação');
+begin
+  if p_action not in ('paid','rejected') then perform _fail('Ação inválida.'); end if;
+  update payouts set status = p_action, admin_note = n, done_at = _now(), done_by = me.id, user_seen = false
+    where id = p_id and status = 'requested' returning * into po;
+  if po.id is null then perform _fail('Este saque já foi resolvido.'); end if;
+  if p_action = 'rejected' then
+    insert into wallet_entries(user_id, kind, amount, payout_id, available_at, created_at) values (po.user_id, 'payout_back', po.amount, po.id, _now(), _now());
+  end if;
+  perform _log(me.id, 'payout_' || p_action, po.id::text);
+  return admin_wallet();
+end $$;
+
+create or replace function public.admin_pay_settings(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin(); v bigint;
+begin
+  if p ? 'fee_percent' then
+    v := (p->>'fee_percent')::bigint; if v < 0 or v > 50 then perform _fail('A comissão vai de 0% a 50%.'); end if;
+    insert into settings values ('shop_fee_percent', v::text) on conflict (key) do update set value = excluded.value;
+  end if;
+  if p ? 'hold_days' then
+    v := (p->>'hold_days')::bigint; if v < 0 or v > 30 then perform _fail('O prazo vai de 0 a 30 dias.'); end if;
+    insert into settings values ('shop_hold_days', v::text) on conflict (key) do update set value = excluded.value;
+  end if;
+  if p ? 'min_payout' then
+    v := (p->>'min_payout')::bigint; if v < 1000 or v > 5000000 then perform _fail('O saque mínimo vai de Gs. 1.000 a Gs. 5.000.000.'); end if;
+    insert into settings values ('shop_min_payout', v::text) on conflict (key) do update set value = excluded.value;
+  end if;
+  if p ? 'pay_online' then
+    insert into settings values ('pay_online', case when (p->>'pay_online')::boolean then 'on' else 'off' end) on conflict (key) do update set value = excluded.value;
+  end if;
+  perform _log(me.id, 'pay_settings', p::text);
+  return admin_wallet();
+end $$;
+
+-- ---------------------------------------------------------------------
 -- Permissões das funções: só as públicas (sem "_") ficam disponíveis ao app.
 -- ---------------------------------------------------------------------
 do $$
@@ -1297,6 +1635,13 @@ begin
   end loop;
 end $$;
 -- _visible é usada dentro de funções do próprio dono; nada mais precisa ser exposto.
+-- A Edge Function "pagamento" usa a chave secreta (papel service_role) para chamar as funções _pay_*.
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public._pay_begin(bigint, uuid), public._pay_set_hash(bigint, text),
+      public._pay_update(text, boolean, boolean, bigint, text, jsonb), public._pay_status(text, uuid), public._pay_last_hash(bigint, uuid) to service_role;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------
 -- Storage (fotos e arquivos)

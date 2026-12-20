@@ -52,7 +52,7 @@ users:'M16 21a6 6 0 0 0-12 0M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21a6 6 0 0 0-
 bag:'M5 8h14l1 13H4zM9 8V7a3 3 0 0 1 6 0v1',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
 play:'M4 5h16v14H4zM10 9l5 3-5 3z',cards:'M4 8h12v12H4zM8 8V4h12v12h-4',
 map:'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 9V4M12 20v-5M9 12H4M20 12h-5M6 6l3.8 3.8M18 18l-3.8-3.8',
-refresh:'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',pause:'M8 5v14M16 5v14',
+refresh:'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',pause:'M8 5v14M16 5v14',wallet:'M3 7h16v13H3zM3 7l12-4 2 4M15 13h4v3h-4z',card:'M3 6h18v12H3zM3 10h18M7 15h3',
 eye:'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',wifi:'M3 3l18 18M5 12.5a10 10 0 0 1 3.4-2.2M2 8.8a15 15 0 0 1 4-2.6M10.7 5.1A15 15 0 0 1 22 8.8M15.5 10.3a10 10 0 0 1 3.5 2.2M8.5 16.4a5 5 0 0 1 7 0M12 20h.01'
 };
 const ic = (n, s = 22) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${I[n === 'down' ? 'up' : n]}"${n === 'down' ? ' transform="rotate(180 12 12)"' : ''}/></svg>`;
@@ -131,10 +131,10 @@ function markSeen(k, id) {
   NEWS[k + '_new'] = 0; paintNews();
 }
 function paintNews() {
-  const d = NEWS, un = d.unread || 0, shopN = (d.shop_new || 0) + (d.shop_orders || 0) + (d.shop_released || 0);
+  const d = NEWS, un = d.unread || 0, shopN = (d.shop_new || 0) + (d.shop_orders || 0) + (d.shop_released || 0) + (d.wallet_news || 0);
   const b = $('#navBd'); b.hidden = !un; b.textContent = un > 99 ? '99+' : un || '';
   $('#bdFeed').hidden = !(d.feed_new > 0) || CUR === 'feed';
-  $('#bdLoja').hidden = !shopN || (CUR === 'loja' && !d.shop_orders && !d.shop_released);
+  $('#bdLoja').hidden = !shopN || (CUR === 'loja' && !d.shop_orders && !d.shop_released && !d.wallet_news);
   const pill = $('#newPill'); pill.hidden = !(d.feed_new > 0);
   if (d.feed_new > 0) pill.innerHTML = ic('up', 16) + (d.feed_new === 1 ? '1 publicação nova' : `${d.feed_new > 98 ? '99+' : d.feed_new} publicações novas`);
   document.title = (un ? `(${un}) ` : '') + 'M · Rede de estudantes de medicina';
@@ -492,7 +492,7 @@ function rCfg() {
   const S = [
     ['Sua conta', [['user', 'Editar perfil', '', '#editar'], ['key', 'Senha e segurança', '', '#senha']]],
     ['Como você usa', [['bookmark', 'Salvos', '', 'saved'], ['users', 'Buscar estudantes', '', '#buscar']]],
-    ['Materiais de estudo', [['bag', 'Minhas compras', NEWS.shop_released ? 'Novo' : '', '#loja/compras'], ['star', 'Minhas vendas', NEWS.shop_orders ? `${NEWS.shop_orders} ${NEWS.shop_orders === 1 ? 'pedido' : 'pedidos'}` : '', '#loja/vendas'], ['plusq', 'Anunciar material', '', '#anunciar']]],
+    ['Materiais de estudo', [['bag', 'Minhas compras', NEWS.shop_released ? 'Novo' : '', '#loja/compras'], ['star', 'Minhas vendas', NEWS.shop_orders ? `${NEWS.shop_orders} ${NEWS.shop_orders === 1 ? 'pedido' : 'pedidos'}` : '', '#loja/vendas'], ['wallet', 'Saldo e saques', NEWS.wallet_news ? 'Novo' : '', '#carteira'], ['plusq', 'Anunciar material', '', '#anunciar']]],
     ['Verificação', [['star', ME.verified ? 'Perfil verificado' : 'Pedir selo de verificado', ME.verified ? '✓' : ME.verify_status === 'pending' ? 'Em análise' : '', '#selo']]],
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
     ['Suporte', [['doc', 'Termos de uso e privacidade', '', 'termos.html']]],
@@ -518,7 +518,7 @@ let at = 'den';
 async function rAdmin() {
   if (ME.role === 'user') { location.hash = 'feed'; return; }
   const isAdmin = ME.role === 'admin';
-  const tabs = [['den', 'Denúncias'], ['loja', 'Materiais'], ...(isAdmin ? [['selos', 'Selos'], ['mods', 'Equipe'], ['users', 'Usuários']] : [])];
+  const tabs = [['den', 'Denúncias'], ['loja', 'Materiais'], ...(isAdmin ? [['pag', 'Pagamentos'], ['selos', 'Selos'], ['mods', 'Equipe'], ['users', 'Usuários']] : [])];
   if (!tabs.some(t => t[0] === at)) at = 'den';
   $('#atB').innerHTML = tabs.map(t => `<button class="${at === t[0] ? 'on' : ''}" data-a="at" data-k="${t[0]}">${t[1]}</button>`).join('');
   const C = $('#admC'); C.innerHTML = skel('post', 2);
@@ -538,6 +538,8 @@ async function rAdmin() {
         <a class="ob-t" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${catName(l.category)} · ${gs(l.price)}</small></div></a><p>${esc(l.description)}</p>${f && f.path ? fileH(f) : l.access && l.access.link ? `<a class="file" href="${esc(l.access.link)}" target="_blank" rel="noopener noreferrer">${ic('link')}<div><b>Abrir link do material</b><span>${esc(l.access.link)}</span></div></a>` : ''}
         <p class="mut" style="font-size:14px" id="lwho${l.id}">Vendedor: ${l.anon ? 'Anônimo' : '@' + esc(l.seller.username)}</p>
         <div class="ad-b">${l.anon && isAdmin ? `<button class="btn gh sm" data-a="lReveal" data-id="${l.id}">Ver vendedor real</button>` : ''}${l.hidden ? '' : `<button class="btn gh sm" data-a="lMod" data-k="hide" data-id="${l.id}">Ocultar</button>`}<button class="btn gh sm" data-a="lMod" data-k="restore" data-id="${l.id}">${l.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="lMod" data-k="remove" data-id="${l.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia de material', 'Tudo em ordem na loja.', 'bag');
+    } else if (at === 'pag') {
+      C.innerHTML = admPayH(await api('GET', '/admin/wallet'));
     } else if (at === 'selos') {
       const l = await api('GET', '/admin/verifications');
       C.innerHTML = `<p class="hint" style="padding:0 16px 10px">Confira os documentos que chegaram em ${esc(CFG.verifyEmail)} antes de liberar.</p>` + (l.length ? l.map(u => `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}</b><small>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''} · ${esc(u.email)}</small><small>Pedido ${rel(u.requested_at)}</small></div></div><div class="ad-b"><button class="btn sm" data-a="ok" data-id="${u.id}">Liberar selo</button><button class="btn gh sm" data-a="no" data-id="${u.id}">Recusar</button></div></div>`).join('') : empty('Nenhum pedido de selo pendente'));
@@ -574,7 +576,7 @@ function cardH(l, isNew) {
 
 let shTab = 'x', shCat = '', shQ = '', shSort = 'new', shMore = false, shLast = 0, shLoaded = false, shqT;
 function paintShopTabs() {
-  $('#shT').innerHTML = [['x', 'Explorar', 0], ['c', 'Compras', NEWS.shop_released || 0], ['v', 'Vendas', NEWS.shop_orders || 0]].map(t => `<button class="${shTab === t[0] ? 'on' : ''}" data-a="shTab" data-k="${t[0]}">${t[1]}${t[2] ? `<i class="un">${t[2]}</i>` : ''}</button>`).join('');
+  $('#shT').innerHTML = [['x', 'Explorar', 0], ['c', 'Compras', NEWS.shop_released || 0], ['v', 'Vendas', (NEWS.shop_orders || 0) + (NEWS.wallet_news || 0)]].map(t => `<button class="${shTab === t[0] ? 'on' : ''}" data-a="shTab" data-k="${t[0]}">${t[1]}${t[2] ? `<i class="un">${t[2]}</i>` : ''}</button>`).join('');
 }
 function rLoja(arg) {
   const t = arg === 'compras' ? 'c' : arg === 'vendas' ? 'v' : 'x';
@@ -605,7 +607,7 @@ async function shMoreLoad(b) {
   if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
   try { const d = await api('GET', shUrl() + '&before=' + shLast); shMore = d.more; if (d.items.length) shLast = d.items[d.items.length - 1].id; b.remove(); $('#shG').insertAdjacentHTML('beforeend', d.items.map(l => cardH(l)).join('')); $('#shG').insertAdjacentHTML('afterend', shMoreBtn()); autoMore(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
-const ordStatus = o => o.status === 'pending' ? ['pend', o.listing.service ? 'Aguardando confirmação' : 'Aguardando liberação'] : ['ok', (o.listing.service ? 'Monitoria confirmada' : 'Acesso liberado') + (o.role === 'buyer' && !o.reviewed ? ' · avalie' : '')];
+const ordStatus = o => o.status === 'pending' ? ['pend', o.payment_method !== 'direct' ? 'Pagamento não concluído' : o.listing.service ? 'Aguardando confirmação' : 'Aguardando liberação'] : ['ok', (o.listing.service ? 'Monitoria confirmada' : 'Acesso liberado') + (o.role === 'buyer' && !o.reviewed ? ' · avalie' : '')];
 async function shPurchases() {
   const L = $('#shL'); L.innerHTML = skel('row', 3);
   try {
@@ -619,14 +621,15 @@ async function shPurchases() {
 async function shSales() {
   const L = $('#shL'); L.innerHTML = skel('row', 3);
   try {
-    const d = await api('GET', '/shop/mine/sales');
+    const [d, w] = await Promise.all([api('GET', '/shop/mine/sales'), api('GET', '/wallet').catch(() => null)]);
     if (CUR !== 'loja' || shTab !== 'v') return;
+    const wl = w && (w.pay_online || w.available || w.held || w.payouts.length) ? `<a class="wlr" href="#carteira">${ic('wallet', 22)}<div><small>Saldo disponível</small><b>${gs(w.available)}</b>${w.held ? `<span>${gs(w.held)} a liberar</span>` : ''}</div><span class="btn sm">${NEWS.wallet_news ? '<i class="un">1</i>' : ''}Sacar</span></a>` : '';
     const pend = d.orders.filter(o => o.status === 'pending'), done = d.orders.filter(o => o.status === 'released');
     if (!d.listings.length && !d.orders.length) { L.innerHTML = empty('Você ainda não anunciou nada', 'Venda resumos, mapas mentais, questões comentadas, flashcards, aulas gravadas ou monitoria feitos por você.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>'); return; }
-    L.innerHTML = `<div class="sstat"><div><b>${fmt(d.total)}</b><span>${d.total === 1 ? 'venda' : 'vendas'}</span></div><div><b>${d.rating.count ? star(true, 18) + dec(d.rating.avg) : '–'}</b><span>${d.rating.count} ${d.rating.count === 1 ? 'avaliação' : 'avaliações'}</span></div><div><b>${d.listings.length}</b><span>${d.listings.length === 1 ? 'anúncio' : 'anúncios'}</span></div></div>`
+    L.innerHTML = wl + `<div class="sstat"><div><b>${fmt(d.total)}</b><span>${d.total === 1 ? 'venda' : 'vendas'}</span></div><div><b>${d.rating.count ? star(true, 18) + dec(d.rating.avg) : '–'}</b><span>${d.rating.count} ${d.rating.count === 1 ? 'avaliação' : 'avaliações'}</span></div><div><b>${d.listings.length}</b><span>${d.listings.length === 1 ? 'anúncio' : 'anúncios'}</span></div></div>`
       + (pend.length ? `<h4 class="sh4">Pedidos aguardando você</h4>${pend.map(o => `<div class="ob flat"><div class="ob-t">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}${o.buyer.verified ? badge() : ''}</b><small>${esc(o.listing.title)} · ${gs(o.price)} · ${rel(o.created_at)}</small></div></div><div class="ob-b"><button class="btn sm" data-a="oRel" data-id="${o.id}" data-sv="${o.listing.service ? 1 : ''}">${ic('check', 16)}${o.listing.service ? 'Confirmar' : 'Liberar acesso'}</button><a class="btn gh sm" href="#conversa/${o.conv_id}">${ic('chat', 16)}Conversar</a><button class="btn gh sm" data-a="oAct" data-k="refuse" data-id="${o.id}">Recusar</button></div></div>`).join('')}` : '')
       + `<h4 class="sh4">Meus anúncios</h4>${d.listings.length ? `<ul class="ol">${d.listings.map(l => { LC.set(l.id, l); return `<li><a class="orw" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${gs(l.price)} · ${fmt(l.sales)} ${l.sales === 1 ? 'venda' : 'vendas'}${l.anon ? ' · anônimo' : ''}</small><span class="os ${l.hidden ? 'pend' : l.status === 'paused' ? 'off' : 'ok'}">${l.hidden ? 'Oculto pela moderação' : l.status === 'paused' ? 'Pausado' : 'No ar'}${l.pending ? ` · ${l.pending} ${l.pending === 1 ? 'pedido' : 'pedidos'}` : ''}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>` : '<p class="mut" style="padding:0 16px">Nenhum anúncio no ar.</p>'}`
-      + (done.length ? `<h4 class="sh4">Vendas concluídas</h4><ul class="ol">${done.map(o => `<li><a class="orw" href="#conversa/${o.conv_id}">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}</b><small>${esc(o.listing.title)}</small><span class="os ok">${gs(o.price)} · ${rel(o.released_at || o.created_at)}</span></div>${ic('chat', 18)}</a></li>`).join('')}</ul><div class="gnote">${ic('lock', 16)}Só você vê quem comprou.</div>` : '');
+      + (done.length ? `<h4 class="sh4">Vendas concluídas</h4><ul class="ol">${done.map(o => `<li><a class="orw" href="#conversa/${o.conv_id}">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}</b><small>${esc(o.listing.title)}</small><span class="os ok">${gs(o.price)}${o.seller_amount != null ? ` · você recebe ${gs(o.seller_amount)}` : ''} · ${rel(o.released_at || o.created_at)}</span></div>${ic('chat', 18)}</a></li>`).join('')}</ul><div class="gnote">${ic('lock', 16)}Só você vê quem comprou.</div>` : '');
   } catch (e) { L.innerHTML = errH(e); }
 }
 
@@ -652,12 +655,13 @@ function matH(l) {
     ${full ? `<div><div class="lbl">Sobre o material</div><div class="pt" style="margin:0">${esc(l.description)}</div>${l.file_info ? `<p class="hint" style="margin-top:8px">${ic('file', 14)} ${esc((l.file_info.name.split('.').pop() || '').toUpperCase())} · ${size(l.file_info.size)}</p>` : l.has_link ? `<p class="hint" style="margin-top:8px">${ic('link', 14)} Entrega por link</p>` : ''}</div>
     ${l.preview_text ? `<div><div class="lbl">Prévia</div><div class="prevt">${esc(l.preview_text)}</div></div>` : ''}
     <div><div class="lbl">Avaliações de quem comprou</div>${l.reviews.length ? `<div class="rvl">${l.reviews.map(v => `<div class="rvw"><div>${stars(v.stars, 14)}<small>${rel(v.created_at)}</small></div>${v.text ? `<p>${esc(v.text)}</p>` : ''}</div>`).join('')}</div>` : '<p class="mut" style="font-size:14px">Ainda sem avaliações. Só quem compra pode avaliar.</p>'}</div>
-    <p class="hint">${ic('shield', 14)} O pagamento é combinado direto entre comprador e vendedor pelo chat. Problemas? Toque nos três pontinhos e denuncie o anúncio.</p>` : '<span class="ldr"></span>'}</div>`;
+    <p class="hint">${ic('shield', 14)} ${l.pay_online ? 'Pagamento seguro pelo app (Pagopar). O vendedor só recebe depois que o pagamento é confirmado.' : 'O pagamento é combinado direto entre comprador e vendedor pelo chat.'} Problemas? Toque nos três pontinhos e denuncie o anúncio.</p>` : '<span class="ldr"></span>'}</div>`;
 }
 function drawBuy() {
   const l = mt, B = $('#mtB'), o = l.my_order; let h;
   if (l.mine) h = l.status === 'removed' ? '' : `<a class="btn gh" href="#anunciar/${l.id}">${ic('edit', 18)}Editar</a><button class="btn gh" data-a="lPause">${l.status === 'paused' ? ic('play', 18) + 'Reativar' : ic('pause', 18) + 'Pausar'}</button>`;
   else if (!o) h = l.status !== 'active' || l.hidden ? '<div class="bst">Este anúncio não está disponível no momento.</div>' : `<button class="btn w" data-a="buy">${l.service ? 'Quero agendar' : 'Quero comprar'} · ${gs(l.price)}</button>`;
+  else if (o.status === 'pending' && o.method !== 'direct') h = `<div class="bst">${ic('timer', 18)}<span>Pagamento ainda não confirmado. Se você já pagou, a confirmação chega em alguns minutos.</span></div><button class="btn w" data-a="buy">${ic('card', 18)}Pagar agora</button><button class="btn gh" data-a="payCancel" data-id="${o.id}">Cancelar</button>`;
   else if (o.status === 'pending') h = `<div class="bst">${ic('timer', 18)}<span>${l.service ? 'Pedido enviado. Combine o horário e o pagamento na conversa.' : 'Pedido enviado. Combine o pagamento na conversa; o vendedor libera o acesso.'}</span></div><a class="btn w" href="#conversa/${o.conv_id}">${ic('chat', 18)}Abrir conversa</a>`;
   else h = `<a class="btn gh" href="#conversa/${o.conv_id}">${ic('chat', 18)}Conversa</a><button class="btn" data-a="rev">${ic('star', 18)}${o.reviewed ? 'Editar nota' : 'Avaliar'}</button>`;
   B.innerHTML = h; B.hidden = !h;
@@ -670,6 +674,10 @@ async function rMaterial(id) {
     const l = await api('GET', '/shop/' + id);
     if (location.hash !== '#material/' + id) return;
     mt = l; drawMat();
+    // Pedido pago pelo app ainda em aberto: confere com o Pagopar (caso o aviso tenha atrasado).
+    if (l.my_order && l.my_order.status === 'pending' && l.my_order.method !== 'direct') {
+      api('POST', '/pay/check', { listing_id: l.id }).then(st => { if (st.status === 'paid' && location.hash === '#material/' + id) { toast('Pagamento confirmado. Acesso liberado!'); shLoaded = false; rMaterial(id); } }).catch(() => {});
+    }
   } catch (e) { C.innerHTML = empty('Material indisponível', esc(e.message), 'bag', '<a class="btn gh sm" href="#loja">Ver materiais</a>'); }
 }
 let rvN = 0;
@@ -679,6 +687,134 @@ function revSheet() {
   sheet(`<h3>${mt.service ? 'Avaliar monitoria' : 'Avaliar material'}</h3><p class="mut">Sua avaliação aparece sem o seu nome e ajuda outros estudantes a escolher.</p><div class="rvs" id="rvS">${rvStars()}</div><label class="fld">Comentário (opcional)<textarea id="rvT" maxlength="600" placeholder="O que você achou?" style="min-height:90px">${esc(v.text)}</textarea></label><button class="btn w" data-a="rvOk">Enviar avaliação</button>`);
 }
 const SHOP_REASONS = ['Prova oficial ou material de terceiros', 'Não recebi o material', 'Material diferente do anunciado', 'Golpe ou cobrança indevida', 'Revenda de material comprado', 'Conteúdo impróprio', 'Outro motivo'];
+
+// ---------- Pagamento pelo app (Pagopar) ----------
+// Os dados pedidos pelo Pagopar (nome, documento, telefone) ficam só neste aparelho.
+const payKey = () => 'm_pay_' + ME.id;
+function payInfo() { try { return JSON.parse(localStorage.getItem(payKey()) || '{}'); } catch { return {}; } }
+function paySheet() {
+  const p = payInfo(), sv = mt.service;
+  sheet(`<h3>${sv ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${gs(mt.price)}</small></div></div>
+    <ol class="steps"><li><i>1</i><div><b>Você paga pelo app</b><span>Cartão, transferência, Tigo Money e outras opções, na página segura do Pagopar.</span></div></li><li><i>2</i><div><b>O app guarda o pagamento</b><span>O vendedor recebe o valor no saldo dele e não vê seus dados de pagamento.</span></div></li><li><i>3</i><div><b>${sv ? 'Conversa aberta na hora' : 'Acesso liberado na hora'}</b><span>${sv ? 'Combine o horário com o monitor pelo chat.' : 'O material aparece em Materiais > Compras.'}</span></div></li></ol>
+    <label class="fld">Nome completo<input id="pyN" maxlength="80" autocomplete="name" value="${esc(p.name || ME.name || '')}"></label>
+    <label class="fld">Documento (CI, RG ou passaporte)<input id="pyD" maxlength="20" autocomplete="off" value="${esc(p.document || '')}" placeholder="Só números"></label>
+    <label class="fld">Telefone<input id="pyP" type="tel" maxlength="20" autocomplete="tel" value="${esc(p.phone || '')}" placeholder="+595 981 123456"></label>
+    <p class="hint">${ic('lock', 14)} O Pagopar pede esses dados. Eles ficam guardados só neste aparelho. Sua compra é privada.</p>
+    <button class="btn w" data-a="payGo">${ic('card', 18)}Pagar ${gs(mt.price)}</button><button class="btn gh w" data-a="closeSheet">Agora não</button>`, p.document ? null : '#pyD');
+}
+async function payGo() {
+  const p = { name: $('#pyN').value.trim(), document: $('#pyD').value.trim(), phone: $('#pyP').value.trim() };
+  if (p.name.length < 3) throw new Error('Informe seu nome completo.');
+  if (p.document.replace(/\W/g, '').length < 4) throw new Error('Informe o número do seu documento.');
+  if (!/^\+?[0-9 ()-]{6,20}$/.test(p.phone)) throw new Error('Informe um telefone válido.');
+  try { localStorage.setItem(payKey(), JSON.stringify(p)); } catch { /* sem armazenamento */ }
+  const r = await api('POST', '/pay/start', Object.assign({ listing_id: mt.id }, p));
+  try { sessionStorage.setItem('m_pay_from', String(mt.id)); } catch { /* ok */ }
+  toast('Abrindo o Pagopar…');
+  location.href = r.url;
+}
+// Volta do Pagopar: confirma a situação (tenta algumas vezes enquanto o aviso chega).
+let pyT;
+function rPay(hash) {
+  clearTimeout(pyT);
+  if (!hash) { location.hash = 'loja/compras'; return; }
+  $('#pyC').innerHTML = `<div class="seal"><span class="ldr"></span><h3>Confirmando seu pagamento…</h3><p class="mut">Isso leva só alguns segundos.</p></div>`;
+  pyCheck(hash, 0);
+}
+async function pyCheck(hash, n) {
+  clearTimeout(pyT);
+  let st;
+  try { st = await api('POST', '/pay/check', { hash }); }
+  catch (e) { if (CUR === 'pagamento') $('#pyC').innerHTML = empty('Não foi possível confirmar', esc(e.message), 'card', `<button class="btn gh sm" data-a="payChk" data-k="${esc(hash)}">Tentar de novo</button>`); return; }
+  if (CUR !== 'pagamento') return;
+  const go = `<a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Ver o material</a>`;
+  if (st.status === 'paid') {
+    shLoaded = false; convsLoaded = false; ping(); buzz();
+    $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${gs(st.amount)} pagos. Seu acesso já está liberado e fica guardado em Materiais > Compras.</p></div>${go}`;
+  } else if (st.status === 'waiting' && n < 5) {
+    pyT = setTimeout(() => pyCheck(hash, n + 1), 4000);
+  } else if (st.status === 'waiting') {
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (em transferência ou boca de cobrança, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#material/${st.listing_id}">Voltar ao material</a>`;
+  } else if (st.status === 'duplicate') {
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Este pedido já estava pago</h3><p class="mut">Recebemos um pagamento a mais. A administração vai devolver o valor; se quiser, fale com o suporte.</p></div>${go}`;
+  } else {
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>Pagamento não concluído</h3><p class="mut">Nada foi cobrado. Você pode tentar de novo quando quiser.</p></div>${go}`;
+  }
+}
+
+// ---------- Saldo e saques do vendedor ----------
+let WL = null, wlM = 'pix', wlD = {};
+const WALLETS = ['Tigo Money', 'Billetera Personal', 'Claro Giros', 'Zimple', 'Outra'];
+const PO_M = { pix: 'Pix', banco: 'Conta bancária', carteira: 'Carteira digital' };
+const PO_S = { requested: ['pend', 'Em andamento'], paid: ['ok', 'Transferido'], rejected: ['off', 'Recusado'], cancelled: ['off', 'Cancelado'] };
+async function rWallet() {
+  const C = $('#wlC'); if (!WL) C.innerHTML = skel('row', 3);
+  try { WL = await api('GET', '/wallet'); if (CUR !== 'carteira') return; NEWS.wallet_news = 0; paintNews(); drawWallet(); }
+  catch (e) { C.innerHTML = errH(e); }
+}
+function entryH(e) {
+  const later = e.kind === 'sale' && e.available_at > Date.now();
+  const t = { sale: 'Venda', reversal: 'Estorno', payout: 'Saque', payout_back: 'Saque devolvido' }[e.kind];
+  const days = Math.max(1, Math.ceil((e.available_at - Date.now()) / 86400000));
+  return `<li class="wle"><span class="wli ${e.amount < 0 ? 'neg' : ''}">${ic(e.kind === 'sale' ? 'bag' : e.kind === 'reversal' ? 'refresh' : 'wallet', 18)}</span><div><b>${t}${e.title ? ': ' + esc(e.title) : ''}</b><small>${rel(e.created_at)}${later ? ` · libera em ${days} ${days === 1 ? 'dia' : 'dias'}` : ''}</small></div><strong class="${e.amount < 0 ? 'neg' : ''}">${e.amount > 0 ? '+ ' : e.amount < 0 ? '− ' : ''}${gs(Math.abs(e.amount))}</strong></li>`;
+}
+function drawWallet() {
+  const w = WL, op = w.open_payout, can = !op && w.available >= w.min_payout;
+  $('#wlC').innerHTML = `<div class="wlb"><small>Saldo disponível</small><b>${gs(w.available)}</b><div class="wlb-s"><span><i>A liberar</i>${gs(w.held)}</span><span><i>Total ganho</i>${gs(w.earned)}</span><span><i>Já sacado</i>${gs(w.paid_out)}</span></div></div>
+    <div style="padding:0 16px">${op ? `<div class="box"><div class="row">${ic('timer')}<div><b>Saque de ${gs(op.amount)} em andamento</b><small>${PO_M[op.method]} · pedido ${rel(op.created_at)}. A transferência é feita pela administração.</small></div></div><button class="btn gh sm" data-a="wlCancel" data-id="${op.id}">Cancelar saque</button></div>`
+      : `<button class="btn w" data-a="wlOut" ${can ? '' : 'disabled'}>${ic('wallet', 18)}Sacar</button>${can ? '' : `<p class="hint" style="text-align:center">O saque mínimo é de ${gs(w.min_payout)}.</p>`}`}</div>
+    <div class="gnote">${ic('shield', 16)}<span>Você recebe ${100 - w.fee_percent}% de cada venda paga pelo app (o app fica com ${w.fee_percent}%). Cada venda fica ${w.hold_days} ${w.hold_days === 1 ? 'dia' : 'dias'} a liberar, para cobrir estornos.</span></div>
+    ${w.payouts.length ? `<h4 class="sh4">Saques</h4><ul class="ol">${w.payouts.map(p => { const s = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${gs(p.amount)} · ${PO_M[p.method]}</b><small>${rel(p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${s[0]}">${s[1]}</span></li>`; }).join('')}</ul>` : ''}
+    <h4 class="sh4">Extrato</h4>${w.entries.length ? `<ul class="ol">${w.entries.map(entryH).join('')}</ul>` : `<p class="mut" style="padding:0 16px">${w.pay_online ? 'Quando alguém comprar um material seu pelo app, o valor aparece aqui.' : 'O pagamento pelo app ainda não foi ligado. Por enquanto as vendas são combinadas pelo chat.'}</p>`}`;
+}
+function wlSync() {
+  const g = id => document.getElementById(id); if (!g('wlA')) return;
+  wlD.amount = digits(g('wlA').value); ['holder', 'key', 'bank', 'account', 'doc', 'wallet', 'phone'].forEach(k => { if (g('wl_' + k)) wlD[k] = g('wl_' + k).value; });
+}
+function wlSheet() {
+  if (!WL) return;
+  if (!wlD.amount) { const l = WL.last_dest; wlD = Object.assign({ amount: String(Math.max(0, WL.available)) }, l ? l.dest : {}); if (l) wlM = l.method; }
+  const f = (k, label, ph, extra = '') => `<label class="fld">${label}<input id="wl_${k}" maxlength="120" value="${esc(wlD[k] || '')}" placeholder="${ph}" ${extra}></label>`;
+  const m = wlM === 'pix' ? f('key', 'Chave Pix', 'CPF, e-mail, telefone ou chave aleatória')
+    : wlM === 'banco' ? f('bank', 'Banco', 'Ex.: Itaú, Ueno, Continental') + f('account', 'Número da conta', '') + f('doc', 'CI do titular', 'Só números', 'inputmode="numeric"')
+    : `<label class="fld">Carteira<select id="wl_wallet">${WALLETS.map(x => `<option ${wlD.wallet === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` + f('phone', 'Número da carteira', '+595 981 123456', 'type="tel"');
+  sheet(`<h3>Sacar saldo</h3><p class="mut">Disponível: <b>${gs(WL.available)}</b>. A administração faz a transferência, normalmente em até 3 dias úteis.</p>
+    <label class="fld">Valor (Gs.)<input id="wlA" inputmode="numeric" value="${dots(wlD.amount)}"></label>
+    <div><div class="lbl">Como quer receber?</div><div class="chips wrap">${Object.entries(PO_M).map(([k, v]) => `<button type="button" class="chip ${wlM === k ? 'on' : ''}" data-a="wlM" data-k="${k}" aria-pressed="${wlM === k}">${v}</button>`).join('')}</div></div>
+    ${f('holder', 'Nome completo do titular', '')}${m}
+    ${wlM === 'pix' ? '<p class="hint">No Pix, o valor é convertido para reais pela cotação do dia da transferência.</p>' : ''}
+    <button class="btn w" data-a="wlGo">${ic('check', 18)}Pedir saque</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`);
+}
+async function wlGo() {
+  wlSync();
+  const dest = { holder: wlD.holder || '' };
+  ({ pix: ['key'], banco: ['bank', 'account', 'doc'], carteira: ['wallet', 'phone'] })[wlM].forEach(k => { dest[k] = (wlD[k] || '').trim(); });
+  WL = await api('POST', '/wallet/payout', { amount: +wlD.amount, method: wlM, dest });
+  close(); wlD = {}; drawWallet(); toast('Saque pedido. Você recebe um aviso quando for transferido.');
+}
+
+// ---------- Painel: pagamentos (só admin) ----------
+function destH(p) {
+  const d = p.dest || {}, rows = { holder: 'Titular', key: 'Chave Pix', bank: 'Banco', account: 'Conta', doc: 'CI', wallet: 'Carteira', phone: 'Número' };
+  return Object.keys(rows).filter(k => d[k]).map(k => `<button class="wlcp" data-a="apCopy" data-v="${esc(d[k])}"><i>${rows[k]}</i><b>${esc(d[k])}</b>${ic('clip', 14)}</button>`).join('');
+}
+function admPayH(d) {
+  const s = d.settings, t = d.totals, open = d.payouts.filter(p => p.status === 'requested'), done = d.payouts.filter(p => p.status !== 'requested');
+  return `<div class="ad"><label class="cfgsw" style="padding:0">${ic('card')}<span>Pagamento pelo app<small>${s.pay_online ? 'Ligado: as compras passam pelo Pagopar.' : 'Desligado: as compras são combinadas pelo chat. Ligue só depois de configurar o Pagopar.'}</small></span><span class="sw" style="flex:none"><input type="checkbox" id="apOn" ${s.pay_online ? 'checked' : ''} aria-label="Pagamento pelo app"><span></span></span></label>
+      <div class="apg"><label class="fld">Comissão do app (%)<input id="apFee" inputmode="numeric" value="${s.fee_percent}"></label><label class="fld">Dias a liberar<input id="apHold" inputmode="numeric" value="${s.hold_days}"></label><label class="fld">Saque mínimo (Gs.)<input id="apMin" inputmode="numeric" value="${dots(String(s.min_payout))}"></label></div>
+      <button class="btn sm" data-a="apSave">Salvar</button></div>
+    <div class="sstat apst"><div><b>${gs(t.gross)}</b><span>vendido pelo app (${t.sales})</span></div><div><b>${gs(t.fees)}</b><span>comissão do app</span></div><div><b>${gs(t.balances)}</b><span>saldo dos vendedores</span></div><div><b>${gs(t.paid_out)}</b><span>já transferido</span></div></div>
+    ${t.duplicates ? `<p class="err" style="margin:0 16px 10px">${t.duplicates} ${t.duplicates === 1 ? 'pagamento repetido precisa' : 'pagamentos repetidos precisam'} ser devolvido${t.duplicates === 1 ? '' : 's'} pelo painel do Pagopar (veja a lista abaixo).</p>` : ''}
+    <h4 class="sh4">Saques para transferir${open.length ? ` (${open.length} · ${gs(t.requested)})` : ''}</h4>
+    ${open.length ? open.map(p => `<div class="ad"><div class="who">${av(p.user, 44)}<div><b>${esc(p.user.name)} · ${gs(p.amount)}</b><small>@${esc(p.user.username)} · ${esc(p.user.email)}</small><small>${PO_M[p.method]} · pedido ${rel(p.created_at)}</small></div></div><div class="wlds">${destH(p)}</div><div class="ad-b"><button class="btn sm" data-a="apPaid" data-id="${p.id}" data-v="${gs(p.amount)}">${ic('check', 16)}Já transferi</button><button class="btn gh sm" data-a="apRej" data-id="${p.id}">Recusar</button></div></div>`).join('') : empty('Nenhum saque pendente', 'Quando um vendedor pedir saque, ele aparece aqui com os dados para transferir.', 'wallet')}
+    ${done.length ? `<h4 class="sh4">Saques resolvidos</h4><ul class="ol">${done.map(p => { const st = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${esc(p.user.name)} · ${gs(p.amount)}</b><small>${PO_M[p.method]} · ${rel(p.done_at || p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${st[0]}">${st[1]}</span></li>`; }).join('')}</ul>` : ''}
+    ${d.payments.length ? `<h4 class="sh4">Últimos pagamentos</h4><ul class="ol">${d.payments.map(y => `<li class="wle"><span class="wli ${y.status === 'paid' ? '' : 'neg'}">${ic('card', 18)}</span><div><b>${esc(y.title)}</b><small>${rel(y.paid_at || y.created_at)}${y.method ? ' · ' + esc(y.method) : ''}${y.status === 'reversed' ? ' · estornado' : y.status === 'duplicate' ? ' · repetido, devolver' : ''}</small></div><strong>${gs(y.amount)}<small>app ${gs(y.fee)}</small></strong></li>`).join('')}</ul>` : ''}`;
+}
+async function apSave() {
+  const fee = +digits($('#apFee').value || '0'), hold = +digits($('#apHold').value || '0'), min = +digits($('#apMin').value);
+  await api('POST', '/admin/pay-settings', { pay_online: $('#apOn').checked, fee_percent: fee, hold_days: hold, min_payout: min });
+  toast('Configuração salva'); rAdmin();
+}
 
 // Anunciar / editar anúncio
 const an0 = () => ({ id: null, category: 'resumo', title: '', description: '', subject: '', price: '', preview_text: '', mode: 'file', link: '', file: null, fileInfo: null, cover: null, coverUrl: '', anon: false, showFac: true, declared: false });
@@ -837,7 +973,7 @@ function route() {
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; }
   document.body.classList.toggle('fabon', !!f);
   close(); lbxClose();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
@@ -867,6 +1003,8 @@ async function boot(goTo) {
   try { ME = await api('GET', '/me'); } catch { ME = null; }
   if (ME) {
     loadSeen(); paintMe(); clearInterval(pingT); pingT = setInterval(() => { if (!document.hidden) ping(); }, 20000); ping();
+    let back = null; try { back = sessionStorage.getItem('m_pay_back'); sessionStorage.removeItem('m_pay_back'); } catch { /* ok */ }
+    if (back && !ME.needs_terms) goTo = 'pagamento/' + back;
     if (goTo) { if (location.hash === '#' + goTo) route(); else location.hash = goTo; return; }
   }
   route();
@@ -955,9 +1093,21 @@ document.addEventListener('click', e => {
   case 'shCat': shCat = b.dataset.k; shLoaded = false; rLoja(); break;
   case 'shSort': shSort = shSort === 'top' ? 'new' : 'top'; shLoaded = false; rLoja(); break;
   case 'shMore': shMoreLoad(b); break;
-  case 'buy': if (!mt) break; sheet(`<h3>${mt.service ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${gs(mt.price)}</small></div></div>
+  case 'buy': if (!mt) break; if (mt.pay_online) { paySheet(); break; } sheet(`<h3>${mt.service ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${gs(mt.price)}</small></div></div>
     <ol class="steps"><li><i>1</i><div><b>Você faz o pedido</b><span>Abrimos uma conversa entre você e o vendedor.</span></div></li><li><i>2</i><div><b>Vocês combinam o pagamento</b><span>Direto entre vocês, pelo chat. Nesta versão o app não recebe nem repassa dinheiro.</span></div></li><li><i>3</i><div><b>${mt.service ? 'O vendedor confirma a monitoria' : 'O vendedor libera o acesso'}</b><span>${mt.service ? 'Depois da aula você pode avaliar.' : 'O material aparece em Materiais > Compras e você pode avaliar.'}</span></div></li></ol>
     <p class="hint">${ic('lock', 14)} Sua compra é privada: só o vendedor fica sabendo.</p><button class="btn w" data-a="buyOk">Fazer pedido</button><button class="btn gh w" data-a="closeSheet">Agora não</button>`); break;
+  case 'payGo': act(payGo, b); break;
+  case 'payCancel': act(async () => { await api('POST', `/orders/${id}/cancel`); toast('Pedido cancelado'); rMaterial(mt.id); }, b); break;
+  case 'payChk': pyCheck(b.dataset.k, 0); break;
+  case 'wlOut': wlSheet(); break;
+  case 'wlM': wlM = b.dataset.k; wlSync(); wlSheet(); break;
+  case 'wlGo': act(wlGo, b); break;
+  case 'wlCancel': act(async () => { WL = await api('POST', `/wallet/payouts/${id}/cancel`); drawWallet(); toast('Saque cancelado. O valor voltou para o seu saldo.'); }, b); break;
+  case 'apSave': act(apSave, b); break;
+  case 'apPaid': sheet(`<h3>Confirmar transferência</h3><p class="mut">Marque só depois de transferir ${esc(b.dataset.v)}. O vendedor recebe o aviso no app.</p><label class="fld">Observação (opcional)<input id="apN" maxlength="300" placeholder="Ex.: Pix enviado às 14h"></label><button class="btn w" data-a="apSet" data-k="paid" data-id="${id}">${ic('check', 18)}Já transferi</button><button class="btn gh w" data-a="closeSheet">Voltar</button>`); break;
+  case 'apRej': sheet(`<h3>Recusar saque</h3><p class="mut">O valor volta para o saldo do vendedor. Diga o motivo para ele corrigir.</p><label class="fld">Motivo<input id="apN" maxlength="300" placeholder="Ex.: chave Pix não encontrada"></label><button class="btn w" data-a="apSet" data-k="rejected" data-id="${id}">Recusar saque</button><button class="btn gh w" data-a="closeSheet">Voltar</button>`); break;
+  case 'apSet': act(async () => { await api('POST', `/admin/payouts/${id}/${b.dataset.k}`, { note: $('#apN').value }); close(); toast(b.dataset.k === 'paid' ? 'Saque marcado como pago' : 'Saque recusado'); rAdmin(); }, b); break;
+  case 'apCopy': copy(b.dataset.v, 'Copiado'); break;
   case 'buyOk': act(async () => { const o = await api('POST', `/shop/${mt.id}/order`); close(); convsLoaded = false; toast('Pedido enviado ao vendedor'); go('conversa/' + o.conv_id); }, b); break;
   case 'oRel': sheet(`<h3>${b.dataset.sv ? 'Confirmar a monitoria?' : 'Liberar o acesso?'}</h3><p class="mut">${b.dataset.sv ? 'Confirme depois de combinar o horário e receber o pagamento.' : 'Confirme só depois de receber o pagamento. O comprador recebe o material na hora e isso não pode ser desfeito.'}</p><button class="btn w" data-a="oAct" data-k="release" data-id="${id}">${ic('check', 18)}${b.dataset.sv ? 'Confirmar monitoria' : 'Já recebi, liberar acesso'}</button><button class="btn gh w" data-a="closeSheet">Ainda não</button>`); break;
   case 'oAct': act(async () => { const k = b.dataset.k; await api('POST', `/orders/${id}/${k}`); close(); toast(k === 'release' ? 'Acesso liberado' : k === 'refuse' ? 'Pedido recusado' : 'Pedido cancelado'); await afterOrder(); }, b); break;
@@ -1040,6 +1190,8 @@ api('GET', '/config').then(c => { CFG = c; $('#facSel').innerHTML = facOpts('');
     try { await window.M_SB.auth.getSession(); } catch { /* segue sem sessão */ }
     const q = new URLSearchParams(location.search);
     if (q.has('error_description')) toast(q.get('error_description'));
+    // Volta do Pagopar: ?pagopar=<código do pedido>
+    if (/^[A-Za-z0-9_-]{8,200}$/.test(q.get('pagopar') || '')) { try { sessionStorage.setItem('m_pay_back', q.get('pagopar')); } catch { location.hash = 'pagamento/' + q.get('pagopar'); } }
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
   }
   boot();

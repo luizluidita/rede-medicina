@@ -346,3 +346,213 @@ test('ponto de novidades: feed e loja desde a última visita', async () => {
   const p2 = await as(comp, 'ping', p1.feed_top, p1.shop_top);
   assert.strictEqual(p2.feed_new, 0); assert.strictEqual(p2.shop_new, 0);
 });
+
+// Como a Edge Function "pagamento" (chave secreta = papel service_role).
+async function svc(fn, ...args) {
+  await db.query('begin');
+  try {
+    await db.query('set local role service_role');
+    const ph = args.map((_, i) => '$' + (i + 1)).join(',');
+    const r = await db.query(`select public.${fn}(${ph}) as r`, args);
+    await db.query('commit');
+    return r.rows[0].r;
+  } catch (e) { await db.query('rollback'); throw e; }
+}
+const ageEntries = uid => db.query('update wallet_entries set available_at = available_at - 30 * 86400000::bigint where user_id = $1', [uid]);
+
+test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repetido', async () => {
+  const l = await as(vend, 'shop_save', { ...base, title: 'Mapa de Bioquímica', price: 100000 });
+  // só a Edge Function chama as funções de pagamento
+  await rejects(as(comp, '_pay_begin', l.id, comp), /permission denied/);
+  await rejects(svc('_pay_begin', l.id, comp), /ainda não está ligado/);
+  await rejects(as(comp, 'admin_pay_settings', { pay_online: true }), /Apenas/);
+  const st = await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20, hold_days: 7, min_payout: 50000 });
+  assert.strictEqual(st.settings.pay_online, true);
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).pay_online, true);
+  await rejects(as(comp, 'shop_order', l.id), /paga pelo app/);
+  await rejects(svc('_pay_begin', l.id, vend), /é seu/);
+  const b1 = await svc('_pay_begin', l.id, comp);
+  assert.strictEqual(Number(b1.amount), 100000); assert.strictEqual(b1.buyer_email, 'comp@t.com');
+  await svc('_pay_set_hash', b1.payment_id, 'hash_aaaaaaaa1');
+  // o pedido em pagamento não aparece para o vendedor como "aguardando você"
+  assert.strictEqual((await as(vend, 'ping', 0, 0)).shop_orders, 0);
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).my_order.method, 'pagopar');
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null);
+  await rejects(as(vend, 'shop_order_action', (await as(comp, 'shop_get', l.id)).my_order.id, 'release'), /pago pelo app/);
+  // segunda tentativa (o comprador voltou e tocou em pagar de novo)
+  const b2 = await svc('_pay_begin', l.id, comp);
+  assert.strictEqual(b2.order_id, b1.order_id, 'mesmo pedido');
+  await svc('_pay_set_hash', b2.payment_id, 'hash_bbbbbbbb2');
+  // aviso desconhecido e valor menor são ignorados
+  assert.strictEqual((await svc('_pay_update', 'nao_existe', true, false, 100000, 'Tarjeta', {})).ok, false);
+  assert.strictEqual((await svc('_pay_update', 'hash_bbbbbbbb2', true, false, 1000, 'Tarjeta', {})).reason, 'amount');
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null);
+  // pagamento confirmado: acesso liberado, conversa aberta, saldo a liberar sem a comissão
+  const ok = await svc('_pay_update', 'hash_bbbbbbbb2', true, false, 100000, 'Tarjeta', { x: 1 });
+  assert.strictEqual(ok.status, 'paid');
+  assert.strictEqual((await svc('_pay_update', 'hash_bbbbbbbb2', true, false, 100000, 'Tarjeta', {})).status, 'paid', 'aviso repetido não duplica');
+  const got = await as(comp, 'shop_get', l.id);
+  assert.strictEqual(got.access.file.path, FILE.path); assert.ok(got.my_order.conv_id);
+  const msgs = (await as(comp, 'get_messages', got.my_order.conv_id, 0)).messages.map(m => m.text).join(' | ');
+  assert.ok(/Pagamento de Gs\. 100\.000 confirmado pelo app/.test(msgs) && /Acesso liberado/.test(msgs));
+  assert.deepStrictEqual(await svc('_pay_status', 'hash_bbbbbbbb2', comp), { status: 'paid', listing_id: l.id, amount: 100000, order_status: 'released' });
+  await rejects(svc('_pay_status', 'hash_bbbbbbbb2', outro), /não encontrado/);
+  let w = await as(vend, 'wallet_get');
+  assert.strictEqual(Number(w.held), 80000); assert.strictEqual(Number(w.available), 0); assert.strictEqual(Number(w.fee_percent), 20);
+  const sale = (await as(vend, 'shop_mine', 'sales')).orders.find(o => o.listing.id === l.id);
+  assert.strictEqual(Number(sale.seller_amount), 80000);
+  // a outra tentativa pendente foi cancelada; se for paga mesmo assim, vira "duplicado" para devolver
+  assert.strictEqual((await svc('_pay_update', 'hash_aaaaaaaa1', true, false, 100000, 'Tarjeta', {})).status, 'duplicate');
+  assert.strictEqual(Number((await as(vend, 'wallet_get')).held), 80000, 'pagamento repetido não entra no saldo');
+  // saque: só com saldo liberado e acima do mínimo
+  await rejects(as(vend, 'wallet_payout', { amount: 60000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /saldo disponível/);
+  await ageEntries(vend);
+  w = await as(vend, 'wallet_get');
+  assert.strictEqual(Number(w.available), 80000); assert.strictEqual(Number(w.held), 0);
+  await rejects(as(vend, 'wallet_payout', { amount: 10000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /mínimo/);
+  await rejects(as(vend, 'wallet_payout', { amount: 90000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /disponível é de Gs\. 80\.000/);
+  await rejects(as(vend, 'wallet_payout', { amount: 60000, method: 'banco', dest: { holder: 'Vera Vendedora', bank: 'Itaú' } }), /número da conta/);
+  w = await as(vend, 'wallet_payout', { amount: 60000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } });
+  assert.strictEqual(Number(w.available), 20000); assert.strictEqual(w.open_payout.status, 'requested');
+  assert.strictEqual(w.last_dest.dest.key, 'vera@pix.com');
+  await rejects(as(vend, 'wallet_payout', { amount: 50000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /em andamento/);
+  const enc = (await db.query('select dest_enc from payouts where id = $1', [w.open_payout.id])).rows[0].dest_enc;
+  assert.ok(!enc.toString().includes('vera@pix.com'), 'dados de recebimento criptografados no banco');
+  // administração vê o pedido com os dados e marca como pago
+  await rejects(as(comp, 'admin_wallet'), /Apenas/);
+  let aw = await as(admin, 'admin_wallet');
+  assert.strictEqual(aw.payouts[0].dest.key, 'vera@pix.com'); assert.strictEqual(aw.payouts[0].user.name, 'Vera Vendedora');
+  assert.strictEqual(Number(aw.totals.fees), 20000); assert.strictEqual(Number(aw.totals.requested), 60000); assert.strictEqual(Number(aw.totals.duplicates), 1);
+  await rejects(as(comp, 'admin_payout_set', w.open_payout.id, 'paid', ''), /Apenas/);
+  aw = await as(admin, 'admin_payout_set', w.open_payout.id, 'paid', 'Pix enviado');
+  await rejects(as(admin, 'admin_payout_set', w.open_payout.id, 'rejected', ''), /já foi resolvido/);
+  assert.strictEqual((await as(vend, 'ping', 0, 0)).wallet_news, 1);
+  w = await as(vend, 'wallet_get');
+  assert.strictEqual(w.payouts[0].status, 'paid'); assert.strictEqual(w.payouts[0].note, 'Pix enviado'); assert.strictEqual(w.payouts[0].dest, undefined);
+  assert.strictEqual((await as(vend, 'ping', 0, 0)).wallet_news, 0);
+  // saque recusado ou cancelado devolve o valor
+  w = await as(vend, 'wallet_get');
+  // estorno: acesso encerrado e valor sai do saldo (pode ficar negativo)
+  const rev = await svc('_pay_update', 'hash_bbbbbbbb2', false, false, 100000, 'Tarjeta', {});
+  assert.strictEqual(rev.status, 'reversed');
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null);
+  assert.strictEqual(await as(comp, 'shop_can_read', FILE.path), true, 'outra compra do mesmo arquivo continua valendo');
+  w = await as(vend, 'wallet_get');
+  assert.strictEqual(Number(w.available), -60000);
+  await rejects(as(vend, 'wallet_payout', { amount: 50000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /disponível é de Gs\. 0/);
+  // comprar de novo depois do estorno funciona
+  const b3 = await svc('_pay_begin', l.id, comp);
+  assert.notStrictEqual(b3.order_id, b1.order_id);
+  await svc('_pay_set_hash', b3.payment_id, 'hash_cccccccc3');
+  await svc('_pay_update', 'hash_cccccccc3', true, false, 100000, 'Tigo Money', {});
+  await ageEntries(vend);
+  w = await as(vend, 'wallet_get');
+  assert.strictEqual(Number(w.available), 20000);
+  // recusa e cancelamento de saque devolvem o valor
+  await as(admin, 'admin_pay_settings', { min_payout: 10000 });
+  w = await as(vend, 'wallet_payout', { amount: 15000, method: 'carteira', dest: { holder: 'Vera Vendedora', wallet: 'Tigo Money', phone: '+595 981 123456' } });
+  await as(admin, 'admin_payout_set', w.open_payout.id, 'rejected', 'Número inválido');
+  assert.strictEqual(Number((await as(vend, 'wallet_get')).available), 20000);
+  w = await as(vend, 'wallet_payout', { amount: 15000, method: 'banco', dest: { holder: 'Vera Vendedora', bank: 'Itaú', account: '123456', doc: '1234567' } });
+  await rejects(as(comp, 'wallet_payout_cancel', w.open_payout.id), /não pode/);
+  w = await as(vend, 'wallet_payout_cancel', w.open_payout.id);
+  assert.strictEqual(Number(w.available), 20000); assert.strictEqual(w.open_payout, null);
+  // desligar o pagamento pelo app: pedido em aberto volta a ser combinado pelo chat
+  const l9 = await as(vend, 'shop_save', { ...base, title: 'Resumo de Genética', price: 30000 });
+  const b9 = await svc('_pay_begin', l9.id, comp);
+  await as(admin, 'admin_pay_settings', { pay_online: false });
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).pay_online, false);
+  const o9 = await as(comp, 'shop_order', l9.id);
+  assert.strictEqual(o9.id, b9.order_id); assert.strictEqual(o9.payment_method, 'direct'); assert.ok(o9.conv_id);
+  assert.strictEqual((await as(vend, 'shop_order_action', o9.id, 'release')).status, 'released');
+});
+
+// Edge Function "pagamento" de ponta a ponta: banco real (local) + Pagopar simulado.
+test('Edge Function pagamento: começa, recebe aviso do Pagopar, confere token e consulta', async () => {
+  const { makeHandler, sha1 } = await import('../functions/pagamento/index.ts');
+  const PRIV = 'priv-teste', PUB = 'pub-teste', pp = new Map(); let sent = null;
+  const named = async (fn, args) => {
+    await db.query('begin');
+    try {
+      await db.query('set local role service_role');
+      const keys = Object.keys(args);
+      const r = await db.query(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`,
+        keys.map(k => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k])));
+      await db.query('commit'); return r.rows[0].r;
+    } catch (e) { await db.query('rollback'); throw e; }
+  };
+  const res = (o, status = 200) => new Response(JSON.stringify(o), { status });
+  const fakeFetch = async (url, init = {}) => {
+    const u = new URL(url), body = init.body ? JSON.parse(init.body) : null;
+    if (u.pathname === '/auth/v1/user') {
+      const t = (init.headers.Authorization || '').replace('Bearer ', '');
+      return t.startsWith('tok-') ? res({ id: t.slice(4), email: 'x@t.com' }) : res({ msg: 'bad' }, 401);
+    }
+    if (u.pathname.startsWith('/rest/v1/rpc/')) {
+      assert.strictEqual(init.headers.Authorization, 'Bearer svc-key');
+      try { return res(await named(u.pathname.slice(13), body)); } catch (e) { return res({ message: e.message }, 400); }
+    }
+    if (u.pathname === '/api/comercios/2.0/iniciar-transaccion') {
+      sent = body;
+      if (body.token !== await sha1(PRIV + body.id_pedido_comercio + String(body.monto_total))) return res({ respuesta: false, resultado: 'Token no coincide.' });
+      const hash = 'pp' + body.id_pedido_comercio.toLowerCase() + 'abcdef';
+      pp.set(hash, { hash_pedido: hash, pagado: false, cancelado: false, monto: body.monto_total + '.00', forma_pago: 'Tarjetas de crédito', numero_pedido: '777' });
+      return res({ respuesta: true, resultado: [{ data: hash, pedido: '777' }] });
+    }
+    if (u.pathname === '/api/pedidos/1.1/traer') {
+      assert.strictEqual(body.token, await sha1(PRIV + 'CONSULTA'));
+      const r = pp.get(body.hash_pedido);
+      return res(r ? { respuesta: true, resultado: [{ ...r, token: await sha1(PRIV + r.hash_pedido) }] } : { respuesta: false, resultado: 'No existe' });
+    }
+    throw new Error('rota inesperada ' + url);
+  };
+  const h = makeHandler({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc-key', PAGOPAR_PUBLIC_KEY: PUB, PAGOPAR_PRIVATE_KEY: PRIV, PAGOPAR_API: 'http://pp.local' }, fakeFetch);
+  const call = async (body, tok) => { const r = await h(new Request('http://fn/pagamento', { method: 'POST', headers: tok ? { Authorization: 'Bearer ' + tok } : {}, body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
+
+  const l = await as(vend, 'shop_save', { ...base, title: 'Questões de Patologia', price: 35000 });
+  const buyer = { action: 'start', listing_id: l.id, name: 'Caio Comprador', document: '4.567.890', phone: '+595 981 000111' };
+  assert.strictEqual((await call(buyer)).status, 401, 'sem login não começa');
+  assert.match((await call(buyer, 'tok-' + comp)).body.error, /ainda não está ligado/);
+  await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20 });
+  assert.match((await call({ ...buyer, document: '' }, 'tok-' + comp)).body.error, /documento/);
+  const st = await call(buyer, 'tok-' + comp);
+  assert.strictEqual(st.status, 200, JSON.stringify(st.body));
+  assert.ok(st.body.url.startsWith('https://www.pagopar.com/pagos/'));
+  assert.strictEqual(sent.monto_total, 35000); assert.strictEqual(sent.comprador.documento, '4567890');
+  assert.strictEqual(sent.compras_items[0].precio_total, 35000); assert.strictEqual(sent.tipo_pedido, 'VENTA-COMERCIO');
+  assert.ok(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(sent.fecha_maxima_pago));
+  const hash = st.body.hash;
+  // volta do Pagopar antes de pagar: continua aguardando
+  assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + comp)).body.status, 'waiting');
+  assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + outro)).status, 404, 'outra pessoa não consulta');
+  // aviso falso (token errado) é recusado
+  pp.get(hash).pagado = true;
+  const fake = await call({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: '35000.00', token: 'errado' }] });
+  assert.strictEqual(fake.status, 403);
+  // aviso verdadeiro, mas o Pagopar diz que não pagou: nada muda
+  pp.get(hash).pagado = false;
+  const notPaid = await call({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: '35000.00', token: await sha1(PRIV + hash) }] });
+  assert.strictEqual(notPaid.status, 200);
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null, 'aviso sem pagamento real não libera');
+  // pagamento real
+  pp.get(hash).pagado = true;
+  const okHook = await call({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: '35000.00', token: await sha1(PRIV + hash) }] });
+  assert.strictEqual(okHook.status, 200); assert.strictEqual(okHook.body[0].hash_pedido, hash, 'devolve o resultado ao Pagopar');
+  assert.ok((await as(comp, 'shop_get', l.id)).access.file);
+  assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + comp)).body.status, 'paid');
+  // volta do Pagopar sem aviso automático: a consulta confirma sozinha
+  const l2 = await as(vend, 'shop_save', { ...base, title: 'Resumo de Histologia', price: 20000 });
+  const s2 = await call({ ...buyer, listing_id: l2.id }, 'tok-' + comp);
+  pp.get(s2.body.hash).pagado = true;
+  const c2 = await call({ action: 'check', hash: s2.body.hash }, 'tok-' + comp);
+  assert.strictEqual(c2.body.status, 'paid'); assert.strictEqual(c2.body.order_status, 'released');
+  // sem o código na volta: o app confere pelo anúncio
+  const l3 = await as(vend, 'shop_save', { ...base, title: 'Resumo de Embriologia', price: 15000 });
+  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'none');
+  const s3 = await call({ ...buyer, listing_id: l3.id }, 'tok-' + comp);
+  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'waiting');
+  pp.get(s3.body.hash).pagado = true;
+  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + outro)).body.status, 'none', 'outra pessoa não vê');
+  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'paid');
+  await as(admin, 'admin_pay_settings', { pay_online: false });
+});

@@ -207,6 +207,22 @@ const S = name => { step = name; console.log('· ' + name); };
   assert.ok(!(await ana.innerText('#shL')).includes('Resposta antiga'), 'resposta antiga não entra na lista nova');
   await ana.unroute('**/__rpc/shop_list');
   await tap(ana, '#shC [data-a="shSort"]'); await ana.selectOption('#shSem', ''); await nCards(ana, all);
+  // Uma busca antiga que falha depois não apaga a lista certa.
+  await ana.route('**/__rpc/shop_list', async r => {
+    if (r.request().postDataJSON().p.semester !== '5') return r.continue();
+    await new Promise(k => setTimeout(k, 900)); await r.abort();
+  });
+  const fail5 = ana.waitForEvent('requestfailed');
+  await ana.selectOption('#shSem', '5'); await ana.selectOption('#shSem', '3'); await nCards(ana, 1);
+  await fail5; await ana.waitForTimeout(200);
+  assert.strictEqual(await ana.locator('#shG .lc').count(), 1, 'falha antiga não apaga a lista');
+  await ana.unroute('**/__rpc/shop_list');
+  // Banco sem o schema.sql novo: avisa em vez de mostrar a lista sem filtrar.
+  await ana.route('**/__rpc/shop_list', async r => { const res = await r.fetch(), j = await res.json(); delete j.data.subjects; await r.fulfill({ response: res, json: j }); });
+  await ana.selectOption('#shSem', '4'); await ana.waitForSelector('#shL:has-text("Este filtro ainda não está ativo")');
+  await shot(ana, '13c-filtro-inativo');
+  await tap(ana, '#shL [data-a="shClr"]'); await nCards(ana, all);
+  await ana.unroute('**/__rpc/shop_list');
 
   S('loja: anúncio anônimo esconde o vendedor também na conversa');
   await ana.click('#shG .lc:has-text("Histologia")');

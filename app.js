@@ -610,6 +610,11 @@ async function shExplore() {
     const d = await api('GET', url);
     if (CUR !== 'loja' || shTab !== 'x' || url !== shUrl()) return; // o filtro mudou enquanto carregava
     if (d.subjects) { shSubs = d.subjects; paintShopFilters(); }
+    else if (shSem || shFac || shSub) { // banco sem o schema.sql novo: ele ignora os filtros, então avisa em vez de mostrar a lista errada
+      shMore = false; shLoaded = false;
+      L.innerHTML = empty('Este filtro ainda não está ativo', 'Falta atualizar o banco de dados com o arquivo supabase/schema.sql.', 'search', '<button class="btn gh sm" data-a="shClr">Limpar filtros</button>');
+      return;
+    }
     shMore = d.more; shLast = d.items.length ? d.items[d.items.length - 1].id : 0;
     L.innerHTML = d.items.length ? `<div class="lgrid" id="shG">${d.items.map(l => cardH(l, prev !== null && l.id > prev && !l.mine)).join('')}</div>` + shMoreBtn()
       : shFiltered() ? empty('Nada encontrado', 'Tente outra busca ou mude os filtros.', 'search', '<button class="btn gh sm" data-a="shClr">Limpar filtros</button>') : empty('Nenhum material por aqui ainda', 'Seja a primeira pessoa a anunciar um resumo, mapa mental ou monitoria.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>');
@@ -891,7 +896,7 @@ async function boot(goTo) {
   route();
 }
 function signedOut() {
-  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; an = an0();
+  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* sem selo */ }

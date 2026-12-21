@@ -787,9 +787,10 @@ async function submitTerms(e) {
 }
 
 // ---------- Órbita da abertura ----------
+// Fotos em fotos/1.webp a 15.webp (origem e licença em fotos/CREDITOS.md).
 function orbit() {
-  const rings = [[.56, 34, 26, [1, 2, 3, 4], 0], [.79, 40, 38, [5, 6, 7, 8, 9], 1], [1.0, 44, 54, [10, 11, 12, 13, 14, 15], 0]];
-  $('#orbit').innerHTML = rings.map(([k, z, t, ids, rv]) => `<div class="ring ${rv ? 'rv' : ''}" style="--k:${k};--t:${t}s">${ids.map((n, i) => { const a = i * 360 / ids.length + (rv ? 20 : 0); return `<div class="sat" style="--a:${a}deg;--z:${z}px"><span class="up">${avSvg(n, z)}</span></div>`; }).join('')}<span class="dot" style="--a:${180 / ids.length}deg"></span></div>`).join('') + `<div class="core">M</div>`;
+  const rings = [[.56, 38, 26, [1, 2, 3, 4], 0], [.79, 44, 38, [5, 6, 7, 8, 9], 1], [1.0, 48, 54, [10, 11, 12, 13, 14, 15], 0]];
+  $('#orbit').innerHTML = rings.map(([k, z, t, ids, rv]) => `<div class="ring ${rv ? 'rv' : ''}" style="--k:${k};--t:${t}s">${ids.map((n, i) => { const a = i * 360 / ids.length + (rv ? 20 : 0); return `<div class="sat" style="--a:${a}deg;--z:${z}px"><span class="up"><img src="fotos/${n}.webp" width="${z}" height="${z}" alt="" decoding="async"></span></div>`; }).join('')}<span class="dot" style="--a:${180 / ids.length}deg"></span></div>`).join('') + `<div class="core">M</div>`;
 }
 
 // ---------- Rotas ----------

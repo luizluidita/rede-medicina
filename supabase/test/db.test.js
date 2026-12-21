@@ -370,3 +370,30 @@ test('ponto de novidades: feed e loja desde a última visita', async () => {
   const p2 = await as(comp, 'ping', p1.feed_top, p1.shop_top);
   assert.strictEqual(p2.feed_new, 0); assert.strictEqual(p2.shop_new, 0);
 });
+
+test('alunos de teste: entram com conteúdo e saem sem tocar em conta real', async () => {
+  const sql = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const tables = ['profiles', 'posts', 'poll_options', 'poll_votes', 'reactions', 'fofocas', 'comments', 'reports', 'saved', 'conversations', 'messages', 'listings', 'orders', 'listing_reviews', 'listing_reports'];
+  const snap = async () => { const o = {}; for (const t of tables) o[t] = (await db.query(`select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) h, count(*)::int n from public.${t} x`)).rows[0]; return o; };
+  const real = await signup('real.demo@t.com', 'Pessoa Real');
+  const before = await snap();
+  await db.query(sql('demo-alunos.sql'));
+  await db.query(sql('demo-alunos.sql')); // rodar 2x não duplica
+  const demo = (await db.query("select p.* from public.profiles p join auth.users u on u.id = p.id where u.raw_app_meta_data->>'demo' = 'alunos-20'")).rows;
+  assert.strictEqual(demo.length, 20);
+  assert.ok(demo.every(p => p.role === 'user' && p.semester && p.faculty));
+  const now = (await db.query('select public._now() n')).rows[0].n;
+  for (const t of ['posts', 'comments', 'reactions', 'messages', 'listings', 'orders', 'listing_reviews'])
+    assert.strictEqual((await db.query(`select count(*)::int n from public.${t} where created_at > $1`, [now])).rows[0].n, 0, t + ' no futuro');
+  assert.strictEqual((await db.query('select count(*)::int n from public.poll_options where length(label) > 80')).rows[0].n, 0);
+  assert.strictEqual((await db.query('select count(*)::int n from public.comments where length(text) > 1000')).rows[0].n, 0);
+  const feed = (await as(real, 'feed', null)).posts;
+  assert.ok(feed.some(p => p.type === 'poll' && p.poll.total > 10));
+  // Uma pessoa real interage com o conteúdo de teste e depois tudo é apagado.
+  await as(real, 'react', feed[0].id, 1);
+  await as(real, 'add_comment', feed[0].id, 'oi');
+  const conv = await as(real, 'open_conversation', demo[0].id);
+  await as(real, 'send_message', conv.id, 'oi', null);
+  await db.query(sql('demo-remover.sql'));
+  assert.deepStrictEqual(await snap(), before);
+});

@@ -2,6 +2,7 @@
 --  Apaga TODOS os estudantes de exemplo (e-mails @exemplo.com) e tudo o
 --  que eles criaram: publicações, comentários, reações, conversas, denúncias e os
 --  materiais de exemplo da loja (com os pedidos e avaliações deles).
+--  Vale para o demo.sql e para os 20 alunos de teste (demo-alunos.sql), com as fotos deles.
 --  Contas reais não são tocadas. Rode no SQL Editor quando quiser.
 --  (Reações/comentários de pessoas reais em posts de exemplo também saem.)
 -- =====================================================================
@@ -26,6 +27,8 @@ begin
   delete from public.reports where user_id = any(demo) or post_id in (select id from public.posts where user_id = any(demo));
   delete from public.saved where user_id = any(demo) or post_id in (select id from public.posts where user_id = any(demo));
   delete from public.posts where user_id = any(demo);
+  perform set_config('storage.allow_delete_query', 'true', true);  -- o Supabase só deixa apagar por SQL com isto
+  delete from storage.objects where bucket_id = 'avatars' and (storage.foldername(name))[1] in (select d::text from unnest(demo) d);
   delete from auth.identities where user_id = any(demo);
   delete from auth.users where id = any(demo);  -- apaga os perfis junto
   raise notice 'Exemplos apagados: % estudantes.', array_length(demo, 1);

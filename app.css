@@ -35,14 +35,14 @@ p{margin:0}
 .vb{display:inline-block;vertical-align:-3px;margin-left:4px}
 
 /* abertura */
-#s-inicio{background:radial-gradient(120% 70% at 50% 20%,var(--soft),transparent 70%),var(--bg);text-align:center;padding:max(20px,env(safe-area-inset-top)) 20px 28px;justify-content:space-between}
+#s-inicio{overflow-x:clip;background:radial-gradient(120% 70% at 50% 20%,var(--soft),transparent 70%),var(--bg);text-align:center;padding:max(20px,env(safe-area-inset-top)) 20px 28px;justify-content:space-between}
 .stage{--S:min(86vw,370px);width:var(--S);height:var(--S);position:relative;margin:10px auto 0}
 .ring{position:absolute;left:50%;top:50%;width:calc(var(--S)*var(--k));height:calc(var(--S)*var(--k));margin:calc(var(--S)*var(--k)/-2) 0 0 calc(var(--S)*var(--k)/-2);border:1.5px dashed color-mix(in srgb,var(--pur) 40%,transparent);border-radius:50%;animation:spin var(--t) linear infinite}
 .ring.rv{animation-direction:reverse}
 .sat{position:absolute;left:50%;top:50%;width:var(--z);height:var(--z);margin:calc(var(--z)/-2) 0 0 calc(var(--z)/-2);transform:rotate(var(--a)) translateX(calc(var(--S)*var(--k)/2)) rotate(calc(-1*var(--a)))}
 .up{display:block;border-radius:50%;border:3px solid var(--card);box-shadow:0 6px 16px rgba(90,30,140,.25);animation:spin var(--t) linear infinite reverse}
 .rv .up{animation-direction:normal}
-.up svg{width:100%;height:100%}
+.up img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;background:var(--lil)}
 .dot{position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--pink);transform:rotate(var(--a)) translateX(calc(var(--S)*var(--k)/2))}
 .core{position:absolute;left:50%;top:50%;width:calc(var(--S)*.3);height:calc(var(--S)*.3);margin:calc(var(--S)*-.15) 0 0 calc(var(--S)*-.15);border-radius:50%;background:var(--grad);color:#fff;display:grid;place-items:center;font:700 calc(var(--S)*.16)/1 Fraunces,serif;box-shadow:0 0 0 calc(var(--S)*.035) color-mix(in srgb,var(--pink) 18%,transparent),0 16px 40px rgba(224,18,122,.35)}
 @keyframes spin{to{transform:rotate(360deg)}}

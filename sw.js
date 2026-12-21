@@ -8,11 +8,15 @@ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Pro
 self.addEventListener('fetch', e => {
   const q = e.request, u = new URL(q.url), nav = q.mode === 'navigate';
   if (q.method !== 'GET' || u.origin !== location.origin) return; // Supabase (outro endereço) nunca passa pelo cache
-  if (q.cache === 'force-cache') return; // atualizar.js lendo a cópia que a página acabou de abrir
+  // atualizar.js lendo a cópia que a página acabou de abrir
+  if (q.cache === 'force-cache') { e.respondWith(fetch(q).catch(() => caches.match(q, { ignoreSearch: true }).then(r => r || Response.error()))); return; }
   const req = q.cache === 'default' && (nav || CORE.test(u.pathname)) ? new Request(q, { cache: 'no-cache' }) : q;
-  // Rede primeiro; se estiver sem internet, usa a cópia guardada.
+  // Rede primeiro (endereço guardado sem o que vem depois do "?", que pode ter o código do login); se estiver sem internet, usa a cópia guardada.
   e.respondWith(fetch(req).then(r => {
-    if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(q, c)).catch(() => {})); }
+    if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(nav ? u.origin + u.pathname : q, c)).catch(() => {})); }
     return r;
-  }).catch(() => caches.match(q).then(r => r || (nav ? caches.match('index.html') : null) || Response.error())));
+  }).catch(err => {
+    if (q.headers.has('x-conferir')) throw err; // conferência de versão: cópia guardada não vale como resposta
+    return caches.match(q).then(r => r || (nav ? caches.match('index.html') : null) || Response.error());
+  }));
 });

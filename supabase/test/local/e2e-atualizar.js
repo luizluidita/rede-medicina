@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..', '..', '..');
 const API = new URL(process.env.APP_URL || 'http://localhost:8787/');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json' };
-let version = 1, slow = 0, holdWrites = ''; // holdWrites: função do banco que fica sem resposta
+let version = 1, slow = 0, flip = false, broken = '', holdWrites = ''; // holdWrites: função do banco que fica sem resposta
 
 const server = http.createServer(async (req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
@@ -26,9 +26,17 @@ const server = http.createServer(async (req, res) => {
   if (f === '/vendor-supabase.js') f = '/supabase/test/local/fake-supabase.js';
   const full = path.join(ROOT, f);
   if (!full.startsWith(ROOT) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); return res.end(); }
-  if (slow) await new Promise(r => setTimeout(r, slow));
+  if (broken && f === broken) return req.socket.destroy();
+  if (flip && f === '/app.js') version++;
+  for (const t = Date.now(); Date.now() - t < slow;) await new Promise(r => setTimeout(r, 50)); // solta todos quando slow volta a 0
   let data = fs.readFileSync(full);
   if (f === '/app.js') data = Buffer.concat([data, Buffer.from(`\nwindow.V = ${version};\n`)]);
+  if (f === '/index.html') data = Buffer.concat([data, Buffer.from(`<!-- ${version} -->`)]);
+  // Volta do Google simulada: a sessão só fica pronta 700 ms depois, como na troca do código.
+  if (f.endsWith('fake-supabase.js')) data = Buffer.concat([data, Buffer.from(`
+    (() => { const make = window.supabase.createClient, back = location.search.includes('code=');
+      const done = back && new Promise(r => setTimeout(r, 700)).then(() => localStorage.setItem('fake_session', localStorage.getItem('google_session')));
+      window.supabase.createClient = () => { const c = make(), get = c.auth.getSession; c.auth.getSession = async () => { await done; return get(); }; return c; }; })();`)]);
   const etag = '"' + crypto.createHash('md5').update(data).digest('hex') + '"';
   const h = { 'content-type': MIME[path.extname(full)] || 'application/octet-stream', 'cache-control': 'max-age=600', etag };
   if (req.headers['if-none-match'] === etag) { res.writeHead(304, h); return res.end(); }
@@ -39,17 +47,16 @@ const S = n => console.log('· ' + n);
 (async () => {
   await new Promise(r => server.listen(0, r));
   const site = `http://localhost:${server.address().port}/`;
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND'] }) /* ctx.route desligaria o cache do navegador */;
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
-  // O relógio pode ser adiantado para não esperar os 30 segundos entre conferências.
-  await ctx.addInitScript(() => { const n = Date.now; window.SKEW = 0; Date.now = () => n() + window.SKEW; });
+  // O relógio pode ser adiantado para não esperar os 30 segundos entre conferências nem os 2 minutos entre recargas.
+  await ctx.addInitScript(() => { if (location.protocol === 'about:') return; const n = Date.now; window.SKEW = +sessionStorage.getItem('skew') || 0; Date.now = () => n() + window.SKEW; });
   const pg = await ctx.newPage();
   const errors = []; let loads = 0;
   pg.on('pageerror', e => errors.push(e.message));
   pg.on('load', () => { loads++; });
   const v = () => pg.evaluate(() => window.V);
-  const reopen = () => pg.evaluate(() => { window.SKEW += 60e3; document.dispatchEvent(new Event('visibilitychange')); });
+  const reopen = () => pg.evaluate(() => { window.SKEW += 180e3; sessionStorage.setItem('skew', window.SKEW); document.dispatchEvent(new Event('visibilitychange')); });
   const updated = async n => { await pg.waitForFunction(x => window.V === x, n, { timeout: 8000 }); await pg.waitForLoadState('load'); await pg.waitForTimeout(700); };
   const stays = async n => { await pg.waitForTimeout(1500); assert.strictEqual(await v(), n); };
 
@@ -95,14 +102,43 @@ const S = n => console.log('· ' + n);
   holdWrites = 'send_message'; await pg.press('#cin', 'Enter'); await reopen(); await stays(6);
   holdWrites = false; await pg.waitForSelector('#msgs .pend', { state: 'detached' }); await reopen(); await updated(7);
 
+  S('mensagem não enviada continua lá depois de sair da conversa');
+  const conv = await pg.evaluate(() => location.hash);
+  await pg.fill('#cin', 'Não enviei'); await pg.evaluate(() => { location.hash = 'chat'; });
+  version = 7.2; await reopen(); await stays(7);
+  await pg.evaluate(h => { location.hash = h; }, conv); assert.strictEqual(await pg.inputValue('#cin'), 'Não enviei');
+  await pg.fill('#cin', ''); await reopen(); await updated(7.2);
+
+  S('rascunho apagado não segura a atualização');
+  await pg.evaluate(() => { location.hash = 'novo'; }); await pg.fill('#txt', 'abc'); await pg.fill('#txt', '');
+  await pg.evaluate(() => { location.hash = 'feed'; }); version = 7.5; await reopen(); await updated(7.5);
+
+  S('um arquivo falha durante a conferência: não recarrega com a cópia velha');
+  version = 7; broken = '/app.css'; loads = 0; await reopen(); await stays(7.5); assert.strictEqual(loads, 0);
+  broken = ''; await reopen(); await updated(7);
+
   S('internet lenta: não recarrega no meio do uso');
   version = 8; slow = 8500; await reopen(); await pg.waitForTimeout(9000); assert.strictEqual(await v(), 7);
-  slow = 0; await reopen(); await updated(8);
+  slow = 0; await pg.waitForTimeout(500); await reopen(); await updated(8);
 
   S('sem internet: abre com a cópia guardada; quando a internet volta, atualiza');
+  await (await ctx.newCDPSession(pg)).send('Network.clearBrowserCache'); // sobra só a cópia do service worker
   await pg.goto('about:blank'); await ctx.setOffline(true); version = 9;
   await pg.goto(site); assert.strictEqual(await v(), 8); await pg.waitForTimeout(700);
-  await ctx.setOffline(false); await reopen(); await updated(9);
+  await ctx.setOffline(false); await pg.waitForTimeout(1000); // a volta da internet já faz uma conferência
+  if (await v() !== 9) await reopen();
+  await updated(9);
+
+  S('voltar do Google com versão nova publicada: entra na conta e o código não fica guardado');
+  await pg.evaluate(() => { localStorage.setItem('google_session', localStorage.getItem('fake_session')); localStorage.removeItem('fake_session'); });
+  await pg.goto('about:blank'); await pg.goto(site); await pg.waitForTimeout(700);
+  await pg.evaluate(() => sessionStorage.removeItem('m_upd')); // sem a trava, para provar que é o login que segura
+  version = 10; await pg.goto('about:blank'); loads = 0; await pg.goto(site + '?code=segredo');
+  await pg.waitForSelector('#feedL .post:not(.sk)'); await pg.waitForTimeout(700); assert.strictEqual(loads, 1); assert.strictEqual(await v(), 10);
+  assert.ok(!(await pg.evaluate(async () => { const o = []; for (const k of await caches.keys()) o.push(...(await (await caches.open(k)).keys()).map(r => r.url)); return o.join(' '); })).includes('segredo'));
+
+  S('servidor alternando versões: uma recarga só, sem loop');
+  flip = true; loads = 0; await reopen(); await pg.waitForTimeout(5000); assert.strictEqual(loads, 1);
 
   assert.deepStrictEqual(errors, []);
   await browser.close(); server.close();

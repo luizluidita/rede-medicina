@@ -42,7 +42,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 ## Testes (para desenvolvedores)
 Precisa de um PostgreSQL local e `npm install`.
 - Banco: `TEST_DB=postgres://usuario:senha@localhost/banco npm test` (usa `supabase/test/stubs.sql`, que simula o mínimo do Supabase).
-- App inteiro no navegador: num banco com `stubs.sql` + `schema.sql` + `demo.sql`, rode `TEST_DB=... npm run dev` (abre em http://localhost:8787 com as funções reais do banco) e depois `npm run e2e`, `node supabase/test/local/e2e-extra.js` e `node supabase/test/local/e2e-instalar.js` (precisam do Playwright).
+- App inteiro no navegador: num banco com `stubs.sql` + `schema.sql` + `demo.sql`, rode `TEST_DB=... npm run dev` (abre em http://localhost:8787 com as funções reais do banco) e depois `npm run e2e` e `node supabase/test/local/e2e-extra.js` (precisam do Playwright).
 
 ## Ainda falta
 - Nome, logo e domínio definitivos.

@@ -181,6 +181,33 @@ const S = name => { step = name; console.log('· ' + name); };
   await ana.selectOption('#shSub', 'Fisiologia'); await nCards(ana, 2);
   await ana.selectOption('#shSub', ''); await nCards(ana, all);
 
+  S('loja: filtros com internet lenta');
+  // A resposta da lista chega com o aluno já no seletor seguinte: ele não pode ser recriado.
+  const slow = async r => { await new Promise(k => setTimeout(k, 700)); await r.continue(); };
+  await ana.route('**/__rpc/shop_list', slow);
+  await ana.evaluate(() => { window.fac0 = document.querySelector('#shFac'); });
+  let resp = ana.waitForResponse('**/__rpc/shop_list');
+  await ana.selectOption('#shSem', '3'); await ana.focus('#shFac'); await resp; await nCards(ana, 1);
+  assert.ok(await ana.evaluate(() => window.fac0.isConnected && document.activeElement === window.fac0), 'o seletor em uso continua na tela');
+  await ana.unroute('**/__rpc/shop_list', slow);
+  await ana.selectOption('#shSem', ''); await nCards(ana, all);
+  // "Carregar mais" pedido antes de mudar o filtro chega depois: a resposta antiga é descartada.
+  await ana.route('**/__rpc/shop_list', async r => {
+    const p = r.request().postDataJSON().p, res = await r.fetch(), j = await res.json();
+    if (p.before) await new Promise(k => setTimeout(k, 1200)); else if (!p.semester) j.data.more = true;
+    if (p.before) j.data.items = [{ id: 999999, title: 'Resposta antiga', category: 'resumo', price: 1000, created_at: 1, subject: '', status: 'active', anon: true }];
+    await r.fulfill({ response: res, json: j });
+  });
+  resp = ana.waitForResponse(r => r.url().includes('/__rpc/shop_list') && !!r.request().postDataJSON().p.before);
+  await tap(ana, '#shC [data-a="shSort"]'); await ana.waitForSelector('#shL .more');
+  await ana.evaluate(() => document.querySelector('#shL .more').click());
+  await ana.selectOption('#shSem', '3'); await nCards(ana, 1);
+  await resp; await ana.waitForTimeout(200);
+  assert.strictEqual(await ana.locator('#shG .lc').count(), 1);
+  assert.ok(!(await ana.innerText('#shL')).includes('Resposta antiga'), 'resposta antiga não entra na lista nova');
+  await ana.unroute('**/__rpc/shop_list');
+  await tap(ana, '#shC [data-a="shSort"]'); await ana.selectOption('#shSem', ''); await nCards(ana, all);
+
   S('loja: anúncio anônimo esconde o vendedor também na conversa');
   await ana.click('#shG .lc:has-text("Histologia")');
   await vis(ana, '#mtB [data-a="buy"]');

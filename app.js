@@ -578,10 +578,14 @@ function cardH(l, isNew) {
 let shTab = 'x', shCat = '', shQ = '', shSort = 'new', shMore = false, shLast = 0, shLoaded = false, shqT;
 let shSem = '', shFac = '', shSub = '', shSubs = [];
 const shFiltered = () => !!(shCat || shQ || shSem || shFac || shSub);
+// Os seletores são criados uma vez e depois só atualizados: recriar fecharia o que o aluno está usando.
 function paintShopFilters() {
-  const opts = (l, sel, none) => `<option value="">${none}</option>` + l.map(x => `<option value="${esc(x)}" ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('');
-  const subs = shSub && !shSubs.includes(shSub) ? [shSub, ...shSubs] : shSubs;
-  $('#shF').innerHTML = `<select id="shSem" class="${shSem ? 'on' : ''}" aria-label="Filtrar por semestre">${semOpts(shSem, 'Semestre')}</select><select id="shFac" class="${shFac ? 'on' : ''}" aria-label="Filtrar por faculdade">${opts(CFG.faculties, shFac, 'Faculdade')}</select><select id="shSub" class="${shSub ? 'on' : ''}" aria-label="Filtrar por matéria">${opts(subs, shSub, 'Matéria')}</select>`;
+  const opts = (l, none) => `<option value="">${none}</option>` + l.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+  const subs = opts(shSub && !shSubs.includes(shSub) ? [shSub, ...shSubs] : shSubs, 'Matéria');
+  if (!$('#shSem')) $('#shF').innerHTML = `<select id="shSem" aria-label="Filtrar por semestre">${semOpts('', 'Semestre')}</select><select id="shFac" aria-label="Filtrar por faculdade">${opts(CFG.faculties, 'Faculdade')}</select><select id="shSub" aria-label="Filtrar por matéria"></select>`;
+  const S = $('#shSub');
+  if (S.dataset.o !== subs && (document.activeElement !== S || !S.options.length)) { S.innerHTML = subs; S.dataset.o = subs; }
+  [['#shSem', shSem], ['#shFac', shFac], ['#shSub', shSub]].forEach(([id, v]) => { const e = $(id); if (e.value !== v) e.value = v; e.classList.toggle('on', !!v); });
 }
 function paintShopTabs() {
   $('#shT').innerHTML = [['x', 'Explorar', 0], ['c', 'Compras', NEWS.shop_released || 0], ['v', 'Vendas', NEWS.shop_orders || 0]].map(t => `<button class="${shTab === t[0] ? 'on' : ''}" data-a="shTab" data-k="${t[0]}">${t[1]}${t[2] ? `<i class="un">${t[2]}</i>` : ''}</button>`).join('');
@@ -611,11 +615,12 @@ async function shExplore() {
       : shFiltered() ? empty('Nada encontrado', 'Tente outra busca ou mude os filtros.', 'search', '<button class="btn gh sm" data-a="shClr">Limpar filtros</button>') : empty('Nenhum material por aqui ainda', 'Seja a primeira pessoa a anunciar um resumo, mapa mental ou monitoria.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>');
     shLoaded = true; autoMore();
     if (!shFiltered()) markSeen('shop', Math.max(NEWS.shop_top || 0, ...d.items.map(x => x.id)));
-  } catch (e) { L.innerHTML = errH(e); shLoaded = false; }
+  } catch (e) { if (CUR !== 'loja' || shTab !== 'x' || url !== shUrl()) return; L.innerHTML = errH(e); shLoaded = false; }
 }
 async function shMoreLoad(b) {
   if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
-  try { const d = await api('GET', shUrl() + '&before=' + shLast); shMore = d.more; if (d.items.length) shLast = d.items[d.items.length - 1].id; b.remove(); $('#shG').insertAdjacentHTML('beforeend', d.items.map(l => cardH(l)).join('')); $('#shG').insertAdjacentHTML('afterend', shMoreBtn()); autoMore(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
+  const url = shUrl(), old = () => url !== shUrl() || !b.isConnected; // a lista mudou enquanto carregava
+  try { const d = await api('GET', url + '&before=' + shLast); if (old()) return; shMore = d.more; if (d.items.length) shLast = d.items[d.items.length - 1].id; b.remove(); $('#shG').insertAdjacentHTML('beforeend', d.items.map(l => cardH(l)).join('')); $('#shG').insertAdjacentHTML('afterend', shMoreBtn()); autoMore(); } catch (e) { if (old()) return; fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
 const ordStatus = o => o.status === 'pending' ? ['pend', o.listing.service ? 'Aguardando confirmação' : 'Aguardando liberação'] : ['ok', (o.listing.service ? 'Monitoria confirmada' : 'Acesso liberado') + (o.role === 'buyer' && !o.reviewed ? ' · avalie' : '')];
 async function shPurchases() {

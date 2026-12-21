@@ -1025,7 +1025,7 @@ begin
   -- Matérias que existem na loja (opções do filtro), sem repetir por maiúscula/minúscula.
   if p->>'before' is null then
     select coalesce(jsonb_agg(s order by lower(s)), '[]') into subs from (
-      select min(btrim(l.subject)) s from listings l where btrim(l.subject) <> '' and _listing_open(l) group by lower(btrim(l.subject)) limit 200) x;
+      select min(btrim(l.subject)) s from listings l where btrim(l.subject) <> '' and _listing_open(l) group by lower(btrim(l.subject)) order by lower(btrim(l.subject)) limit 200) x;
   end if;
   if coalesce(p->>'sort', 'new') = 'top' then
     select coalesce(jsonb_agg(_listing(x.l, me) order by x.av desc, x.n desc, (x.l).id desc), '[]') into arr from (

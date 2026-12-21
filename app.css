@@ -515,3 +515,17 @@ button.rad{border:0;width:100%;text-align:left;color:inherit;font-size:15px}
 .cl .empty a.btn{display:inline-flex;color:#fff;padding:0 16px;border-radius:999px}
 .cl .empty span:not(.em-i){display:block;font-size:15px}
 .cl .empty .em-i{display:grid}
+
+/* instalar o app */
+.inst{position:relative;z-index:1;display:flex;align-items:center;gap:10px;margin:max(10px,env(safe-area-inset-top)) 12px 2px;padding:10px 4px 10px 12px;border-radius:20px;border:2px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,var(--grad) border-box;box-shadow:0 8px 24px rgba(90,30,140,.14);animation:inT .25s ease-out}
+.inst img,.inst-h img{flex:none;border-radius:14px}
+.inst div{flex:1}
+.inst b{display:block;font-size:15px;line-height:1.25}
+.inst small{display:block;font-size:13px;line-height:1.3;color:var(--mut)}
+.inst .btn{flex:none}
+.inst .ib{width:40px;margin-left:-6px;color:var(--mut)}
+.inst-h{display:flex;align-items:center;gap:14px}
+.inst-h div{flex:1}
+.inst-h small{display:block;font-size:14px;color:var(--mut)}
+.inst-c{display:grid;gap:14px;background:var(--card);border-radius:20px;padding:14px}
+.steps em{display:inline-grid;vertical-align:-4px;margin-left:8px;color:var(--pink)}

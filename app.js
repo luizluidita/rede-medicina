@@ -53,6 +53,7 @@ bag:'M5 8h14l1 13H4zM9 8V7a3 3 0 0 1 6 0v1',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4
 play:'M4 5h16v14H4zM10 9l5 3-5 3z',cards:'M4 8h12v12H4zM8 8V4h12v12h-4',
 map:'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 9V4M12 20v-5M9 12H4M20 12h-5M6 6l3.8 3.8M18 18l-3.8-3.8',
 refresh:'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',pause:'M8 5v14M16 5v14',
+share:'M12 3v12M8 7l4-4 4 4M7 11H5v10h14V11h-2',
 eye:'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',wifi:'M3 3l18 18M5 12.5a10 10 0 0 1 3.4-2.2M2 8.8a15 15 0 0 1 4-2.6M10.7 5.1A15 15 0 0 1 22 8.8M15.5 10.3a10 10 0 0 1 3.5 2.2M8.5 16.4a5 5 0 0 1 7 0M12 20h.01'
 };
 const ic = (n, s = 22) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${I[n === 'down' ? 'up' : n]}"${n === 'down' ? ' transform="rotate(180 12 12)"' : ''}/></svg>`;
@@ -486,6 +487,86 @@ async function saveProf() {
   } catch (e) { fail(e); }
 }
 
+// ---------- Instalar o app ----------
+// Aviso no topo da página (também para quem não entrou) e opção em Configurações.
+// Quando o navegador oferece a instalação (beforeinstallprompt), um toque resolve;
+// nos outros casos mostramos o passo a passo do aparelho.
+const INST_DAYS = 7; // dias sem mostrar o aviso depois que a pessoa cancela
+const INST = { ev: null, here: false, no: 0, ready: false };
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
+const inApp = () => navigator.standalone === true || ['standalone', 'minimal-ui', 'window-controls-overlay'].some(m => matchMedia(`(display-mode: ${m})`).matches);
+function device() {
+  const u = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1), and = /Android/.test(u);
+  // Navegador de dentro de outro app (Instagram, Facebook...) não consegue instalar.
+  if ((ios || and) && /Instagram|FBAN|FBAV|FB_IAB|Line\/|TikTok|musical_ly|BytedanceWebview|GSA\/|; wv\)/.test(u)) return ios ? 'ios-in' : 'and-in';
+  if (ios) return /CriOS|FxiOS|EdgiOS/.test(u) ? 'ios-other' : 'ios';
+  if (and) return /SamsungBrowser/.test(u) ? 'samsung' : /Firefox/.test(u) ? 'and-ff' : 'and';
+  if (/Edg\//.test(u)) return 'edge';
+  if (/Firefox/.test(u)) return 'ff';
+  return /Chrome\//.test(u) ? 'chrome' : /Macintosh/.test(u) ? 'mac' : 'ff';
+}
+const instMobile = () => /^(ios|and|samsung)/.test(device());
+const instOpen = () => ['Pronto! Abra pelo ícone M', instMobile() ? 'Ele fica na tela inicial do celular, junto dos outros apps. Se pedir, entre na sua conta.' : 'Ele fica junto dos programas do computador. Se pedir, entre na sua conta.'];
+const INST_HOW = {
+  ios: [['Toque em Compartilhar', 'É o quadrado com uma seta para cima. Se não aparecer, toque antes nos três pontinhos (•••).', 'share'], ['Escolha "Adicionar à Tela de Início"', 'Role a lista para baixo. Se não aparecer, toque em "Ver mais".', 'plusq'], ['Toque em "Adicionar"', 'Fica no canto de cima da tela.']],
+  'ios-other': [['Toque em Compartilhar', 'É o quadrado com uma seta para cima, perto do endereço do site ou no menu.', 'share'], ['Escolha "Adicionar à Tela de Início"', 'Se não aparecer, abra este site no Safari e faça o mesmo.', 'plusq'], ['Toque em "Adicionar"', 'Fica no canto de cima da tela.']],
+  'ios-in': [['Copie o link do site', 'Você está dentro de outro app, e aqui não dá para instalar. Use o botão abaixo.', 'link'], ['Abra o Safari e cole o link', 'O Safari é o navegador do iPhone, com ícone de bússola.'], ['Toque em "Instalar" no aviso', 'Ele aparece no topo da página e mostra o resto.']],
+  and: [['Toque nos três pontinhos (⋮)', 'Ficam no canto de cima do navegador, ao lado do endereço.'], ['Escolha "Adicionar à tela inicial"', 'Em alguns celulares aparece como "Instalar app".', 'plusq'], ['Toque em "Instalar"', 'O celular baixa o app na hora.']],
+  samsung: [['Toque no menu (☰)', 'Fica no canto de baixo da tela.', 'menu'], ['Escolha "Adicionar página a"', 'Depois toque em "Tela inicial".', 'plusq'], ['Confirme em "Adicionar" ou "Instalar"', 'O celular cria o ícone na hora.']],
+  'and-ff': [['Toque nos três pontinhos (⋮)', 'Ficam ao lado do endereço do site.'], ['Escolha "Adicionar à tela inicial"', 'Pode estar dentro de "Mais". Também pode aparecer como "Instalar".', 'plusq'], ['Confirme em "Adicionar"', 'O celular cria o ícone na hora.']],
+  'and-in': [['Copie o link do site', 'Você está dentro de outro app, e aqui não dá para instalar. Use o botão abaixo.', 'link'], ['Abra o Chrome e cole o link', 'O Chrome já vem na maioria dos celulares Android.'], ['Toque em "Instalar" no aviso', 'Ele aparece no topo da página.']],
+  chrome: [['Abra o menu (⋮) do navegador', 'Fica no canto de cima, à direita.'], ['Procure "Instalar"', 'No Chrome, fica em "Transmitir, salvar e compartilhar".', 'dl'], ['Confirme em "Instalar"', 'O computador instala na hora.']],
+  edge: [['Abra o menu (…) do Edge', 'Fica no canto de cima, à direita.'], ['Entre em "Aplicativos"', 'Escolha "Instalar este site como um aplicativo".', 'dl'], ['Confirme em "Instalar"', 'O computador instala na hora.']],
+  mac: [['Abra o menu Arquivo do Safari', 'Fica na barra do topo da tela.'], ['Escolha "Adicionar ao Dock"', 'Se não aparecer, use o Chrome para instalar.', 'plusq'], ['Clique em "Adicionar"', 'O ícone aparece no Dock.']],
+  ff: [['Copie o link do site', 'Este navegador pode não instalar apps. Use o botão abaixo.', 'link'], ['Abra no Chrome ou no Edge', 'Cole o link na barra de endereço.'], ['Clique em "Instalar" no aviso', 'Ele aparece no topo da página.']],
+};
+function instSheet() {
+  const d = device(), st = [...INST_HOW[d], instOpen()];
+  sheet(`<div class="inst-h"><img src="icon-192.png" width="52" height="52" alt=""><div><h3>Instalar o app M</h3><p class="mut">É grátis e não precisa de loja de aplicativos.</p></div></div>
+    <button class="btn w" data-a="inst" id="instGo" ${INST.ev ? '' : 'hidden'}>${ic('dl', 20)}Instalar com um toque</button>
+    <ol class="steps">${st.map((x, i) => `<li><i>${i + 1}</i><div><b>${x[0]}${x[2] ? `<em>${ic(x[2], 18)}</em>` : ''}</b><span>${x[1]}</span></div></li>`).join('')}</ol>
+    ${/-in$|^ff$/.test(d) ? `<button class="btn w" data-a="instCopy">${ic('link', 20)}Copiar link do site</button>` : ''}
+    <button class="btn gh w" data-a="closeSheet">Fechar</button>`);
+}
+async function install() {
+  const ev = INST.ev; if (!ev) { instSheet(); return; }
+  INST.ev = null; close(); // o navegador só deixa usar cada convite uma vez
+  try {
+    await ev.prompt();
+    if ((await ev.userChoice).outcome === 'dismissed') instLater(); else instPaint();
+  } catch { instPaint(); instSheet(); }
+}
+function instLater() { INST.no = Date.now(); lsSet('m_inst_no', INST.no); instPaint(); }
+function instDone(yes) { INST.here = yes; lsSet('m_inst_ok', yes ? '1' : null); instPaint(); }
+function instPaint() {
+  const age = Date.now() - INST.no;
+  const show = INST.ready && !inApp() && !INST.here && !(age >= 0 && age < INST_DAYS * 864e5) && (CUR === 'inicio' || CUR === 'entrar' || (ME && NAV.includes(CUR)));
+  $('#instB').hidden = !show;
+  if ($('#instC')) $('#instC').innerHTML = instCfg();
+  if ($('#instGo')) $('#instGo').hidden = !INST.ev;
+}
+function instCfg() {
+  const m = instMobile(), where = m ? 'na tela inicial do celular' : 'no computador';
+  const h = (t, p, b) => `<div class="inst-c"><div class="inst-h"><img src="icon-192.png" width="52" height="52" alt=""><div><b>${t}</b><small>${p}</small></div></div>${b}</div>`;
+  if (inApp()) return h('App instalado', 'Você já está usando o app. Não precisa baixar mais nada.', '');
+  if (INST.here) return h('App já instalado neste aparelho', `Abra pelo ícone M ${where}.`, '<button class="btn gh w" data-a="instHow">Não achei o ícone, ver como instalar</button>');
+  return h(`Instalar o app ${m ? 'no celular' : 'no computador'}`, `Baixe por aqui mesmo, é grátis. Não procure na Play Store nem na App Store. O ícone M aparece ${where}.`, `<button class="btn w" data-a="inst">${ic('dl', 20)}Instalar o app</button>`);
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); INST.ev = e; instDone(false); }); // só chega quando o app não está instalado
+addEventListener('appinstalled', () => { INST.ev = null; close(); instDone(true); toast('App instalado! Abra pelo ícone M'); });
+async function instStart() {
+  INST.no = +lsGet('m_inst_no') || 0;
+  if (inApp()) lsSet('m_inst_ok', '1');
+  INST.here = !INST.ev && lsGet('m_inst_ok') === '1';
+  // O Chrome sabe dizer se o app já está no aparelho (usa "related_applications" do manifest).
+  if (!INST.here && !INST.ev && navigator.getInstalledRelatedApps) {
+    const l = await Promise.race([navigator.getInstalledRelatedApps().catch(() => []), new Promise(r => setTimeout(r, 1500, []))]);
+    if (l.length && !INST.ev) INST.here = true;
+  }
+  INST.ready = true; instPaint();
+}
+
 // ---------- Configurações ----------
 function rCfg() {
   const isMod = ME.role === 'mod' || ME.role === 'admin';
@@ -497,7 +578,7 @@ function rCfg() {
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
     ['Suporte', [['doc', 'Termos de uso e privacidade', '', 'termos.html']]],
   ];
-  $('#cfgL').innerHTML = `<div class="sec"><h4>Privacidade</h4><label class="cfgsw">${ic('users')}<span>Mostrar quando estou online<small>Se desligar, ninguém vê seu status e você também não vê o dos outros.</small></span><span class="sw" style="flex:none"><input type="checkbox" id="onSw" ${ME.show_online ? 'checked' : ''} aria-label="Mostrar quando estou online"><span></span></span></label></div>`
+  $('#cfgL').innerHTML = `<div class="sec"><h4>Aplicativo</h4><div id="instC">${instCfg()}</div></div><div class="sec"><h4>Privacidade</h4><label class="cfgsw">${ic('users')}<span>Mostrar quando estou online<small>Se desligar, ninguém vê seu status e você também não vê o dos outros.</small></span><span class="sw" style="flex:none"><input type="checkbox" id="onSw" ${ME.show_online ? 'checked' : ''} aria-label="Mostrar quando estou online"><span></span></span></label></div>`
     + S.map(s => `<div class="sec"><h4>${s[0]}</h4>${s[1].map(r => /^#|\.html$/.test(r[3]) ? `<a class="lnk" href="${r[3]}">${ic(r[0])}<span>${r[1]}</span><small>${r[2]}</small>${ic('chev', 18)}</a>` : `<button class="lnk" data-a="${r[3]}">${ic(r[0])}<span>${r[1]}</span><small>${r[2]}</small>${ic('chev', 18)}</button>`).join('')}</div>`).join('')
     + `<div class="sec"><button class="lnk red" data-a="logout">${ic('logout')}<span>Sair</span></button><p class="hint" style="padding:6px">Conectado como ${esc(ME.email)}</p></div>`;
 }
@@ -861,7 +942,7 @@ function route() {
   const f = !ME ? null : h === 'feed' ? ['novo', 'Publicar'] : h === 'loja' && arg !== 'compras' ? ['anunciar', 'Anunciar'] : null;
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; }
   document.body.classList.toggle('fabon', !!f);
-  close(); lbxClose();
+  close(); lbxClose(); instPaint();
   const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
@@ -919,6 +1000,10 @@ document.addEventListener('click', e => {
   switch (a) {
   case 'back': e.preventDefault(); back((b.getAttribute('href') || '#feed').slice(1)); break;
   case 'retry': DIR = 'tab'; route(); break;
+  case 'inst': install(); break;
+  case 'instHow': instSheet(); break;
+  case 'instNo': instLater(); break;
+  case 'instCopy': copy(BASE, 'Link copiado'); break;
   case 'mode': setMode(+b.dataset.m); break;
   case 'zoom': lbxOpen(b.dataset.src); break;
   case 'lbxClose': lbxClose(); break;
@@ -1059,6 +1144,7 @@ document.querySelectorAll('[data-i]').forEach(el => { if (el.tagName !== 'INPUT'
 // Início
 orbit();
 setMode(0);
+instStart();
 addEventListener('hashchange', onHash);
 api('GET', '/config').then(c => { CFG = c; $('#facSel').innerHTML = facOpts(''); setupGoogle(); $('#notCfg').hidden = c.configured; }).catch(() => {}).finally(async () => {
   if (window.M_SB) {

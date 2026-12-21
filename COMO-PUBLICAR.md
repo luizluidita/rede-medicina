@@ -45,7 +45,7 @@ Para testar à vontade, desligue em **Authentication > Sign In / Providers > Ema
 4. No `config.js`, troque `googleLogin: false` por `googleLogin: true`.
 
 ## Opcional: domínio próprio
-Quando tiver o nome do app e comprar o domínio, configure em **Settings > Pages > Custom domain** no GitHub. Depois atualize a **Site URL** e as **Redirect URLs** no Supabase.
+Quando tiver o nome do app e comprar o domínio, configure em **Settings > Pages > Custom domain** no GitHub. Depois atualize a **Site URL** e as **Redirect URLs** no Supabase. Troque também o endereço em `related_applications`, no arquivo `manifest.webmanifest` (é o que evita mostrar o aviso de instalar para quem já instalou).
 
 ## Limites do plano grátis
 - O Supabase **pausa o projeto depois de 7 dias sem nenhum acesso**. Para reativar, basta clicar em **Restore** no painel. Com a turma usando, isso não acontece.

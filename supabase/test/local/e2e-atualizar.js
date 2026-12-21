@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..', '..', '..');
 const API = new URL(process.env.APP_URL || 'http://localhost:8787/');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json' };
-let version = 1, slow = 0, flip = false, broken = '', holdWrites = ''; // holdWrites: função do banco que fica sem resposta
+let version = 1, slow = 0, flip = false, bump = false, broken = '', holdWrites = ''; // holdWrites: função do banco que fica sem resposta
 
 const server = http.createServer(async (req, res) => {
   const p = new URL(req.url, 'http://x').pathname;
@@ -34,9 +34,11 @@ const server = http.createServer(async (req, res) => {
   if (f === '/index.html') data = Buffer.concat([data, Buffer.from(`<!-- ${version} -->`)]);
   // Volta do Google simulada: a sessão só fica pronta 700 ms depois, como na troca do código.
   if (f.endsWith('fake-supabase.js')) data = Buffer.concat([data, Buffer.from(`
-    (() => { const make = window.supabase.createClient, back = location.search.includes('code=');
+    (() => { const make = window.supabase.createClient, back = location.search.includes('code=') && localStorage.getItem('google_code'); localStorage.removeItem('google_code'); // o código só vale uma vez
+     
       const done = back && new Promise(r => setTimeout(r, 700)).then(() => localStorage.setItem('fake_session', localStorage.getItem('google_session')));
       window.supabase.createClient = () => { const c = make(), get = c.auth.getSession; c.auth.getSession = async () => { await done; return get(); }; return c; }; })();`)]);
+  if (bump && f === '/app.js') { bump = false; version++; } // publica logo depois de a página abrir
   const etag = '"' + crypto.createHash('md5').update(data).digest('hex') + '"';
   const h = { 'content-type': MIME[path.extname(full)] || 'application/octet-stream', 'cache-control': 'max-age=600', etag };
   if (req.headers['if-none-match'] === etag) { res.writeHead(304, h); return res.end(); }
@@ -132,10 +134,17 @@ const S = n => console.log('· ' + n);
   S('voltar do Google com versão nova publicada: entra na conta e o código não fica guardado');
   await pg.evaluate(() => { localStorage.setItem('google_session', localStorage.getItem('fake_session')); localStorage.removeItem('fake_session'); });
   await pg.goto('about:blank'); await pg.goto(site); await pg.waitForTimeout(700);
-  await pg.evaluate(() => sessionStorage.removeItem('m_upd')); // sem a trava, para provar que é o login que segura
+  await pg.evaluate(() => { sessionStorage.removeItem('m_upd'); localStorage.setItem('google_code', 1); }); // sem a trava, para provar que é o login que segura
   version = 10; await pg.goto('about:blank'); loads = 0; await pg.goto(site + '?code=segredo');
   await pg.waitForSelector('#feedL .post:not(.sk)'); await pg.waitForTimeout(700); assert.strictEqual(loads, 1); assert.strictEqual(await v(), 10);
   assert.ok(!(await pg.evaluate(async () => { const o = []; for (const k of await caches.keys()) o.push(...(await (await caches.open(k)).keys()).map(r => r.url)); return o.join(' '); })).includes('segredo'));
+
+  S('versão publicada durante a volta do Google: conclui o login e só depois atualiza');
+  await pg.evaluate(() => { localStorage.removeItem('fake_session'); });
+  await pg.goto('about:blank'); await pg.goto(site); await pg.waitForTimeout(700);
+  await pg.evaluate(() => { sessionStorage.removeItem('m_upd'); localStorage.setItem('google_code', 1); });
+  bump = true; await pg.goto('about:blank'); await pg.goto(site + '?code=segredo');
+  await updated(11); await pg.waitForSelector('#feedL .post:not(.sk)');
 
   S('servidor alternando versões: uma recarga só, sem loop');
   flip = true; loads = 0; await reopen(); await pg.waitForTimeout(5000); assert.strictEqual(loads, 1);

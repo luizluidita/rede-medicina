@@ -232,7 +232,8 @@ const routes = [
 
   // Loja: Materiais de estudo
   ['GET', /^\/shop$/, async (m, b, q) => {
-    const d = await rpc('shop_list', { p: { category: q.get('category') || '', q: q.get('q') || '', sort: q.get('sort') || 'new', before: num(q.get('before')) } });
+    const d = await rpc('shop_list', { p: { category: q.get('category') || '', q: q.get('q') || '', sort: q.get('sort') || 'new',
+      semester: q.get('semester') || '', faculty: q.get('faculty') || '', subject: q.get('subject') || '', before: num(q.get('before')) } });
     d.items = fixListings(d.items); return d;
   }],
   ['GET', /^\/shop\/mine\/purchases$/, async () => (await rpc('shop_mine', { p_kind: 'purchases' })).map(fixOrder)],

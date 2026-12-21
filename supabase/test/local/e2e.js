@@ -148,6 +148,7 @@ const S = name => { step = name; console.log('· ' + name); };
   await bruno.click('#anF [data-k="questoes"]');
   await bruno.fill('#anTi', 'Questões de Histologia comentadas');
   await bruno.fill('#anSu', 'Histologia');
+  await bruno.selectOption('#anSe', '3');
   await bruno.fill('#anDe', '80 questões que eu escrevi para revisar tecido epitelial e conjuntivo.');
   await bruno.fill('#anPr', '28000');
   assert.strictEqual(await bruno.inputValue('#anPr'), '28.000');
@@ -168,6 +169,60 @@ const S = name => { step = name; console.log('· ' + name); };
   await ana.click('#shT [data-k="x"]');
   await ana.waitForSelector('#shG .lc:has-text("Histologia") .nwt');
   await shot(ana, '13-loja-novo');
+
+  S('loja: filtros por semestre, faculdade e matéria');
+  const nCards = (pg, n) => pg.waitForFunction(k => document.querySelectorAll('#shG .lc').length === k, n);
+  const all = await ana.locator('#shG .lc').count();
+  await ana.selectOption('#shSem', '3'); await nCards(ana, 1);
+  assert.ok((await ana.innerText('#shG .lc')).includes('3º semestre'));
+  await shot(ana, '13b-loja-filtro');
+  await ana.selectOption('#shSub', 'Fisiologia'); await ana.waitForSelector('#shL:has-text("Nada encontrado")');
+  await tap(ana, '#shL [data-a="shClr"]'); await nCards(ana, all);
+  await ana.selectOption('#shSub', 'Fisiologia'); await nCards(ana, 2);
+  await ana.selectOption('#shSub', ''); await nCards(ana, all);
+
+  S('loja: filtros com internet lenta');
+  // A resposta da lista chega com o aluno já no seletor seguinte: ele não pode ser recriado.
+  const slow = async r => { await new Promise(k => setTimeout(k, 700)); await r.continue(); };
+  await ana.route('**/__rpc/shop_list', slow);
+  await ana.evaluate(() => { window.fac0 = document.querySelector('#shFac'); });
+  let resp = ana.waitForResponse('**/__rpc/shop_list');
+  await ana.selectOption('#shSem', '3'); await ana.focus('#shFac'); await resp; await nCards(ana, 1);
+  assert.ok(await ana.evaluate(() => window.fac0.isConnected && document.activeElement === window.fac0), 'o seletor em uso continua na tela');
+  await ana.unroute('**/__rpc/shop_list', slow);
+  await ana.selectOption('#shSem', ''); await nCards(ana, all);
+  // "Carregar mais" pedido antes de mudar o filtro chega depois: a resposta antiga é descartada.
+  await ana.route('**/__rpc/shop_list', async r => {
+    const p = r.request().postDataJSON().p, res = await r.fetch(), j = await res.json();
+    if (p.before) await new Promise(k => setTimeout(k, 1200)); else if (!p.semester) j.data.more = true;
+    if (p.before) j.data.items = [{ id: 999999, title: 'Resposta antiga', category: 'resumo', price: 1000, created_at: 1, subject: '', status: 'active', anon: true }];
+    await r.fulfill({ response: res, json: j });
+  });
+  resp = ana.waitForResponse(r => r.url().includes('/__rpc/shop_list') && !!r.request().postDataJSON().p.before);
+  await tap(ana, '#shC [data-a="shSort"]'); await ana.waitForSelector('#shL .more');
+  await ana.evaluate(() => document.querySelector('#shL .more').click());
+  await ana.selectOption('#shSem', '3'); await nCards(ana, 1);
+  await resp; await ana.waitForTimeout(200);
+  assert.strictEqual(await ana.locator('#shG .lc').count(), 1);
+  assert.ok(!(await ana.innerText('#shL')).includes('Resposta antiga'), 'resposta antiga não entra na lista nova');
+  await ana.unroute('**/__rpc/shop_list');
+  await tap(ana, '#shC [data-a="shSort"]'); await ana.selectOption('#shSem', ''); await nCards(ana, all);
+  // Uma busca antiga que falha depois não apaga a lista certa.
+  await ana.route('**/__rpc/shop_list', async r => {
+    if (r.request().postDataJSON().p.semester !== '5') return r.continue();
+    await new Promise(k => setTimeout(k, 900)); await r.abort();
+  });
+  const fail5 = ana.waitForEvent('requestfailed');
+  await ana.selectOption('#shSem', '5'); await ana.selectOption('#shSem', '3'); await nCards(ana, 1);
+  await fail5; await ana.waitForTimeout(200);
+  assert.strictEqual(await ana.locator('#shG .lc').count(), 1, 'falha antiga não apaga a lista');
+  await ana.unroute('**/__rpc/shop_list');
+  // Banco sem o schema.sql novo: avisa em vez de mostrar a lista sem filtrar.
+  await ana.route('**/__rpc/shop_list', async r => { const res = await r.fetch(), j = await res.json(); delete j.data.subjects; await r.fulfill({ response: res, json: j }); });
+  await ana.selectOption('#shSem', '4'); await ana.waitForSelector('#shL:has-text("Este filtro ainda não está ativo")');
+  await shot(ana, '13c-filtro-inativo');
+  await tap(ana, '#shL [data-a="shClr"]'); await nCards(ana, all);
+  await ana.unroute('**/__rpc/shop_list');
 
   S('loja: anúncio anônimo esconde o vendedor também na conversa');
   await ana.click('#shG .lc:has-text("Histologia")');

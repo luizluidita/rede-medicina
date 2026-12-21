@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 const PORT = process.env.PORT || 8787;
 const pool = new Pool({ connectionString: process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mdev' });
 const files = new Map(); // "bucket/caminho" -> { type, data }
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
 
 async function asUser(uid, sql, args) {
   const c = await pool.connect();

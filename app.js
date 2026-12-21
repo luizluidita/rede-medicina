@@ -492,14 +492,14 @@ async function saveProf() {
 // Quando o navegador oferece a instalação (beforeinstallprompt), um toque resolve;
 // nos outros casos mostramos o passo a passo do aparelho.
 const INST_DAYS = 7; // dias sem mostrar o aviso depois que a pessoa cancela
-const INST = { ev: null, here: false, no: 0, ready: false };
+const INST = { ev: null, going: false, here: false, no: 0, ready: false };
 const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
 const inApp = () => navigator.standalone === true || ['standalone', 'minimal-ui', 'window-controls-overlay'].some(m => matchMedia(`(display-mode: ${m})`).matches);
 function device() {
   const u = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1), and = /Android/.test(u);
   // Navegador de dentro de outro app (Instagram, Facebook...) não consegue instalar.
-  if ((ios || and) && /Instagram|FBAN|FBAV|FB_IAB|Line\/|TikTok|musical_ly|BytedanceWebview|GSA\/|; wv\)/.test(u)) return ios ? 'ios-in' : 'and-in';
+  if ((ios || and) && /Instagram|FBAN|FBAV|FB_IAB|Line\/|TikTok|musical_ly|BytedanceWebview|GSA\/|; wv\)/.test(u) || (ios && !/Safari\//.test(u))) return ios ? 'ios-in' : 'and-in';
   if (ios) return /CriOS|FxiOS|EdgiOS/.test(u) ? 'ios-other' : 'ios';
   if (and) return /SamsungBrowser/.test(u) ? 'samsung' : /Firefox/.test(u) ? 'and-ff' : 'and';
   if (/Edg\//.test(u)) return 'edge';
@@ -534,14 +534,14 @@ async function install() {
   INST.ev = null; close(); // o navegador só deixa usar cada convite uma vez
   try {
     await ev.prompt();
-    if ((await ev.userChoice).outcome === 'dismissed') instLater(); else instPaint();
+    if ((await ev.userChoice).outcome === 'dismissed') instLater(); else { INST.going = true; instPaint(); } // só na memória: se falhar, volta ao reabrir
   } catch { instPaint(); instSheet(); }
 }
 function instLater() { INST.no = Date.now(); lsSet('m_inst_no', INST.no); instPaint(); }
 function instDone(yes) { INST.here = yes; lsSet('m_inst_ok', yes ? '1' : null); instPaint(); }
 function instPaint() {
   const age = Date.now() - INST.no;
-  const show = INST.ready && !inApp() && !INST.here && !(age >= 0 && age < INST_DAYS * 864e5) && (CUR === 'inicio' || CUR === 'entrar' || (ME && NAV.includes(CUR)));
+  const show = INST.ready && !inApp() && !INST.here && !INST.going && !(age >= 0 && age < INST_DAYS * 864e5) && (CUR === 'inicio' || CUR === 'entrar' || (ME && NAV.includes(CUR)));
   $('#instB').hidden = !show;
   if ($('#instC')) $('#instC').innerHTML = instCfg();
   if ($('#instGo')) $('#instGo').hidden = !INST.ev;
@@ -550,18 +550,19 @@ function instCfg() {
   const m = instMobile(), where = m ? 'na tela inicial do celular' : 'no computador';
   const h = (t, p, b) => `<div class="inst-c"><div class="inst-h"><img src="icon-192.png" width="52" height="52" alt=""><div><b>${t}</b><small>${p}</small></div></div>${b}</div>`;
   if (inApp()) return h('App instalado', 'Você já está usando o app. Não precisa baixar mais nada.', '');
+  if (INST.going) return h('Instalando o app…', `Em instantes o ícone M aparece ${where}.`, '');
   if (INST.here) return h('App já instalado neste aparelho', `Abra pelo ícone M ${where}.`, '<button class="btn gh w" data-a="instHow">Não achei o ícone, ver como instalar</button>');
   return h(`Instalar o app ${m ? 'no celular' : 'no computador'}`, `Baixe por aqui mesmo, é grátis. Não procure na Play Store nem na App Store. O ícone M aparece ${where}.`, `<button class="btn w" data-a="inst">${ic('dl', 20)}Instalar o app</button>`);
 }
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); INST.ev = e; instDone(false); }); // só chega quando o app não está instalado
-addEventListener('appinstalled', () => { INST.ev = null; close(); instDone(true); toast('App instalado! Abra pelo ícone M'); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); INST.ev = e; INST.going = false; instDone(false); }); // só chega quando o app não está instalado
+addEventListener('appinstalled', () => { INST.ev = null; INST.going = false; if ($('#instGo')) close(); instDone(true); toast('App instalado! Abra pelo ícone M'); });
 async function instStart() {
   INST.no = +lsGet('m_inst_no') || 0;
   if (inApp()) lsSet('m_inst_ok', '1');
   INST.here = !INST.ev && lsGet('m_inst_ok') === '1';
   // O Chrome sabe dizer se o app já está no aparelho (usa "related_applications" do manifest).
   if (!INST.here && !INST.ev && navigator.getInstalledRelatedApps) {
-    const l = await Promise.race([navigator.getInstalledRelatedApps().catch(() => []), new Promise(r => setTimeout(r, 1500, []))]);
+    const l = await Promise.race([navigator.getInstalledRelatedApps().catch(() => []), new Promise(r => setTimeout(r, 300, []))]);
     if (l.length && !INST.ev) INST.here = true;
   }
   INST.ready = true; instPaint();

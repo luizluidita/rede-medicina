@@ -57,6 +57,7 @@ const S = n => console.log('· ' + n);
   await pg.click('#instB [data-a="inst"]');
   assert.strictEqual(await pg.evaluate(() => window.prompts), 1);
   assert.ok(!(await pg.isVisible('#sheet')));
+  await pg.waitForFunction(() => document.querySelector('#instB').hidden); // some enquanto instala
   await pg.evaluate(() => dispatchEvent(new Event('appinstalled')));
   assert.ok(!(await banner(pg)));
   await reload(pg);
@@ -103,6 +104,20 @@ const S = n => console.log('· ' + n);
   await shot(pg, '4-android-ajustes');
   await pg.context().close();
 
+  S('instalando: Configurações avisa, e o fim da instalação não fecha o que a pessoa escreve');
+  pg = await open(AND);
+  await login(pg); await settings(pg); await invite(pg, 'accepted');
+  await pg.click('#instC [data-a="inst"]');
+  await pg.waitForFunction(() => /Instalando/.test(document.querySelector('#instC').innerText));
+  await pg.evaluate(() => { location.hash = 'feed'; }); await pg.waitForSelector('#s-feed:not([hidden])');
+  assert.ok(!(await banner(pg)));
+  await pg.locator('#feedL .post [data-a="cmt"]:not(.off)').first().click();
+  await pg.fill('#cmI', 'rascunho');
+  await pg.evaluate(() => dispatchEvent(new Event('appinstalled')));
+  await pg.waitForTimeout(300);
+  assert.strictEqual(await pg.inputValue('#cmI'), 'rascunho');
+  await pg.context().close();
+
   S('iPhone: passo a passo do Safari');
   pg = await open(IOS);
   await pg.click('#instB [data-a="inst"]');
@@ -129,6 +144,7 @@ const S = n => console.log('· ' + n);
   S('outros navegadores: cada um com a sua explicação');
   for (const [ua, re, opt] of [
     [IOS + ' Instagram 400.0.0', /Safari e cole/],
+    [IOS.replace(' Version/26.1', '').replace(' Safari/604.1', ''), /Safari e cole/],
     [IOS.replace('Version/26.1', 'CriOS/143.0'), /perto do endereço/],
     [AND + ' Instagram 400.0.0 Android', /Chrome e cole/],
     [AND.replace('Chrome/', 'SamsungBrowser/29.0 Chrome/'), /Adicionar página a/],

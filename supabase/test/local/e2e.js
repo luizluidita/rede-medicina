@@ -148,6 +148,7 @@ const S = name => { step = name; console.log('· ' + name); };
   await bruno.click('#anF [data-k="questoes"]');
   await bruno.fill('#anTi', 'Questões de Histologia comentadas');
   await bruno.fill('#anSu', 'Histologia');
+  await bruno.selectOption('#anSe', '3');
   await bruno.fill('#anDe', '80 questões que eu escrevi para revisar tecido epitelial e conjuntivo.');
   await bruno.fill('#anPr', '28000');
   assert.strictEqual(await bruno.inputValue('#anPr'), '28.000');
@@ -168,6 +169,17 @@ const S = name => { step = name; console.log('· ' + name); };
   await ana.click('#shT [data-k="x"]');
   await ana.waitForSelector('#shG .lc:has-text("Histologia") .nwt');
   await shot(ana, '13-loja-novo');
+
+  S('loja: filtros por semestre, faculdade e matéria');
+  const nCards = (pg, n) => pg.waitForFunction(k => document.querySelectorAll('#shG .lc').length === k, n);
+  const all = await ana.locator('#shG .lc').count();
+  await ana.selectOption('#shSem', '3'); await nCards(ana, 1);
+  assert.ok((await ana.innerText('#shG .lc')).includes('3º semestre'));
+  await shot(ana, '13b-loja-filtro');
+  await ana.selectOption('#shSub', 'Fisiologia'); await ana.waitForSelector('#shL:has-text("Nada encontrado")');
+  await tap(ana, '#shL [data-a="shClr"]'); await nCards(ana, all);
+  await ana.selectOption('#shSub', 'Fisiologia'); await nCards(ana, 2);
+  await ana.selectOption('#shSub', ''); await nCards(ana, all);
 
   S('loja: anúncio anônimo esconde o vendedor também na conversa');
   await ana.click('#shG .lc:has-text("Histologia")');

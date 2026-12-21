@@ -567,12 +567,22 @@ const catName = k => catOf(k)[3];
 const coverH = (l, cls = '') => `<span class="cov ${cls} ${l.cover_url ? '' : 'c-' + esc(l.category)}">${l.cover_url ? `<img src="${esc(l.cover_url)}" alt="" loading="lazy">` : ic(catOf(l.category)[2], cls === 'sm' ? 22 : 36)}</span>`;
 const rateH = r => r && r.count ? `<span class="rate">${star(true, 14)}<b>${dec(r.avg)}</b> (${r.count})</span>` : '';
 const sellerLine = l => l.anon ? `${ic('eyeoff', 13)}Anônimo${l.anon_faculty ? ' · ' + esc(l.anon_faculty) : ''}` : l.seller ? esc(l.seller.name) + (l.seller.verified ? badge(13) : '') : '';
+const ago = ts => rel(ts).replace(/^(\d+ (min|h|d))$/, 'há $1');
+const semName = n => `${n}º semestre`;
+const semOpts = (sel, none) => `<option value="">${none}</option>` + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${+sel === i + 1 ? 'selected' : ''}>${semName(i + 1)}</option>`).join('');
 function cardH(l, isNew) {
   LC.set(l.id, l);
-  return `<a class="lc ${l.status === 'paused' ? 'off' : ''}" href="#material/${l.id}">${coverH(l)}${l.status === 'paused' ? '<i class="nwt g">Pausado</i>' : isNew ? '<i class="nwt">Novo</i>' : ''}<div class="lc-b"><small class="lc-c">${catName(l.category)}${l.subject ? ' · ' + esc(l.subject) : ''}</small><b>${esc(l.title)}</b><div class="lc-f"><strong>${gs(l.price)}</strong>${rateH(l.rating)}</div><small class="lc-s">${sellerLine(l)}</small></div></a>`;
+  return `<a class="lc ${l.status === 'paused' ? 'off' : ''}" href="#material/${l.id}">${coverH(l)}${l.status === 'paused' ? '<i class="nwt g">Pausado</i>' : isNew ? '<i class="nwt">Novo</i>' : ''}<div class="lc-b"><small class="lc-c">${catName(l.category)}${l.subject ? ' · ' + esc(l.subject) : ''}</small><b>${esc(l.title)}</b><div class="lc-f"><strong>${gs(l.price)}</strong>${rateH(l.rating)}</div><small class="lc-d">${l.semester ? semName(l.semester) + ' · ' : ''}${ago(l.created_at)}</small><small class="lc-s">${sellerLine(l)}</small></div></a>`;
 }
 
 let shTab = 'x', shCat = '', shQ = '', shSort = 'new', shMore = false, shLast = 0, shLoaded = false, shqT;
+let shSem = '', shFac = '', shSub = '', shSubs = [];
+const shFiltered = () => !!(shCat || shQ || shSem || shFac || shSub);
+function paintShopFilters() {
+  const opts = (l, sel, none) => `<option value="">${none}</option>` + l.map(x => `<option value="${esc(x)}" ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const subs = shSub && !shSubs.includes(shSub) ? [shSub, ...shSubs] : shSubs;
+  $('#shF').innerHTML = `<select id="shSem" class="${shSem ? 'on' : ''}" aria-label="Filtrar por semestre">${semOpts(shSem, 'Semestre')}</select><select id="shFac" class="${shFac ? 'on' : ''}" aria-label="Filtrar por faculdade">${opts(CFG.faculties, shFac, 'Faculdade')}</select><select id="shSub" class="${shSub ? 'on' : ''}" aria-label="Filtrar por matéria">${opts(subs, shSub, 'Matéria')}</select>`;
+}
 function paintShopTabs() {
   $('#shT').innerHTML = [['x', 'Explorar', 0], ['c', 'Compras', NEWS.shop_released || 0], ['v', 'Vendas', NEWS.shop_orders || 0]].map(t => `<button class="${shTab === t[0] ? 'on' : ''}" data-a="shTab" data-k="${t[0]}">${t[1]}${t[2] ? `<i class="un">${t[2]}</i>` : ''}</button>`).join('');
 }
@@ -584,21 +594,23 @@ function rLoja(arg) {
   if (t === 'c') return shPurchases();
   if (t === 'v') return shSales();
   $('#shC').innerHTML = `<button class="chip ${shSort === 'top' ? 'on' : ''}" data-a="shSort" aria-pressed="${shSort === 'top'}">${star(true, 14)}Mais bem avaliados</button><button class="chip ${shCat === '' ? 'on' : ''}" data-a="shCat" data-k="">Todos</button>` + CATS.map(c => `<button class="chip ${shCat === c[0] ? 'on' : ''}" data-a="shCat" data-k="${c[0]}">${c[1]}</button>`).join('');
+  paintShopFilters();
   if (shLoaded) { ping(); return; }
   return shExplore();
 }
-const shUrl = () => `/shop?category=${shCat}&q=${encodeURIComponent(shQ)}&sort=${shSort}`;
+const shUrl = () => `/shop?category=${shCat}&q=${encodeURIComponent(shQ)}&sort=${shSort}&semester=${shSem}&faculty=${encodeURIComponent(shFac)}&subject=${encodeURIComponent(shSub)}`;
 const shMoreBtn = () => shMore ? '<button class="btn gh sm more" data-a="shMore">Carregar mais</button>' : '';
 async function shExplore() {
-  const L = $('#shL'), prev = SEEN.shop; if (!shLoaded) L.innerHTML = skel('card', 4);
+  const L = $('#shL'), prev = SEEN.shop, url = shUrl(); if (!shLoaded) L.innerHTML = skel('card', 4);
   try {
-    const d = await api('GET', shUrl());
-    if (CUR !== 'loja' || shTab !== 'x') return;
+    const d = await api('GET', url);
+    if (CUR !== 'loja' || shTab !== 'x' || url !== shUrl()) return; // o filtro mudou enquanto carregava
+    if (d.subjects) { shSubs = d.subjects; paintShopFilters(); }
     shMore = d.more; shLast = d.items.length ? d.items[d.items.length - 1].id : 0;
     L.innerHTML = d.items.length ? `<div class="lgrid" id="shG">${d.items.map(l => cardH(l, prev !== null && l.id > prev && !l.mine)).join('')}</div>` + shMoreBtn()
-      : shQ || shCat ? empty('Nada encontrado', 'Tente outra busca ou outra categoria.', 'search') : empty('Nenhum material por aqui ainda', 'Seja a primeira pessoa a anunciar um resumo, mapa mental ou monitoria.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>');
+      : shFiltered() ? empty('Nada encontrado', 'Tente outra busca ou mude os filtros.', 'search', '<button class="btn gh sm" data-a="shClr">Limpar filtros</button>') : empty('Nenhum material por aqui ainda', 'Seja a primeira pessoa a anunciar um resumo, mapa mental ou monitoria.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>');
     shLoaded = true; autoMore();
-    if (!shCat && !shQ) markSeen('shop', Math.max(NEWS.shop_top || 0, ...d.items.map(x => x.id)));
+    if (!shFiltered()) markSeen('shop', Math.max(NEWS.shop_top || 0, ...d.items.map(x => x.id)));
   } catch (e) { L.innerHTML = errH(e); shLoaded = false; }
 }
 async function shMoreLoad(b) {
@@ -643,8 +655,9 @@ function matH(l) {
   const who = l.anon ? `<div class="ph">${anonAv(40)}<div class="pm"><div class="pn"><b>Vendedor anônimo</b></div><div class="ps">${l.anon_faculty ? esc(l.anon_faculty) : 'Faculdade oculta'}</div></div></div>`
     : l.seller ? `<a class="ph" href="#perfil/${l.seller.id}" style="color:inherit;text-decoration:none">${av(l.seller, 40)}<div class="pm"><div class="pn"><b>${esc(l.seller.name)}</b>${l.seller.verified ? badge() : ''}</div><div class="ps">${l.seller.faculty ? esc(l.seller.faculty) : '@' + esc(l.seller.username)}${sr && sr.count ? ` · ${dec(sr.avg)} ★ em ${sr.count} ${sr.count === 1 ? 'avaliação' : 'avaliações'}` : ''}</div></div>${ic('chev', 18)}</a>` : '';
   return `${l.cover_url ? `<button class="zoom mt-cov" data-a="zoom" data-src="${esc(l.cover_url)}" aria-label="Ampliar capa">${coverH(l, 'big')}</button>` : `<div class="mt-cov">${coverH(l, 'big')}</div>`}
-    <div class="mtx"><div class="mt-p"><span class="pill">${ic(catOf(l.category)[2], 13)}${catName(l.category)}</span>${l.subject ? `<span class="pill g">${esc(l.subject)}</span>` : ''}${l.status === 'paused' ? '<span class="pill g">Pausado</span>' : l.status === 'removed' ? '<span class="pill g">Anúncio encerrado</span>' : ''}${l.hidden ? '<span class="pill g">Oculto pela moderação</span>' : ''}</div>
+    <div class="mtx"><div class="mt-p"><span class="pill">${ic(catOf(l.category)[2], 13)}${catName(l.category)}</span>${l.subject ? `<span class="pill g">${esc(l.subject)}</span>` : ''}${l.semester ? `<span class="pill g">${semName(l.semester)}</span>` : ''}${l.status === 'paused' ? '<span class="pill g">Pausado</span>' : l.status === 'removed' ? '<span class="pill g">Anúncio encerrado</span>' : ''}${l.hidden ? '<span class="pill g">Oculto pela moderação</span>' : ''}</div>
     <h3>${esc(l.title)}</h3>
+    <p class="hint">Publicado em ${new Date(l.created_at).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
     <div class="mt-r"><strong>${gs(l.price)}</strong>${r.count ? `<span class="rate">${stars(r.avg)}<b>${dec(r.avg)}</b> (${r.count})</span>` : '<span class="rate new">Sem avaliações ainda</span>'}</div>
     ${l.mine && full ? `<a class="you" href="#loja/vendas" style="margin:0;text-decoration:none">${ic('star', 20)}<div>Anúncio seu · <b>${fmt(l.sales)}</b> ${l.sales === 1 ? 'venda' : 'vendas'}${l.pending ? ` · <b>${l.pending}</b> ${l.pending === 1 ? 'pedido aguardando' : 'pedidos aguardando'}` : ''}</div>${ic('chev', 18)}</a>` : ''}
     ${full ? accessH(l) : ''}
@@ -681,13 +694,13 @@ function revSheet() {
 const SHOP_REASONS = ['Prova oficial ou material de terceiros', 'Não recebi o material', 'Material diferente do anunciado', 'Golpe ou cobrança indevida', 'Revenda de material comprado', 'Conteúdo impróprio', 'Outro motivo'];
 
 // Anunciar / editar anúncio
-const an0 = () => ({ id: null, category: 'resumo', title: '', description: '', subject: '', price: '', preview_text: '', mode: 'file', link: '', file: null, fileInfo: null, cover: null, coverUrl: '', anon: false, showFac: true, declared: false });
+const an0 = () => ({ id: null, category: 'resumo', title: '', description: '', subject: '', semester: '', price: '', preview_text: '', mode: 'file', link: '', file: null, fileInfo: null, cover: null, coverUrl: '', anon: false, showFac: true, declared: false });
 let an = an0();
 const digits = v => String(v || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 8);
 const dots = v => digits(v).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 function anSync() {
   const g = id => document.getElementById(id); if (!g('anTi')) return;
-  an.title = g('anTi').value; an.subject = g('anSu').value; an.description = g('anDe').value; an.price = digits(g('anPr').value); an.preview_text = g('anPv').value;
+  an.title = g('anTi').value; an.subject = g('anSu').value; an.semester = g('anSe').value; an.description = g('anDe').value; an.price = digits(g('anPr').value); an.preview_text = g('anPv').value;
   if (g('anLk')) an.link = g('anLk').value.trim();
   an.anon = g('anAn').checked; if (g('anSf')) an.showFac = g('anSf').checked; if (g('anOk')) an.declared = g('anOk').checked;
 }
@@ -697,6 +710,7 @@ function drawAn() {
   $('#anF').innerHTML = `<div><div class="lbl">O que você vai anunciar?</div><div class="chips wrap">${CATS.map(c => `<button type="button" class="chip ${an.category === c[0] ? 'on' : ''}" data-a="anCat" data-k="${c[0]}" aria-pressed="${an.category === c[0]}" ${ed && an.category !== c[0] ? 'disabled' : ''}>${ic(c[2], 16)}${c[3]}</button>`).join('')}</div></div>
     <label class="fld">Título<input id="anTi" type="text" maxlength="80" placeholder="${sv ? 'Ex.: Monitoria de Fisiologia (1 hora)' : 'Ex.: Resumo de Farmacologia I'}" value="${esc(an.title)}"></label>
     <label class="fld">Matéria (opcional)<input id="anSu" type="text" maxlength="40" placeholder="Ex.: Fisiologia" value="${esc(an.subject)}"></label>
+    <label class="fld">Semestre (opcional)<select id="anSe">${semOpts(an.semester, 'Não informar')}</select><small class="mut">Ajuda quem procura material do próprio semestre.</small></label>
     <label class="fld">Descrição<textarea id="anDe" maxlength="2000" placeholder="${sv ? 'Como funciona a aula, por onde será e quais assuntos você cobre.' : 'O que tem no material, quantas páginas e para qual prova serve.'}">${esc(an.description)}</textarea></label>
     <label class="fld">Preço em guaranis<span class="money"><i>Gs.</i><input id="anPr" type="text" inputmode="numeric" autocomplete="off" placeholder="35.000" value="${dots(an.price)}"></span><small class="mut">O pagamento é combinado direto com o comprador, pelo chat.</small></label>
     <div><div class="lbl">Prévia (todos veem antes de comprar)</div>
@@ -720,7 +734,7 @@ async function rAnunciar(id) {
     try {
       const l = await api('GET', '/shop/' + id);
       if (!l.mine) throw new Error('Este anúncio não é seu.');
-      an = Object.assign(an0(), { id: l.id, category: l.category, title: l.title, description: l.description, subject: l.subject, price: String(l.price), preview_text: l.preview_text, coverUrl: l.cover_url || '', anon: l.anon, declared: true,
+      an = Object.assign(an0(), { id: l.id, category: l.category, title: l.title, description: l.description, subject: l.subject, semester: l.semester || '', price: String(l.price), preview_text: l.preview_text, coverUrl: l.cover_url || '', anon: l.anon, declared: true,
         mode: l.access && l.access.link ? 'link' : 'file', link: l.access && l.access.link || '', fileInfo: l.file_info });
     } catch (e) { $('#anF').innerHTML = empty('Não foi possível abrir o anúncio', esc(e.message), 'bag'); return; }
   } else if (!id && an.id) an = an0();
@@ -738,7 +752,7 @@ async function anPub() {
   if (!sv && an.mode === 'link' && !/^https:\/\/\S+$/i.test(an.link)) return bad('O link precisa começar com https://');
   if (!ed && !an.declared) return bad('Marque a declaração de que o material foi feito por você.');
   er.hidden = true;
-  const p = { title: an.title, description: an.description, subject: an.subject, price: +an.price, preview_text: an.preview_text };
+  const p = { title: an.title, description: an.description, subject: an.subject, semester: an.semester, price: +an.price, preview_text: an.preview_text };
   if (!ed) Object.assign(p, { category: an.category, anon: an.anon, show_faculty: an.showFac, declared: true });
   if (!sv && an.mode === 'link') p.link = an.link;
   const fd = new FormData(); fd.append('data', JSON.stringify(p));
@@ -953,6 +967,7 @@ document.addEventListener('click', e => {
   // Loja
   case 'shTab': go(b.dataset.k === 'c' ? 'loja/compras' : b.dataset.k === 'v' ? 'loja/vendas' : 'loja', true); break;
   case 'shCat': shCat = b.dataset.k; shLoaded = false; rLoja(); break;
+  case 'shClr': shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = ''; shLoaded = false; rLoja(); break;
   case 'shSort': shSort = shSort === 'top' ? 'new' : 'top'; shLoaded = false; rLoja(); break;
   case 'shMore': shMoreLoad(b); break;
   case 'buy': if (!mt) break; sheet(`<h3>${mt.service ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${gs(mt.price)}</small></div></div>
@@ -1002,6 +1017,7 @@ document.addEventListener('change', e => {
   if (t.id === 'lim') act(async () => { await api('POST', '/admin/settings', { report_threshold: +t.value }); toast('Limite salvo'); });
   if (t.id === 'anCv' && t.files[0] && !big(t.files[0])) { anSync(); an.cover = t.files[0]; an.coverUrl = URL.createObjectURL(an.cover); drawAn(); }
   if (t.id === 'anFi' && t.files[0] && !big(t.files[0])) { anSync(); an.file = t.files[0]; drawAn(); }
+  if (['shSem', 'shFac', 'shSub'].includes(t.id)) { shSem = $('#shSem').value; shFac = $('#shFac').value; shSub = $('#shSub').value; shLoaded = false; paintShopFilters(); shExplore(); }
   if (t.id === 'anAn') { const r = $('#anFr'); if (r) r.hidden = !t.checked; $('#anNt').hidden = !t.checked; }
 });
 document.addEventListener('input', e => {

@@ -49,4 +49,4 @@ Precisa de um PostgreSQL local e `npm install`.
 - App nas lojas (empacotar com Capacitor), com login Apple, notificações push e aviso de print.
 - Revisão jurídica dos Termos, excluir conta pelo app, rotina de backup.
 - Pagamento dentro do app (Pagopar ou Bancard) com comissão.
-- Backlog: filtro por faculdade e por matéria/semestre, comunidades/grupos, chat em grupo.
+- Backlog: filtro do feed por faculdade e por matéria/semestre (na loja já existe), comunidades/grupos, chat em grupo.

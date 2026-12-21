@@ -169,6 +169,8 @@ create table if not exists public.listings (
   updated_at bigint not null
 );
 create index if not exists listings_user on public.listings(user_id);
+-- Semestre do curso para o qual o material serve (vazio = não informado).
+alter table public.listings add column if not exists semester smallint check (semester between 1 and 12);
 -- Pedido de compra. payment_method 'direct' = combinado pelo chat (v1).
 -- Para pagamento dentro do app: payment_method 'pagopar'/'bancard', payment_ref
 -- (código da transação) e fee_amount (comissão do app, ver settings.shop_fee_percent).
@@ -949,7 +951,7 @@ begin
   access := mine or o.status = 'released';
   if not l.anon then select * into seller from profiles where id = l.user_id; end if;
   out := jsonb_build_object(
-    'id', l.id, 'category', l.category, 'title', l.title, 'subject', l.subject, 'price', l.price, 'currency', l.currency,
+    'id', l.id, 'category', l.category, 'title', l.title, 'subject', l.subject, 'semester', l.semester, 'price', l.price, 'currency', l.currency,
     'anon', l.anon, 'anon_faculty', case when l.anon then l.anon_faculty else '' end,
     'seller', case when l.anon then null else _user(seller, viewer) end,
     'cover', l.cover_path, 'rating', _rating(l.id, null), 'mine', mine, 'status', l.status, 'hidden', l.hidden,
@@ -993,6 +995,11 @@ end $$;
 create or replace function public._listing_open(l public.listings) returns boolean language sql stable security definer set search_path = public as
 $$ select l.status = 'active' and not l.hidden and not exists(select 1 from profiles where id = l.user_id and banned) $$;
 
+-- Faculdade que aparece no anúncio. Anônimo que escondeu a faculdade fica vazio,
+-- para o filtro não revelar o que o vendedor escolheu ocultar.
+create or replace function public._listing_faculty(l public.listings) returns text language sql stable security definer set search_path = public as
+$$ select case when l.anon then l.anon_faculty else (select faculty from profiles where id = l.user_id) end $$;
+
 create or replace function public._get_listing(p_id bigint, me public.profiles) returns public.listings
 language plpgsql stable security definer set search_path = public as $$
 declare l listings;
@@ -1011,22 +1018,31 @@ create or replace function public.shop_list(p jsonb default '{}') returns jsonb 
 declare me profiles := _me(); arr jsonb; cat text := coalesce(p->>'category', '');
   q text := '%' || lower(replace(replace(btrim(coalesce(p->>'q', '')), '%', ''), '_', '')) || '%';
   before bigint := coalesce((p->>'before')::bigint, 9223372036854775807);
+  sem int := nullif(p->>'semester', '')::int; fac text := coalesce(p->>'faculty', ''); sub text := lower(btrim(coalesce(p->>'subject', '')));
+  subs jsonb;
 begin
   perform _need_terms(me);
+  -- Matérias que existem na loja (opções do filtro), sem repetir por maiúscula/minúscula.
+  if p->>'before' is null then
+    select coalesce(jsonb_agg(s order by lower(s)), '[]') into subs from (
+      select min(btrim(l.subject)) s from listings l where btrim(l.subject) <> '' and _listing_open(l) group by lower(btrim(l.subject)) order by lower(btrim(l.subject)) limit 200) x;
+  end if;
   if coalesce(p->>'sort', 'new') = 'top' then
     select coalesce(jsonb_agg(_listing(x.l, me) order by x.av desc, x.n desc, (x.l).id desc), '[]') into arr from (
       select l, coalesce((select avg(stars) from listing_reviews r where r.listing_id = l.id), 0) av,
         (select count(*) from listing_reviews r where r.listing_id = l.id) n
       from listings l where _listing_open(l) and (cat = '' or l.category = cat)
+        and (sem is null or l.semester = sem) and (fac = '' or _listing_faculty(l) = fac) and (sub = '' or lower(btrim(l.subject)) = sub)
         and (lower(l.title) like q or lower(l.subject) like q or lower(l.description) like q)
       order by av desc, n desc, l.id desc limit 40) x;
-    return jsonb_build_object('items', arr, 'more', false);
+    return jsonb_build_object('items', arr, 'more', false, 'subjects', subs);
   end if;
   select coalesce(jsonb_agg(_listing(l, me) order by l.id desc), '[]') into arr from (
     select * from listings l where _listing_open(l) and l.id < before and (cat = '' or l.category = cat)
+        and (sem is null or l.semester = sem) and (fac = '' or _listing_faculty(l) = fac) and (sub = '' or lower(btrim(l.subject)) = sub)
       and (lower(l.title) like q or lower(l.subject) like q or lower(l.description) like q)
     order by l.id desc limit 20) l;
-  return jsonb_build_object('items', arr, 'more', jsonb_array_length(arr) = 20);
+  return jsonb_build_object('items', arr, 'more', jsonb_array_length(arr) = 20, 'subjects', subs);
 end $$;
 
 create or replace function public.shop_get(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -1057,6 +1073,10 @@ begin
   if p ? 'description' or p_id is null then l.description := _clip(p->>'description', 2000, 'A descrição'); end if;
   if length(l.description) < 10 then perform _fail('Descreva o material em pelo menos uma frase.'); end if;
   if p ? 'subject' then l.subject := _clip(p->>'subject', 40, 'A matéria'); end if;
+  if p ? 'semester' then
+    begin l.semester := nullif(p->>'semester', '')::smallint; exception when others then l.semester := 0; end;
+    if l.semester not between 1 and 12 then perform _fail('Escolha um semestre de 1 a 12.'); end if;
+  end if;
   if p ? 'preview_text' then l.preview_text := _clip(p->>'preview_text', 1500, 'A prévia'); end if;
   if p ? 'price' or p_id is null then
     begin v_price := (p->>'price')::bigint; exception when others then v_price := null; end;
@@ -1090,13 +1110,13 @@ begin
     perform _fail('Envie o arquivo do material ou informe o link de acesso.');
   end if;
   if p_id is null then
-    insert into listings(user_id, category, title, description, subject, price, anon, anon_faculty, preview_text, cover_path,
+    insert into listings(user_id, category, title, description, subject, semester, price, anon, anon_faculty, preview_text, cover_path,
       file_path, file_name, file_size, file_mime, link_url, status, created_at, updated_at)
-    values (me.id, l.category, l.title, l.description, l.subject, l.price, l.anon, l.anon_faculty, l.preview_text, l.cover_path,
+    values (me.id, l.category, l.title, l.description, l.subject, l.semester, l.price, l.anon, l.anon_faculty, l.preview_text, l.cover_path,
       l.file_path, l.file_name, l.file_size, l.file_mime, l.link_url, 'active', _now(), _now())
     returning * into l;
   else
-    update listings set title = l.title, description = l.description, subject = l.subject, price = l.price, preview_text = l.preview_text,
+    update listings set title = l.title, description = l.description, subject = l.subject, semester = l.semester, price = l.price, preview_text = l.preview_text,
       cover_path = l.cover_path, file_path = l.file_path, file_name = l.file_name, file_size = l.file_size, file_mime = l.file_mime,
       link_url = l.link_url, status = l.status, updated_at = _now() where id = l.id
     returning * into l;

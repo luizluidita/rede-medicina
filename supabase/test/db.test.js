@@ -229,6 +229,30 @@ test('loja: anunciar exige declaração, preço e arquivo ou link', async () => 
   assert.strictEqual(JSON.stringify(lst).includes(FILE.path), false, 'lista nunca traz o arquivo');
 });
 
+test('loja: filtros por semestre, faculdade e matéria', async () => {
+  const fv = await signup('filtro@t.com', 'Fabi Filtro', { adult: true, accept_terms: true, faculty: 'UPE' });
+  const mk = (title, extra) => as(fv, 'shop_save', { ...base, title, ...extra });
+  const a = await mk('Filtro A', { semester: '3', subject: 'Histologia' });
+  const b = await mk('Filtro B', { semester: 4, subject: 'histologia ' });
+  const c = await mk('Filtro C', { semester: 3, anon: true, show_faculty: false });
+  const d = await mk('Filtro D', { anon: true, show_faculty: true });
+  const ids = async f => (await as(comp, 'shop_list', { q: 'filtro', ...f })).items.map(x => x.id).sort((x, y) => x - y);
+  assert.strictEqual(a.semester, 3); assert.strictEqual(d.semester, null);
+  assert.deepStrictEqual(await ids({}), [a.id, b.id, c.id, d.id]);
+  assert.deepStrictEqual(await ids({ semester: '', faculty: '', subject: '' }), [a.id, b.id, c.id, d.id]);
+  for (const sort of ['new', 'top']) {
+    assert.deepStrictEqual(await ids({ sort, semester: '3' }), [a.id, c.id]);
+    assert.deepStrictEqual(await ids({ sort, faculty: 'UPE' }), [a.id, b.id, d.id], 'anônimo que escondeu a faculdade não aparece no filtro');
+    assert.deepStrictEqual(await ids({ sort, subject: 'HISTOLOGIA' }), [a.id, b.id]);
+    assert.deepStrictEqual(await ids({ sort, semester: '3', faculty: 'UPE', subject: 'Histologia' }), [a.id]);
+  }
+  assert.strictEqual((await as(comp, 'shop_list', {})).subjects.filter(s => /histologia/i.test(s)).length, 1, 'matéria não repete');
+  for (const semester of [0, 13, 'abc']) await rejects(mk('Filtro E', { semester }), /1 a 12/);
+  assert.strictEqual((await as(fv, 'shop_save', { price: 2000 }, a.id)).semester, 3, 'editar outro campo mantém o semestre');
+  assert.strictEqual((await as(fv, 'shop_save', { semester: '' }, a.id)).semester, null);
+  for (const l of [a, b, c, d]) await as(fv, 'shop_remove', l.id);
+});
+
 test('loja: comprar pelo chat, liberar acesso, compra invisível para os outros', async () => {
   const l = (await as(comp, 'shop_list', { q: 'anatomia' })).items[0];
   const before = await as(comp, 'shop_get', l.id);

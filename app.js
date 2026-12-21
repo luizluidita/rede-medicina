@@ -131,10 +131,10 @@ function markSeen(k, id) {
   NEWS[k + '_new'] = 0; paintNews();
 }
 function paintNews() {
-  const d = NEWS, un = d.unread || 0, shopN = (d.shop_new || 0) + (d.shop_orders || 0) + (d.shop_released || 0) + (d.wallet_news || 0);
+  const d = NEWS, un = d.unread || 0, shopN = (d.shop_new || 0) + (d.shop_orders || 0) + (d.shop_released || 0) + (d.wallet_news || 0) + (d.shop_sold || 0);
   const b = $('#navBd'); b.hidden = !un; b.textContent = un > 99 ? '99+' : un || '';
   $('#bdFeed').hidden = !(d.feed_new > 0) || CUR === 'feed';
-  $('#bdLoja').hidden = !shopN || (CUR === 'loja' && !d.shop_orders && !d.shop_released && !d.wallet_news);
+  $('#bdLoja').hidden = !shopN || (CUR === 'loja' && !d.shop_orders && !d.shop_released && !d.wallet_news && !d.shop_sold);
   const pill = $('#newPill'); pill.hidden = !(d.feed_new > 0);
   if (d.feed_new > 0) pill.innerHTML = ic('up', 16) + (d.feed_new === 1 ? '1 publicação nova' : `${d.feed_new > 98 ? '99+' : d.feed_new} publicações novas`);
   document.title = (un ? `(${un}) ` : '') + 'M · Rede de estudantes de medicina';
@@ -492,7 +492,7 @@ function rCfg() {
   const S = [
     ['Sua conta', [['user', 'Editar perfil', '', '#editar'], ['key', 'Senha e segurança', '', '#senha']]],
     ['Como você usa', [['bookmark', 'Salvos', '', 'saved'], ['users', 'Buscar estudantes', '', '#buscar']]],
-    ['Materiais de estudo', [['bag', 'Minhas compras', NEWS.shop_released ? 'Novo' : '', '#loja/compras'], ['star', 'Minhas vendas', NEWS.shop_orders ? `${NEWS.shop_orders} ${NEWS.shop_orders === 1 ? 'pedido' : 'pedidos'}` : '', '#loja/vendas'], ['wallet', 'Saldo e saques', NEWS.wallet_news ? 'Novo' : '', '#carteira'], ['plusq', 'Anunciar material', '', '#anunciar']]],
+    ['Materiais de estudo', [['bag', 'Minhas compras', NEWS.shop_released ? 'Novo' : '', '#loja/compras'], ['star', 'Minhas vendas', NEWS.shop_orders ? `${NEWS.shop_orders} ${NEWS.shop_orders === 1 ? 'pedido' : 'pedidos'}` : NEWS.shop_sold ? `${NEWS.shop_sold} ${NEWS.shop_sold === 1 ? 'venda nova' : 'vendas novas'}` : '', '#loja/vendas'], ['wallet', 'Saldo e saques', NEWS.wallet_news ? 'Novo' : '', '#carteira'], ['plusq', 'Anunciar material', '', '#anunciar']]],
     ['Verificação', [['star', ME.verified ? 'Perfil verificado' : 'Pedir selo de verificado', ME.verified ? '✓' : ME.verify_status === 'pending' ? 'Em análise' : '', '#selo']]],
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
     ['Suporte', [['doc', 'Termos de uso e privacidade', '', 'termos.html']]],
@@ -590,7 +590,7 @@ function paintShopFilters() {
   [['#shSem', shSem], ['#shFac', shFac], ['#shSub', shSub]].forEach(([id, v]) => { const e = $(id); if (e.value !== v) e.value = v; e.classList.toggle('on', !!v); });
 }
 function paintShopTabs() {
-  $('#shT').innerHTML = [['x', 'Explorar', 0], ['c', 'Compras', NEWS.shop_released || 0], ['v', 'Vendas', (NEWS.shop_orders || 0) + (NEWS.wallet_news || 0)]].map(t => `<button class="${shTab === t[0] ? 'on' : ''}" data-a="shTab" data-k="${t[0]}">${t[1]}${t[2] ? `<i class="un">${t[2]}</i>` : ''}</button>`).join('');
+  $('#shT').innerHTML = [['x', 'Explorar', 0], ['c', 'Compras', NEWS.shop_released || 0], ['v', 'Vendas', (NEWS.shop_orders || 0) + (NEWS.wallet_news || 0) + (NEWS.shop_sold || 0)]].map(t => `<button class="${shTab === t[0] ? 'on' : ''}" data-a="shTab" data-k="${t[0]}">${t[1]}${t[2] ? `<i class="un">${t[2]}</i>` : ''}</button>`).join('');
 }
 function rLoja(arg) {
   const t = arg === 'compras' ? 'c' : arg === 'vendas' ? 'v' : 'x';
@@ -645,7 +645,8 @@ async function shSales() {
   try {
     const [d, w] = await Promise.all([api('GET', '/shop/mine/sales'), api('GET', '/wallet').catch(() => null)]);
     if (CUR !== 'loja' || shTab !== 'v') return;
-    const wl = w && (w.pay_online || w.available || w.held || w.payouts.length) ? `<a class="wlr" href="#carteira">${ic('wallet', 22)}<div><small>Saldo disponível</small><b>${gs(w.available)}</b>${w.held ? `<span>${gs(w.held)} a liberar</span>` : ''}</div><span class="btn sm">${NEWS.wallet_news ? '<i class="un">1</i>' : ''}Sacar</span></a>` : '';
+    NEWS.shop_sold = 0; if (w) NEWS.wallet_news = 0; paintNews();
+    const wl = w && (w.pay_online || w.available || w.held || w.payouts.length) ? `<a class="wlr" href="#carteira">${ic('wallet', 22)}<div><small>Saldo disponível</small><b>${gs(w.available)}</b>${w.held ? `<span>${gs(w.held)} a liberar</span>` : ''}</div><span class="btn sm">Sacar</span></a>` : '';
     const pend = d.orders.filter(o => o.status === 'pending'), done = d.orders.filter(o => o.status === 'released');
     if (!d.listings.length && !d.orders.length) { L.innerHTML = empty('Você ainda não anunciou nada', 'Venda resumos, mapas mentais, questões comentadas, flashcards, aulas gravadas ou monitoria feitos por você.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>'); return; }
     L.innerHTML = wl + `<div class="sstat"><div><b>${fmt(d.total)}</b><span>${d.total === 1 ? 'venda' : 'vendas'}</span></div><div><b>${d.rating.count ? star(true, 18) + dec(d.rating.avg) : '–'}</b><span>${d.rating.count} ${d.rating.count === 1 ? 'avaliação' : 'avaliações'}</span></div><div><b>${d.listings.length}</b><span>${d.listings.length === 1 ? 'anúncio' : 'anúncios'}</span></div></div>`
@@ -684,7 +685,7 @@ function drawBuy() {
   const l = mt, B = $('#mtB'), o = l.my_order; let h;
   if (l.mine) h = l.status === 'removed' ? '' : `<a class="btn gh" href="#anunciar/${l.id}">${ic('edit', 18)}Editar</a><button class="btn gh" data-a="lPause">${l.status === 'paused' ? ic('play', 18) + 'Reativar' : ic('pause', 18) + 'Pausar'}</button>`;
   else if (!o) h = l.status !== 'active' || l.hidden ? '<div class="bst">Este anúncio não está disponível no momento.</div>' : `<button class="btn w" data-a="buy">${l.service ? 'Quero agendar' : 'Quero comprar'} · ${gs(l.price)}</button>`;
-  else if (o.status === 'pending' && o.method !== 'direct') h = `<div class="bst">${ic('timer', 18)}<span>Pagamento ainda não confirmado. Se você já pagou, a confirmação chega em alguns minutos.</span></div><button class="btn w" data-a="buy">${ic('card', 18)}Pagar agora</button><button class="btn gh" data-a="payCancel" data-id="${o.id}">Cancelar</button>`;
+  else if (o.status === 'pending' && o.method !== 'direct') h = `<div class="bst">${ic('timer', 18)}<span>${o.pay_waiting ? 'Pagamento ainda não confirmado. Se você já pagou, a confirmação chega em alguns minutos.' : 'Pagamento não concluído. Toque em Pagar agora para tentar de novo.'}</span></div><button class="btn w" data-a="buy">${ic('card', 18)}Pagar agora</button><button class="btn gh" data-a="payCancel" data-id="${o.id}">Cancelar</button>`;
   else if (o.status === 'pending') h = `<div class="bst">${ic('timer', 18)}<span>${l.service ? 'Pedido enviado. Combine o horário e o pagamento na conversa.' : 'Pedido enviado. Combine o pagamento na conversa; o vendedor libera o acesso.'}</span></div><a class="btn w" href="#conversa/${o.conv_id}">${ic('chat', 18)}Abrir conversa</a>`;
   else h = `<a class="btn gh" href="#conversa/${o.conv_id}">${ic('chat', 18)}Conversa</a><button class="btn" data-a="rev">${ic('star', 18)}${o.reviewed ? 'Editar nota' : 'Avaliar'}</button>`;
   B.innerHTML = h; B.hidden = !h;
@@ -759,7 +760,7 @@ async function pyCheck(hash, n) {
   } else if (st.status === 'waiting') {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (em transferência ou boca de cobrança, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#material/${st.listing_id}">Voltar ao material</a>`;
   } else if (st.status === 'duplicate') {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Este pedido já estava pago</h3><p class="mut">Recebemos um pagamento a mais. A administração vai devolver o valor; se quiser, fale com o suporte.</p></div>${go}`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento recebido, mas não liberado</h3><p class="mut">Este material já estava pago por você ou saiu do ar. A administração vai devolver o valor pelo Pagopar.</p></div>${go}`;
   } else {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>Pagamento não concluído</h3><p class="mut">Nada foi cobrado. Você pode tentar de novo quando quiser.</p></div>${go}`;
   }
@@ -769,7 +770,7 @@ async function pyCheck(hash, n) {
 let WL = null, wlM = 'pix', wlD = {};
 const WALLETS = ['Tigo Money', 'Billetera Personal', 'Claro Giros', 'Zimple', 'Outra'];
 const PO_M = { pix: 'Pix', banco: 'Conta bancária', carteira: 'Carteira digital' };
-const PO_S = { requested: ['pend', 'Em andamento'], paid: ['ok', 'Transferido'], rejected: ['off', 'Recusado'], cancelled: ['off', 'Cancelado'] };
+const PO_S = { requested: ['pend', 'Em andamento'], processing: ['pend', 'Transferindo'], paid: ['ok', 'Transferido'], rejected: ['off', 'Recusado'], cancelled: ['off', 'Cancelado'] };
 async function rWallet() {
   const C = $('#wlC'); if (!WL) C.innerHTML = skel('row', 3);
   try { WL = await api('GET', '/wallet'); if (CUR !== 'carteira') return; NEWS.wallet_news = 0; paintNews(); drawWallet(); }
@@ -784,7 +785,7 @@ function entryH(e) {
 function drawWallet() {
   const w = WL, op = w.open_payout, can = !op && w.available >= w.min_payout;
   $('#wlC').innerHTML = `<div class="wlb"><small>Saldo disponível</small><b>${gs(w.available)}</b><div class="wlb-s"><span><i>A liberar</i>${gs(w.held)}</span><span><i>Total ganho</i>${gs(w.earned)}</span><span><i>Já sacado</i>${gs(w.paid_out)}</span></div></div>
-    <div style="padding:0 16px">${op ? `<div class="box"><div class="row">${ic('timer')}<div><b>Saque de ${gs(op.amount)} em andamento</b><small>${PO_M[op.method]} · pedido ${rel(op.created_at)}. A transferência é feita pela administração.</small></div></div><button class="btn gh sm" data-a="wlCancel" data-id="${op.id}">Cancelar saque</button></div>`
+    <div style="padding:0 16px">${op ? `<div class="box"><div class="row">${ic('timer')}<div><b>Saque de ${gs(op.amount)} ${op.status === 'processing' ? 'sendo transferido' : 'em andamento'}</b><small>${PO_M[op.method]} · pedido ${rel(op.created_at)}. ${op.status === 'processing' ? 'A administração está fazendo a transferência agora.' : 'A transferência é feita pela administração.'}</small></div></div>${op.status === 'requested' ? `<button class="btn gh sm" data-a="wlCancel" data-id="${op.id}">Cancelar saque</button>` : ''}</div>`
       : `<button class="btn w" data-a="wlOut" ${can ? '' : 'disabled'}>${ic('wallet', 18)}Sacar</button>${can ? '' : `<p class="hint" style="text-align:center">O saque mínimo é de ${gs(w.min_payout)}.</p>`}`}</div>
     <div class="gnote">${ic('shield', 16)}<span>Você recebe ${100 - w.fee_percent}% de cada venda paga pelo app (o app fica com ${w.fee_percent}%). Cada venda fica ${w.hold_days} ${w.hold_days === 1 ? 'dia' : 'dias'} a liberar, para cobrir estornos.</span></div>
     ${w.payouts.length ? `<h4 class="sh4">Saques</h4><ul class="ol">${w.payouts.map(p => { const s = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${gs(p.amount)} · ${PO_M[p.method]}</b><small>${rel(p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${s[0]}">${s[1]}</span></li>`; }).join('')}</ul>` : ''}
@@ -822,19 +823,28 @@ function destH(p) {
   return Object.keys(rows).filter(k => d[k]).map(k => `<button class="wlcp" data-a="apCopy" data-v="${esc(d[k])}"><i>${rows[k]}</i><b>${esc(d[k])}</b>${ic('clip', 14)}</button>`).join('');
 }
 function admPayH(d) {
-  const s = d.settings, t = d.totals, open = d.payouts.filter(p => p.status === 'requested'), done = d.payouts.filter(p => p.status !== 'requested');
+  const s = d.settings, t = d.totals, open = d.payouts.filter(p => p.status === 'requested' || p.status === 'processing'), done = d.payouts.filter(p => p.status !== 'requested' && p.status !== 'processing');
+  const ISS = { unknown: 'Aviso de um pedido que o app não reconhece', amount: 'Valor pago menor que o do pedido' };
   return `<div class="ad"><label class="cfgsw" style="padding:0">${ic('card')}<span>Pagamento pelo app<small>${s.pay_online ? 'Ligado: as compras passam pelo Pagopar.' : 'Desligado: as compras são combinadas pelo chat. Ligue só depois de configurar o Pagopar.'}</small></span><span class="sw" style="flex:none"><input type="checkbox" id="apOn" ${s.pay_online ? 'checked' : ''} aria-label="Pagamento pelo app"><span></span></span></label>
       <div class="apg"><label class="fld">Comissão do app (%)<input id="apFee" inputmode="numeric" value="${s.fee_percent}"></label><label class="fld">Dias a liberar<input id="apHold" inputmode="numeric" value="${s.hold_days}"></label><label class="fld">Saque mínimo (Gs.)<input id="apMin" inputmode="numeric" value="${dots(String(s.min_payout))}"></label></div>
       <button class="btn sm" data-a="apSave">Salvar</button></div>
     <div class="sstat apst"><div><b>${gs(t.gross)}</b><span>vendido pelo app (${t.sales})</span></div><div><b>${gs(t.fees)}</b><span>comissão do app</span></div><div><b>${gs(t.balances)}</b><span>saldo dos vendedores</span></div><div><b>${gs(t.paid_out)}</b><span>já transferido</span></div></div>
-    ${t.duplicates ? `<p class="err" style="margin:0 16px 10px">${t.duplicates} ${t.duplicates === 1 ? 'pagamento repetido precisa' : 'pagamentos repetidos precisam'} ser devolvido${t.duplicates === 1 ? '' : 's'} pelo painel do Pagopar (veja a lista abaixo).</p>` : ''}
+    ${t.duplicates ? `<p class="err" style="margin:0 16px 10px">${t.duplicates} ${t.duplicates === 1 ? 'pagamento precisa' : 'pagamentos precisam'} ser devolvido${t.duplicates === 1 ? '' : 's'} pelo painel do Pagopar (pago duas vezes ou material tirado do ar; veja "para devolver" abaixo).</p>` : ''}
+    ${d.issues.length ? `<h4 class="sh4">Conferir no Pagopar (${d.issues.length})</h4>${d.issues.map(i => `<div class="ad"><b>${ISS[i.reason] || esc(i.reason)}</b><small class="mut" style="display:block">Pedido ${esc(i.hash)} · ${rel(i.created_at)}${i.amount != null ? ` · pago ${gs(i.amount)}` : ''}${i.expected != null ? ` · esperado ${gs(i.expected)}` : ''}</small><div class="ad-b"><button class="btn gh sm" data-a="apCopy" data-v="${esc(i.hash)}">${ic('clip', 16)}Copiar código</button><button class="btn sm" data-a="apIssue" data-id="${i.id}">Já conferi</button></div></div>`).join('')}` : ''}
     <h4 class="sh4">Saques para transferir${open.length ? ` (${open.length} · ${gs(t.requested)})` : ''}</h4>
-    ${open.length ? open.map(p => `<div class="ad"><div class="who">${av(p.user, 44)}<div><b>${esc(p.user.name)} · ${gs(p.amount)}</b><small>@${esc(p.user.username)} · ${esc(p.user.email)}</small><small>${PO_M[p.method]} · pedido ${rel(p.created_at)}</small></div></div><div class="wlds">${destH(p)}</div><div class="ad-b"><button class="btn sm" data-a="apPaid" data-id="${p.id}" data-v="${gs(p.amount)}">${ic('check', 16)}Já transferi</button><button class="btn gh sm" data-a="apRej" data-id="${p.id}">Recusar</button></div></div>`).join('') : empty('Nenhum saque pendente', 'Quando um vendedor pedir saque, ele aparece aqui com os dados para transferir.', 'wallet')}
+    ${open.length ? open.map(p => `<div class="ad"><div class="who">${av(p.user, 44)}<div><b>${esc(p.user.name)} · ${gs(p.amount)}</b><small>@${esc(p.user.username)} · ${esc(p.user.email)}</small><small>${PO_M[p.method]} · pedido ${rel(p.created_at)} · saldo agora: <b style="color:${p.balance < 0 ? 'var(--pink)' : 'inherit'}">${gs(p.balance)}</b></small></div></div>
+      ${p.balance < 0 ? '<p class="err">O saldo ficou negativo por um estorno. Não transfira: recuse o saque.</p>' : ''}
+      ${p.status === 'processing' ? `<div class="wlds">${destH(p)}</div><div class="ad-b"><button class="btn sm" data-a="apPaid" data-id="${p.id}" data-v="${gs(p.amount)}" ${p.balance < 0 ? 'disabled' : ''}>${ic('check', 16)}Já transferi</button><button class="btn gh sm" data-a="apRej" data-id="${p.id}">Recusar</button></div>`
+        : `<p class="hint">Ao tocar em "Vou transferir agora", o vendedor não pode mais cancelar e os dados para a transferência aparecem.</p><div class="ad-b"><button class="btn sm" data-a="apProc" data-id="${p.id}" ${p.balance < 0 ? 'disabled' : ''}>${ic('wallet', 16)}Vou transferir agora</button><button class="btn gh sm" data-a="apRej" data-id="${p.id}">Recusar</button></div>`}</div>`).join('') : empty('Nenhum saque pendente', 'Quando um vendedor pedir saque, ele aparece aqui com os dados para transferir.', 'wallet')}
     ${done.length ? `<h4 class="sh4">Saques resolvidos</h4><ul class="ol">${done.map(p => { const st = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${esc(p.user.name)} · ${gs(p.amount)}</b><small>${PO_M[p.method]} · ${rel(p.done_at || p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${st[0]}">${st[1]}</span></li>`; }).join('')}</ul>` : ''}
-    ${d.payments.length ? `<h4 class="sh4">Últimos pagamentos</h4><ul class="ol">${d.payments.map(y => `<li class="wle"><span class="wli ${y.status === 'paid' ? '' : 'neg'}">${ic('card', 18)}</span><div><b>${esc(y.title)}</b><small>${rel(y.paid_at || y.created_at)}${y.method ? ' · ' + esc(y.method) : ''}${y.status === 'reversed' ? ' · estornado' : y.status === 'duplicate' ? ' · repetido, devolver' : ''}</small></div><strong>${gs(y.amount)}<small>app ${gs(y.fee)}</small></strong></li>`).join('')}</ul>` : ''}`;
+    ${d.payments.length ? `<h4 class="sh4">Últimos pagamentos</h4><ul class="ol">${d.payments.map(y => `<li class="wle"><span class="wli ${y.status === 'paid' ? '' : 'neg'}">${ic('card', 18)}</span><div><b>${esc(y.title)}</b><small>${rel(y.paid_at || y.created_at)}${y.method ? ' · ' + esc(y.method) : ''}${y.status === 'reversed' ? ' · estornado' : y.status === 'duplicate' ? ' · para devolver' : ''}</small></div><strong>${gs(y.amount)}<small>app ${gs(y.fee)}</small></strong></li>`).join('')}</ul>` : ''}`;
 }
 async function apSave() {
-  const fee = +digits($('#apFee').value || '0'), hold = +digits($('#apHold').value || '0'), min = +digits($('#apMin').value);
+  const fv = $('#apFee').value.trim(), hv = $('#apHold').value.trim(), mv = $('#apMin').value.trim();
+  if (!/^\d{1,2}$/.test(fv)) throw new Error('A comissão precisa ser um número inteiro de 0 a 50 (sem vírgula).');
+  if (!/^\d{1,2}$/.test(hv)) throw new Error('Os dias a liberar precisam ser um número inteiro de 0 a 30.');
+  if (!digits(mv)) throw new Error('Informe o saque mínimo.');
+  const fee = +fv, hold = +hv, min = +digits(mv);
   await api('POST', '/admin/pay-settings', { pay_online: $('#apOn').checked, fee_percent: fee, hold_days: hold, min_payout: min });
   toast('Configuração salva'); rAdmin();
 }
@@ -858,7 +868,7 @@ function drawAn() {
     <label class="fld">Matéria (opcional)<input id="anSu" type="text" maxlength="40" placeholder="Ex.: Fisiologia" value="${esc(an.subject)}"></label>
     <label class="fld">Semestre (opcional)<select id="anSe">${semOpts(an.semester, 'Não informar')}</select><small class="mut">Ajuda quem procura material do próprio semestre.</small></label>
     <label class="fld">Descrição<textarea id="anDe" maxlength="2000" placeholder="${sv ? 'Como funciona a aula, por onde será e quais assuntos você cobre.' : 'O que tem no material, quantas páginas e para qual prova serve.'}">${esc(an.description)}</textarea></label>
-    <label class="fld">Preço em guaranis<span class="money"><i>Gs.</i><input id="anPr" type="text" inputmode="numeric" autocomplete="off" placeholder="35.000" value="${dots(an.price)}"></span><small class="mut">O pagamento é combinado direto com o comprador, pelo chat.</small></label>
+    <label class="fld">Preço em guaranis<span class="money"><i>Gs.</i><input id="anPr" type="text" inputmode="numeric" autocomplete="off" placeholder="35.000" value="${dots(an.price)}"></span><small class="mut" id="anFee">${feeH()}</small></label>
     <div><div class="lbl">Prévia (todos veem antes de comprar)</div>
       <label class="drop">${an.coverUrl ? `<img src="${esc(an.coverUrl)}" alt="Capa escolhida">` : ic('image', 30)}<span>${an.coverUrl ? 'Toque para trocar a capa' : 'Foto de capa (opcional)'}</span><input type="file" id="anCv" accept="image/jpeg,image/png,image/webp"></label>
       <label class="fld" style="margin-top:12px">Trecho de amostra (opcional)<textarea id="anPv" maxlength="1500" style="min-height:84px" placeholder="Um pedaço do sumário ou um exemplo do conteúdo.">${esc(an.preview_text)}</textarea></label></div>
@@ -885,6 +895,14 @@ async function rAnunciar(id) {
     } catch (e) { $('#anF').innerHTML = empty('Não foi possível abrir o anúncio', esc(e.message), 'bag'); return; }
   } else if (!id && an.id) an = an0();
   drawAn();
+  if (!PAYCFG) api('GET', '/wallet').then(w => { PAYCFG = { on: w.pay_online, fee: w.fee_percent }; const f = $('#anFee'); if (f) f.textContent = feeH(); }).catch(() => {});
+}
+// Comissão mostrada ao anunciar (Termos: o vendedor vê antes de vender).
+let PAYCFG = null;
+function feeH() {
+  if (!PAYCFG || !PAYCFG.on) return 'O pagamento é combinado direto com o comprador, pelo chat.';
+  const p = +digits(an.price || ''), net = Math.round(p * (100 - PAYCFG.fee) / 100);
+  return `O comprador paga pelo app. Você recebe ${100 - PAYCFG.fee}%${p ? ` (${gs(net)})` : ''}; o app fica com ${PAYCFG.fee}%.`;
 }
 async function anPub() {
   anSync();
@@ -1035,6 +1053,7 @@ async function boot(goTo) {
   route();
 }
 function signedOut() {
+  PAYCFG = null;
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
@@ -1133,6 +1152,8 @@ document.addEventListener('click', e => {
   case 'apPaid': sheet(`<h3>Confirmar transferência</h3><p class="mut">Marque só depois de transferir ${esc(b.dataset.v)}. O vendedor recebe o aviso no app.</p><label class="fld">Observação (opcional)<input id="apN" maxlength="300" placeholder="Ex.: Pix enviado às 14h"></label><button class="btn w" data-a="apSet" data-k="paid" data-id="${id}">${ic('check', 18)}Já transferi</button><button class="btn gh w" data-a="closeSheet">Voltar</button>`); break;
   case 'apRej': sheet(`<h3>Recusar saque</h3><p class="mut">O valor volta para o saldo do vendedor. Diga o motivo para ele corrigir.</p><label class="fld">Motivo<input id="apN" maxlength="300" placeholder="Ex.: chave Pix não encontrada"></label><button class="btn w" data-a="apSet" data-k="rejected" data-id="${id}">Recusar saque</button><button class="btn gh w" data-a="closeSheet">Voltar</button>`); break;
   case 'apSet': act(async () => { await api('POST', `/admin/payouts/${id}/${b.dataset.k}`, { note: $('#apN').value }); close(); toast(b.dataset.k === 'paid' ? 'Saque marcado como pago' : 'Saque recusado'); rAdmin(); }, b); break;
+  case 'apProc': act(async () => { await api('POST', `/admin/payouts/${id}/processing`); toast('Pode transferir. O vendedor não consegue mais cancelar.'); rAdmin(); }, b); break;
+  case 'apIssue': act(async () => { await api('POST', `/admin/pay-issues/${id}/done`); toast('Marcado como conferido'); rAdmin(); }, b); break;
   case 'apCopy': copy(b.dataset.v, 'Copiado'); break;
   case 'buyOk': act(async () => { const o = await api('POST', `/shop/${mt.id}/order`); close(); convsLoaded = false; toast('Pedido enviado ao vendedor'); go('conversa/' + o.conv_id); }, b); break;
   case 'oRel': sheet(`<h3>${b.dataset.sv ? 'Confirmar a monitoria?' : 'Liberar o acesso?'}</h3><p class="mut">${b.dataset.sv ? 'Confirme depois de combinar o horário e receber o pagamento.' : 'Confirme só depois de receber o pagamento. O comprador recebe o material na hora e isso não pode ser desfeito.'}</p><button class="btn w" data-a="oAct" data-k="release" data-id="${id}">${ic('check', 18)}${b.dataset.sv ? 'Confirmar monitoria' : 'Já recebi, liberar acesso'}</button><button class="btn gh w" data-a="closeSheet">Ainda não</button>`); break;
@@ -1190,7 +1211,7 @@ document.addEventListener('input', e => {
   if (t.id === 'auq') { clearTimeout(bqT); bqT = setTimeout(() => admUsers(t.value), 250); }
   if (t.id === 'mq') { clearTimeout(bqT); bqT = setTimeout(() => admUsers(t.value, '#mL', true), 250); }
   if (t.id === 'shq') { clearTimeout(shqT); shqT = setTimeout(() => { shQ = t.value.trim(); shLoaded = false; if (CUR === 'loja' && shTab === 'x') shExplore(); }, 300); }
-  if (t.id === 'anPr') t.value = dots(t.value);
+  if (t.id === 'anPr') { t.value = dots(t.value); an.price = digits(t.value); const f = $('#anFee'); if (f) f.textContent = feeH(); }
 });
 $('#cbar').addEventListener('submit', e => { e.preventDefault(); const i = $('#cin'), v = i.value.trim(); if (!v) return; i.value = ''; i.focus(); sendMsg(v); });
 $('#lgForm').addEventListener('submit', submitLogin);

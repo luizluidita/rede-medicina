@@ -105,11 +105,15 @@ async function fixMessages(list) {
 // Pagamento pelo app: Edge Function "pagamento" (fala com o Pagopar).
 async function payFn(body) {
   if (!sb) return rpc('x');
-  const { data, error } = await sb.functions.invoke('pagamento', { body });
+  const offline = () => new ApiError('Sem conexão com o servidor. Confira sua internet e tente de novo.', 0);
+  let res;
+  try { res = await sb.functions.invoke('pagamento', { body }); } catch { throw offline(); }
+  const { data, error } = res;
   if (error) {
     let msg = '', st = 500;
     try { const r = error.context; st = r.status; msg = (await r.json()).error; } catch { /* sem corpo */ }
-    if (!msg && /Failed to send|fetch/i.test(error.message || '')) msg = 'O pagamento pelo app ainda não foi instalado no servidor (função "pagamento").';
+    if (!msg && (navigator.onLine === false || /fetch|network/i.test(error.message || ''))) throw offline();
+    if (!msg && /Failed to send/i.test(error.message || '')) msg = 'O pagamento pelo app ainda não foi instalado no servidor (função "pagamento").';
     throw new ApiError(msg || pt(error), st === 401 ? 401 : st);
   }
   return data;
@@ -254,7 +258,8 @@ const routes = [
   ['POST', /^\/wallet\/payout$/, (m, b) => rpc('wallet_payout', { p: b })],
   ['POST', /^\/wallet\/payouts\/(\d+)\/cancel$/, ([, id]) => rpc('wallet_payout_cancel', { p_id: +id })],
   ['GET', /^\/admin\/wallet$/, () => rpc('admin_wallet')],
-  ['POST', /^\/admin\/payouts\/(\d+)\/(paid|rejected)$/, ([, id, a], b) => rpc('admin_payout_set', { p_id: +id, p_action: a, p_note: b.note || '' })],
+  ['POST', /^\/admin\/pay-issues\/(\d+)\/done$/, ([, id]) => rpc('admin_pay_issue_done', { p_id: +id })],
+  ['POST', /^\/admin\/payouts\/(\d+)\/(processing|paid|rejected)$/, ([, id, a], b) => rpc('admin_payout_set', { p_id: +id, p_action: a, p_note: b.note || '' })],
   ['POST', /^\/admin\/pay-settings$/, (m, b) => rpc('admin_pay_settings', { p: b })],
 
   // Moderação

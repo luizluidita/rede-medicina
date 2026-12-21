@@ -77,7 +77,8 @@ export function makeHandler(env, fetchFn) {
   }
   async function apply(hash, r) {
     return rpc('_pay_update', {
-      p_hash: hash, p_paid: r.pagado === true, p_cancelled: r.cancelado === true,
+      // Só true/false explícitos contam: campo faltando não libera nem estorna.
+      p_hash: hash, p_paid: r.pagado === true ? true : r.pagado === false ? false : null, p_cancelled: r.cancelado === true,
       p_amount: Math.round(Number(r.monto) || 0), p_method: clean(r.forma_pago, 80),
       p_raw: { pagado: r.pagado, cancelado: r.cancelado, monto: r.monto, forma_pago: r.forma_pago, fecha_pago: r.fecha_pago, numero_pedido: r.numero_pedido },
     });
@@ -153,7 +154,9 @@ export function makeHandler(env, fetchFn) {
     if (await sha1(env.PAGOPAR_PRIVATE_KEY + r.hash_pedido) !== r.token) return fail('Token não confere.', 403);
     const real = await consult(r.hash_pedido);
     if (!real) return fail('Pedido não encontrado no Pagopar.', 502);
-    await apply(r.hash_pedido, real);
+    const res = await apply(r.hash_pedido, real);
+    // Código desconhecido: responde erro para o Pagopar reenviar (fica registrado no painel para conferir).
+    if (res && res.ok === false && res.reason === 'unknown') return fail('Pedido ainda não reconhecido.', 409);
     // O Pagopar espera receber de volta o mesmo "resultado" com status 200.
     return new Response(JSON.stringify(b.resultado), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }

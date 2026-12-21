@@ -58,6 +58,12 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await buyer.evaluate(() => { location.hash = 'material/4'; }); await buyer.waitForSelector('#mtB [data-a="payCancel"]');
   await shot(buyer, '7-pagamento-pendente');
 
+  S('anunciar mostra a comissão');
+  await seller.evaluate(() => { location.hash = 'anunciar'; }); await seller.waitForSelector('#anPr');
+  await seller.fill('#anPr', '40000'); await seller.dispatchEvent('#anPr', 'input');
+  await seller.waitForFunction(() => /Você recebe 80% \(Gs\. 32\.000\)/.test(document.querySelector('#anFee').textContent));
+  await shot(seller, '7b-anunciar-comissao');
+  await seller.evaluate(() => { location.hash = 'feed'; }); await seller.waitForSelector('#s-feed:not([hidden])');
   S('vendedor vê saldo a liberar');
   await seller.evaluate(() => { location.hash = 'loja/vendas'; }); await seller.waitForSelector('#shL .wlr');
   assert.ok(/Gs\. 20\.000 a liberar/.test(await seller.textContent('#shL .wlr')), 'venda de 25.000 com 20% de comissão');
@@ -77,8 +83,13 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await shot(seller, '11-saque-em-andamento');
 
   S('admin transfere e marca como pago');
-  await adm.click('#atB [data-k="pag"]'); await adm.waitForSelector('#admC [data-a="apPaid"]');
+  await adm.click('#atB [data-k="pag"]'); await adm.waitForSelector('#admC [data-a="apProc"]');
+  assert.ok(!/lucas@pix\.com/.test(await adm.textContent('#admC')), 'dados só aparecem ao começar a transferência');
+  await adm.click('#admC [data-a="apProc"]'); await adm.waitForSelector('#admC [data-a="apPaid"]');
   assert.ok(/lucas@pix\.com/.test(await adm.textContent('#admC')));
+  await seller.evaluate(() => { location.hash = 'loja'; }); await seller.waitForSelector('#s-loja:not([hidden])');
+  await seller.evaluate(() => { location.hash = 'carteira'; }); await seller.waitForSelector('#wlC .box');
+  assert.strictEqual(await seller.locator('#wlC [data-a="wlCancel"]').count(), 0, 'vendedor não cancela durante a transferência');
   await shot(adm, '12-admin-saque');
   await adm.click('#admC [data-a="apPaid"]'); await adm.fill('#apN', 'Pix enviado'); await adm.click('[data-a="apSet"]');
   await adm.waitForSelector('#admC .wle .os.ok');

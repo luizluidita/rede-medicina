@@ -195,6 +195,8 @@ create table if not exists public.orders (
 );
 create unique index if not exists orders_one_open on public.orders(listing_id, buyer_id) where status <> 'cancelled';
 create index if not exists orders_seller on public.orders(seller_id, status);
+-- Venda paga pelo app que o vendedor ainda não viu (bolinha em Vendas).
+alter table public.orders add column if not exists seller_seen boolean not null default true;
 create index if not exists orders_buyer on public.orders(buyer_id);
 create table if not exists public.listing_reviews (
   order_id bigint primary key references public.orders(id),
@@ -239,7 +241,7 @@ create table if not exists public.payouts (
   amount bigint not null check (amount > 0),
   method text not null check (method in ('pix','banco','carteira')),
   dest_enc bytea,
-  status text not null default 'requested' check (status in ('requested','paid','rejected','cancelled')),
+  status text not null default 'requested' check (status in ('requested','processing','paid','rejected','cancelled')),
   admin_note text not null default '',
   user_seen boolean not null default true,
   created_at bigint not null,
@@ -247,6 +249,19 @@ create table if not exists public.payouts (
   done_by uuid
 );
 create index if not exists payouts_user on public.payouts(user_id, id);
+alter table public.payouts drop constraint if exists payouts_status_check;
+alter table public.payouts add constraint payouts_status_check check (status in ('requested','processing','paid','rejected','cancelled'));
+-- Avisos do Pagopar que precisam ser conferidos à mão (código desconhecido, valor menor).
+create table if not exists public.pay_issues (
+  id bigint generated always as identity primary key,
+  hash text not null,
+  reason text not null,
+  amount bigint,
+  raw jsonb,
+  resolved boolean not null default false,
+  created_at bigint not null,
+  unique (hash, reason)
+);
 create index if not exists payouts_status on public.payouts(status);
 -- Extrato do vendedor: o saldo é a soma. Venda entra (já sem a comissão) e fica
 -- "a liberar" até available_at; saque sai na hora; estorno tira o valor de volta.
@@ -275,7 +290,7 @@ create unique index if not exists conversations_pair on public.conversations (a_
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','posts','poll_options','poll_votes','reactions','fofocas','comments','reports','saved','conversations','messages','settings','audit_log','listings','orders','listing_reviews','listing_reports','payments','payouts','wallet_entries'] loop
+  foreach t in array array['profiles','posts','poll_options','poll_votes','reactions','fofocas','comments','reports','saved','conversations','messages','settings','audit_log','listings','orders','listing_reviews','listing_reports','payments','payouts','wallet_entries','pay_issues'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -510,6 +525,7 @@ begin
       (select count(*) from (select 1 from listings l where l.id > p_shop_seen and l.user_id <> me.id and _listing_open(l) limit 99) x) end,
     'shop_orders', (select count(*) from orders where seller_id = me.id and status = 'pending' and payment_method = 'direct'),
     'shop_released', (select count(*) from orders where buyer_id = me.id and status = 'released' and not buyer_seen),
+    'shop_sold', (select count(*) from orders where seller_id = me.id and status = 'released' and not seller_seen),
     'wallet_news', (select count(*) from payouts where user_id = me.id and not user_seen));
 end $$;
 
@@ -1007,6 +1023,7 @@ begin
     'cover', l.cover_path, 'rating', _rating(l.id, null), 'mine', mine, 'status', l.status, 'hidden', l.hidden,
     'service', l.category = 'monitoria', 'has_file', l.file_path is not null, 'has_link', l.link_url is not null,
     'my_order', case when o.id is null then null else jsonb_build_object('id', o.id, 'status', o.status, 'conv_id', o.conv_id, 'method', o.payment_method,
+      'pay_waiting', exists(select 1 from payments y where y.order_id = o.id and y.status = 'waiting'),
       'reviewed', exists(select 1 from listing_reviews where order_id = o.id)) end,
     'created_at', l.created_at);
   if mine then
@@ -1187,8 +1204,8 @@ begin
   select * into l from listings where id = p_id and user_id = me.id and status <> 'removed';
   if l.id is null then perform _fail('Anúncio não encontrado.'); end if;
   update listings set status = 'removed', updated_at = _now() where id = l.id;  -- quem já comprou continua com acesso
-  for o in select * from orders where listing_id = l.id and status = 'pending' loop
-    update orders set status = 'cancelled', cancelled_by = 'seller', cancelled_at = _now() where id = o.id;
+  for o in select * from orders where listing_id = l.id and status = 'pending' for update loop
+    update orders set status = 'cancelled', cancelled_by = 'seller', cancelled_at = _now() where id = o.id and status = 'pending';
     perform _order_note(o, me.id, 'Pedido cancelado: o anúncio “' || l.title || '” foi encerrado.');
   end loop;
   return jsonb_build_object('ok', true);
@@ -1248,7 +1265,7 @@ language plpgsql security definer set search_path = public as $$
 declare l listings;
 begin
   select * into l from listings where id = o.listing_id;
-  update orders set status = 'released', released_at = _now(), buyer_seen = false, payment_method = p_method, payment_ref = p_ref,
+  update orders set status = 'released', released_at = _now(), buyer_seen = false, seller_seen = p_method = 'direct', payment_method = p_method, payment_ref = p_ref,
     payment_status = case when p_method = 'direct' then 'confirmed_by_seller' else 'paid' end
   where id = o.id and status = 'pending' returning * into o;
   if o.id is null then perform _fail('Este pedido já foi concluído ou cancelado.'); end if;
@@ -1261,7 +1278,7 @@ end $$;
 create or replace function public.shop_order_action(p_order bigint, p_action text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); o orders; l listings;
 begin
-  select * into o from orders where id = p_order and (buyer_id = me.id or seller_id = me.id);
+  select * into o from orders where id = p_order and (buyer_id = me.id or seller_id = me.id) for update;
   if o.id is null then perform _fail('Pedido não encontrado.'); end if;
   select * into l from listings where id = o.listing_id;
   if o.status <> 'pending' then perform _fail('Este pedido já foi concluído ou cancelado.'); end if;
@@ -1271,10 +1288,10 @@ begin
   if p_action = 'release' and o.seller_id = me.id then
     o := _release_order(o, 'direct', null);
   elsif p_action = 'refuse' and o.seller_id = me.id then
-    update orders set status = 'cancelled', cancelled_by = 'seller', cancelled_at = _now() where id = o.id returning * into o;
+    update orders set status = 'cancelled', cancelled_by = 'seller', cancelled_at = _now() where id = o.id and status = 'pending' returning * into o;
     perform _order_note(o, me.id, 'O vendedor recusou o pedido de “' || l.title || '”.');
   elsif p_action = 'cancel' and o.buyer_id = me.id then
-    update orders set status = 'cancelled', cancelled_by = 'buyer', cancelled_at = _now() where id = o.id returning * into o;
+    update orders set status = 'cancelled', cancelled_by = 'buyer', cancelled_at = _now() where id = o.id and status = 'pending' returning * into o;
     perform _order_note(o, me.id, 'O comprador cancelou o pedido de “' || l.title || '”.');
   else perform _fail('Ação não permitida.'); end if;
   return _order(o, me);
@@ -1290,7 +1307,7 @@ begin
     update orders set buyer_seen = true where buyer_id = me.id and not buyer_seen;
     return out;
   elsif p_kind = 'sales' then
-    return jsonb_build_object(
+    out := jsonb_build_object(
       'orders', coalesce((select jsonb_agg(_order(o, me) order by (o.status = 'pending') desc, o.id desc)
         from (select * from orders where seller_id = me.id and (status = 'released' or (status = 'pending' and payment_method = 'direct'))
           order by (status = 'pending') desc, id desc limit 100) o), '[]'),
@@ -1298,6 +1315,8 @@ begin
         from (select * from listings where user_id = me.id and status <> 'removed' order by id desc limit 100) l), '[]'),
       'rating', (select jsonb_build_object('avg', coalesce(round(avg(stars)::numeric, 1), 0), 'count', count(*)) from listing_reviews where seller_id = me.id),
       'total', (select count(*) from orders where seller_id = me.id and status = 'released'));
+    update orders set seller_seen = true where seller_id = me.id and not seller_seen;
+    return out;
   end if;
   perform _fail('Lista inválida.');
 end $$;
@@ -1359,8 +1378,8 @@ begin
   elsif p_action = 'restore' then update listings set hidden = false, hidden_reason = '', reviewed = true where id = l.id; update listing_reports set status = 'closed' where listing_id = l.id;
   elsif p_action = 'remove' then
     update listings set status = 'removed', updated_at = _now() where id = l.id; update listing_reports set status = 'closed' where listing_id = l.id;
-    for o in select * from orders where listing_id = l.id and status = 'pending' loop
-      update orders set status = 'cancelled', cancelled_by = 'moderation', cancelled_at = _now() where id = o.id;
+    for o in select * from orders where listing_id = l.id and status = 'pending' for update loop
+      update orders set status = 'cancelled', cancelled_by = 'moderation', cancelled_at = _now() where id = o.id and status = 'pending';
       perform _order_note(o, o.buyer_id, 'Pedido cancelado: o anúncio “' || l.title || '” foi removido pela moderação.');
     end loop;
   else perform _fail('Ação inválida.'); end if;
@@ -1426,7 +1445,10 @@ end $$;
 create or replace function public._pay_set_hash(p_payment bigint, p_hash text) returns jsonb language plpgsql security definer set search_path = public as $$
 begin
   if coalesce(p_hash, '') !~ '^[A-Za-z0-9_-]{8,200}$' then perform _fail('Código de pagamento inválido.'); end if;
-  update payments set hash = p_hash, status = 'waiting', updated_at = _now() where id = p_payment and status = 'created';
+  -- Grava o código mesmo se a tentativa já foi trocada por outra (dois toques em Pagar):
+  -- se esse código for pago, o pagamento continua sendo reconhecido.
+  update payments set hash = p_hash, status = case when status = 'created' then 'waiting' else status end, updated_at = _now()
+    where id = p_payment and hash is null;
   if not found then perform _fail('Pagamento não encontrado.'); end if;
   return jsonb_build_object('ok', true);
 end $$;
@@ -1435,10 +1457,13 @@ end $$;
 -- Pode ser chamada várias vezes para o mesmo pagamento sem duplicar nada.
 create or replace function public._pay_update(p_hash text, p_paid boolean, p_cancelled boolean, p_amount bigint, p_method text, p_raw jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare pay payments; o orders; l listings; cid bigint; net bigint;
+declare pay payments; o orders; other orders; l listings; cid bigint; net bigint; v_avail bigint;
 begin
   select * into pay from payments where hash = p_hash for update;
-  if pay.id is null then return jsonb_build_object('ok', false, 'reason', 'unknown'); end if;
+  if pay.id is null then
+    insert into pay_issues(hash, reason, amount, raw, created_at) values (left(p_hash, 200), 'unknown', p_amount, p_raw, _now()) on conflict (hash, reason) do nothing;
+    return jsonb_build_object('ok', false, 'reason', 'unknown');
+  end if;
   select * into o from orders where id = pay.order_id for update;
   select * into l from listings where id = o.listing_id;
   net := pay.amount - pay.fee;
@@ -1446,15 +1471,32 @@ begin
     if pay.status in ('paid','duplicate') then return jsonb_build_object('ok', true, 'status', pay.status); end if;
     if coalesce(p_amount, 0) < pay.amount then
       update payments set raw = p_raw, updated_at = _now() where id = pay.id;
+      insert into pay_issues(hash, reason, amount, raw, created_at) values (p_hash, 'amount', p_amount, p_raw, _now()) on conflict (hash, reason) do nothing;
       perform _log(o.buyer_id, 'pay_amount_mismatch', pay.id::text);
       return jsonb_build_object('ok', false, 'reason', 'amount');
     end if;
-    if o.status = 'cancelled' and not exists(select 1 from orders where listing_id = o.listing_id and buyer_id = o.buyer_id and status <> 'cancelled') then
-      update orders set status = 'pending', cancelled_by = '', cancelled_at = null where id = o.id returning * into o;
+    if o.status = 'cancelled' and (o.cancelled_by = 'moderation' or l.hidden) then
+      -- Anúncio tirado do ar pela moderação: não libera; fica para a administração devolver.
+      update payments set status = 'duplicate', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+      perform _log(o.buyer_id, 'pay_refund_moderated', pay.id::text);
+      return jsonb_build_object('ok', true, 'status', 'duplicate');
+    end if;
+    if o.status = 'cancelled' then
+      -- Pagou um código de um pedido já cancelado: vale para o pedido em aberto do mesmo
+      -- material, se houver; senão o pedido cancelado volta a valer.
+      select * into other from orders where listing_id = o.listing_id and buyer_id = o.buyer_id and status <> 'cancelled' for update;
+      if other.id is null then
+        update orders set status = 'pending', cancelled_by = '', cancelled_at = null where id = o.id returning * into o;
+      elsif other.status = 'pending' then
+        o := other;
+        update payments set order_id = o.id where id = pay.id returning * into pay;
+      else
+        o := other;
+      end if;
     end if;
     if o.status <> 'pending' then
-      -- Pagou duas vezes (ou o pedido já foi concluído): fica para a administração devolver.
-      update payments set status = 'duplicate', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+      -- Já tinha acesso (pagou duas vezes): fica para a administração devolver.
+      update payments set status = 'duplicate', order_id = o.id, paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
       perform _log(o.buyer_id, 'pay_duplicate', pay.id::text);
       return jsonb_build_object('ok', true, 'status', 'duplicate');
     end if;
@@ -1468,10 +1510,27 @@ begin
     values (o.seller_id, 'sale', net, o.id, _now() + _setting_int('shop_hold_days', 7) * 86400000, _now());
     return jsonb_build_object('ok', true, 'status', 'paid');
   end if;
-  if pay.status = 'paid' then
-    -- Estorno: o acesso é encerrado e o valor sai do saldo do vendedor.
+  -- Daqui para baixo só com "não pago" explícito (p_paid = false), nunca com campo faltando.
+  if p_paid is false and pay.status = 'duplicate' then
     update payments set status = 'reversed', raw = p_raw, updated_at = _now() where id = pay.id;
-    insert into wallet_entries(user_id, kind, amount, order_id, available_at, created_at) values (o.seller_id, 'reversal', -net, o.id, _now(), _now());
+    return jsonb_build_object('ok', true, 'status', 'reversed');
+  end if;
+  if p_paid is false and pay.status = 'paid' and exists(select 1 from payments where order_id = o.id and id <> pay.id and status = 'duplicate') then
+    -- Pagou duas vezes e o primeiro foi devolvido: o segundo passa a valer, acesso e saldo continuam.
+    update payments set status = 'reversed', raw = p_raw, updated_at = _now() where id = pay.id;
+    update payments set status = 'paid', updated_at = _now()
+      where id = (select id from payments where order_id = o.id and id <> pay.id and status = 'duplicate' order by id limit 1);
+    update orders set payment_ref = (select hash from payments where order_id = o.id and status = 'paid' order by id desc limit 1) where id = o.id;
+    perform _log(o.buyer_id, 'pay_reversed_kept', pay.id::text);
+    return jsonb_build_object('ok', true, 'status', 'reversed');
+  end if;
+  if p_paid is false and pay.status = 'paid' then
+    -- Estorno: o acesso é encerrado e o valor sai do saldo do vendedor. Se a venda ainda
+    -- estava "a liberar", o débito também fica "a liberar" (não mexe no disponível).
+    update payments set status = 'reversed', raw = p_raw, updated_at = _now() where id = pay.id;
+    select max(available_at) into v_avail from wallet_entries where order_id = o.id and kind = 'sale';
+    insert into wallet_entries(user_id, kind, amount, order_id, available_at, created_at)
+      values (o.seller_id, 'reversal', -net, o.id, greatest(_now(), coalesce(v_avail, 0)), _now());
     update orders set status = 'cancelled', cancelled_by = 'payment', cancelled_at = _now(), payment_status = 'reversed' where id = o.id and status = 'released';
     perform _order_note(o, o.buyer_id, 'O pagamento de “' || l.title || '” foi estornado e o acesso foi encerrado.');
     perform _log(o.buyer_id, 'pay_reversed', pay.id::text);
@@ -1544,7 +1603,7 @@ begin
   out := _wallet(me.id) || jsonb_build_object(
     'pay_online', _pay_online(),
     'fee_percent', _setting_int('shop_fee_percent', 0), 'hold_days', _setting_int('shop_hold_days', 7), 'min_payout', _setting_int('shop_min_payout', 50000),
-    'open_payout', (select _payout(x, false) from payouts x where user_id = me.id and status = 'requested' order by id desc limit 1),
+    'open_payout', (select _payout(x, false) from payouts x where user_id = me.id and status in ('requested','processing') order by id desc limit 1),
     'last_dest', case when last.id is null then null else jsonb_build_object('method', last.method, 'dest', nullif(_dec(last.dest_enc), '')::jsonb) end,
     'payouts', coalesce((select jsonb_agg(_payout(x, false) order by x.id desc) from (select * from payouts where user_id = me.id order by id desc limit 30) x), '[]'),
     'entries', coalesce((select jsonb_agg(jsonb_build_object('id', e.id, 'kind', e.kind, 'amount', e.amount, 'available_at', e.available_at, 'created_at', e.created_at,
@@ -1559,7 +1618,7 @@ declare me profiles := _me(); v_amount bigint; m text := coalesce(p->>'method', 
 begin
   perform _need_terms(me);
   perform 1 from profiles where id = me.id for update;  -- um pedido de saque por vez
-  if exists(select 1 from payouts where user_id = me.id and status = 'requested') then
+  if exists(select 1 from payouts where user_id = me.id and status in ('requested','processing')) then
     perform _fail('Você já tem um saque em andamento. Aguarde a transferência.');
   end if;
   begin v_amount := (p->>'amount')::bigint; exception when others then v_amount := null; end;
@@ -1577,7 +1636,7 @@ create or replace function public.wallet_payout_cancel(p_id bigint) returns json
 declare me profiles := _me(); po payouts;
 begin
   update payouts set status = 'cancelled', done_at = _now() where id = p_id and user_id = me.id and status = 'requested' returning * into po;
-  if po.id is null then perform _fail('Este saque não pode mais ser cancelado.'); end if;
+  if po.id is null then perform _fail('A administração já está fazendo a transferência deste saque; ele não pode mais ser cancelado.'); end if;
   insert into wallet_entries(user_id, kind, amount, payout_id, available_at, created_at) values (me.id, 'payout_back', po.amount, po.id, _now(), _now());
   return wallet_get();
 end $$;
@@ -1594,29 +1653,54 @@ begin
       'fees', (select coalesce(sum(fee), 0) from payments where status = 'paid'),
       'sales', (select count(*) from payments where status = 'paid'),
       'balances', (select coalesce(sum(amount), 0) from wallet_entries),
-      'requested', (select coalesce(sum(amount), 0) from payouts where status = 'requested'),
+      'requested', (select coalesce(sum(amount), 0) from payouts where status in ('requested','processing')),
       'paid_out', (select coalesce(sum(amount), 0) from payouts where status = 'paid'),
       'duplicates', (select count(*) from payments where status = 'duplicate')),
-    'payouts', coalesce((select jsonb_agg(_payout(x, true) || jsonb_build_object('user', _user(u, me) || jsonb_build_object('email', u.email))
-        order by (x.status = 'requested') desc, x.id desc)
-      from (select * from payouts order by (status = 'requested') desc, id desc limit 60) x join profiles u on u.id = x.user_id), '[]'),
+    'payouts', coalesce((select jsonb_agg(_payout(x, true) || jsonb_build_object('user', _user(u, me) || jsonb_build_object('email', u.email),
+          'balance', (_wallet(x.user_id)->>'available')::bigint)
+        order by (x.status in ('requested','processing')) desc, x.id desc)
+      from (select * from payouts order by (status in ('requested','processing')) desc, id desc limit 60) x join profiles u on u.id = x.user_id), '[]'),
+    'issues', coalesce((select jsonb_agg(jsonb_build_object('id', i.id, 'hash', i.hash, 'reason', i.reason, 'amount', i.amount, 'created_at', i.created_at,
+        'expected', (select amount from payments where hash = i.hash)) order by i.id desc)
+      from pay_issues i where not i.resolved), '[]'),
     'payments', coalesce((select jsonb_agg(jsonb_build_object('id', y.id, 'amount', y.amount, 'fee', y.fee, 'status', y.status, 'method', y.method,
         'hash', y.hash, 'created_at', y.created_at, 'paid_at', y.paid_at, 'title', l.title) order by y.id desc)
       from (select * from payments where status in ('paid','reversed','duplicate') order by id desc limit 40) y
       join orders o on o.id = y.order_id join listings l on l.id = o.listing_id), '[]'));
 end $$;
 
+-- Saque: "processing" (vou transferir agora: o vendedor não cancela mais) > "paid" (já transferi),
+-- ou "rejected" (o valor volta ao saldo).
 create or replace function public.admin_payout_set(p_id bigint, p_action text, p_note text default '') returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _admin(); po payouts; n text := _clip(p_note, 300, 'A observação');
+declare me profiles := _admin(); po payouts; n text := _clip(p_note, 300, 'A observação'); bal bigint;
 begin
-  if p_action not in ('paid','rejected') then perform _fail('Ação inválida.'); end if;
-  update payouts set status = p_action, admin_note = n, done_at = _now(), done_by = me.id, user_seen = false
-    where id = p_id and status = 'requested' returning * into po;
-  if po.id is null then perform _fail('Este saque já foi resolvido.'); end if;
+  if p_action not in ('processing','paid','rejected') then perform _fail('Ação inválida.'); end if;
+  select * into po from payouts where id = p_id for update;
+  if po.id is null then perform _fail('Saque não encontrado.'); end if;
+  if p_action = 'processing' and po.status <> 'requested' then perform _fail('Este saque não está mais aguardando.'); end if;
+  if p_action = 'paid' and po.status <> 'processing' then perform _fail('Toque em "Vou transferir agora" antes de transferir.'); end if;
+  if p_action = 'rejected' and po.status not in ('requested','processing') then perform _fail('Este saque já foi resolvido.'); end if;
+  if p_action = 'paid' then
+    bal := (_wallet(po.user_id)->>'available')::bigint;
+    if bal < 0 then perform _fail('O saldo deste vendedor ficou negativo (' || _gs(bal) || ') por um estorno. Recuse o saque ou ajuste o valor antes de transferir.'); end if;
+  end if;
+  if p_action = 'processing' then
+    update payouts set status = 'processing' where id = po.id returning * into po;
+  else
+    update payouts set status = p_action, admin_note = n, done_at = _now(), done_by = me.id, user_seen = false where id = po.id returning * into po;
+  end if;
   if p_action = 'rejected' then
     insert into wallet_entries(user_id, kind, amount, payout_id, available_at, created_at) values (po.user_id, 'payout_back', po.amount, po.id, _now(), _now());
   end if;
   perform _log(me.id, 'payout_' || p_action, po.id::text);
+  return admin_wallet();
+end $$;
+
+create or replace function public.admin_pay_issue_done(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _admin();
+begin
+  update pay_issues set resolved = true where id = p_id;
+  perform _log(me.id, 'pay_issue_done', p_id::text);
   return admin_wallet();
 end $$;
 

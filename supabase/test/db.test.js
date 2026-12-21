@@ -448,6 +448,10 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
   assert.strictEqual(aw.payouts[0].dest.key, 'vera@pix.com'); assert.strictEqual(aw.payouts[0].user.name, 'Vera Vendedora');
   assert.strictEqual(Number(aw.totals.fees), 20000); assert.strictEqual(Number(aw.totals.requested), 60000); assert.strictEqual(Number(aw.totals.duplicates), 1);
   await rejects(as(comp, 'admin_payout_set', w.open_payout.id, 'paid', ''), /Apenas/);
+  await rejects(as(admin, 'admin_payout_set', w.open_payout.id, 'paid', ''), /Vou transferir agora/);
+  aw = await as(admin, 'admin_payout_set', w.open_payout.id, 'processing', '');
+  assert.strictEqual(aw.payouts[0].status, 'processing');
+  await rejects(as(vend, 'wallet_payout_cancel', w.open_payout.id), /já está fazendo a transferência/);
   aw = await as(admin, 'admin_payout_set', w.open_payout.id, 'paid', 'Pix enviado');
   await rejects(as(admin, 'admin_payout_set', w.open_payout.id, 'rejected', ''), /já foi resolvido/);
   assert.strictEqual((await as(vend, 'ping', 0, 0)).wallet_news, 1);
@@ -457,6 +461,7 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
   // saque recusado ou cancelado devolve o valor
   w = await as(vend, 'wallet_get');
   // estorno: acesso encerrado e valor sai do saldo (pode ficar negativo)
+  assert.strictEqual((await svc('_pay_update', 'hash_aaaaaaaa1', false, false, 100000, 'Tarjeta', {})).status, 'reversed', 'repetido devolvido');
   const rev = await svc('_pay_update', 'hash_bbbbbbbb2', false, false, 100000, 'Tarjeta', {});
   assert.strictEqual(rev.status, 'reversed');
   assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null);
@@ -489,6 +494,112 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
   const o9 = await as(comp, 'shop_order', l9.id);
   assert.strictEqual(o9.id, b9.order_id); assert.strictEqual(o9.payment_method, 'direct'); assert.ok(o9.conv_id);
   assert.strictEqual((await as(vend, 'shop_order_action', o9.id, 'release')).status, 'released');
+});
+
+test('pagamento: código antigo pago, estorno com saque aberto, avisos para conferir, venda retida', async () => {
+  const sel = await signup('selma@t.com', 'Selma Vendedora'), cli = await signup('cleo@t.com', 'Cleo Compradora');
+  await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20, hold_days: 7, min_payout: 10000 });
+  const mk = (title, price) => as(sel, 'shop_save', { ...base, title, price });
+  const pay = async (lid, hash) => { const b = await svc('_pay_begin', lid, cli); await svc('_pay_set_hash', b.payment_id, hash); return b; };
+  const bal = async () => { const w = await as(sel, 'wallet_get'); return [Number(w.available), Number(w.held)]; };
+  // (2) gerou o código, cancelou, comprou de novo e pagou o PRIMEIRO código: acesso liberado
+  const la = await mk('Atlas de Neuro', 50000);
+  const p1 = await pay(la.id, 'hash_old_code_1');
+  await as(cli, 'shop_order_action', p1.order_id, 'cancel');
+  const p2 = await pay(la.id, 'hash_new_code_2');
+  assert.notStrictEqual(p2.order_id, p1.order_id);
+  assert.strictEqual((await svc('_pay_update', 'hash_old_code_1', true, false, 50000, 'Tarjeta', {})).status, 'paid');
+  assert.ok((await as(cli, 'shop_get', la.id)).access, 'pagou uma vez e tem acesso');
+  const rows = (await db.query('select hash, status, order_id from payments where hash in ($1, $2) order by hash', ['hash_new_code_2', 'hash_old_code_1'])).rows;
+  assert.deepStrictEqual(rows.map(r => [r.hash, r.status, Number(r.order_id)]), [['hash_new_code_2', 'cancelled', p2.order_id], ['hash_old_code_1', 'paid', p2.order_id]]);
+  assert.deepStrictEqual(await bal(), [0, 40000], 'crédito uma vez só');
+  // pagar o segundo código também: aí sim é repetido; devolvido no Pagopar vira "estornado"
+  const dup0 = Number((await as(admin, 'admin_wallet')).totals.duplicates);
+  assert.strictEqual((await svc('_pay_update', 'hash_new_code_2', true, false, 50000, 'Tarjeta', {})).status, 'duplicate');
+  assert.strictEqual(Number((await as(admin, 'admin_wallet')).totals.duplicates), dup0 + 1);
+  assert.strictEqual((await svc('_pay_update', 'hash_new_code_2', false, false, 50000, 'Tarjeta', {})).status, 'reversed');
+  assert.strictEqual(Number((await as(admin, 'admin_wallet')).totals.duplicates), dup0, 'alerta some depois de devolver');
+  assert.ok((await as(cli, 'shop_get', la.id)).access, 'devolver o repetido não tira o acesso');
+  // (3) o vendedor vê a venda nova pelo app (bolinha em Vendas) até abrir Vendas
+  assert.strictEqual((await as(sel, 'ping', 0, 0)).shop_sold, 1);
+  await as(sel, 'shop_mine', 'sales');
+  assert.strictEqual((await as(sel, 'ping', 0, 0)).shop_sold, 0);
+  // (7) resposta sem "pagado" não estorna nada
+  assert.strictEqual((await svc('_pay_update', 'hash_old_code_1', null, false, 50000, 'Tarjeta', {})).status, 'paid');
+  assert.ok((await as(cli, 'shop_get', la.id)).access);
+  // (4) pagou duas vezes e o PRIMEIRO foi devolvido: o segundo passa a valer
+  const lx = await mk('Resumo de Parasito', 20000);
+  const x1 = await pay(lx.id, 'hash_twice_one_1');
+  await svc('_pay_update', 'hash_twice_one_1', true, false, 20000, 'Tarjeta', {});
+  const x2 = await svc('_pay_begin', lx.id, cli).catch(e => e);
+  assert.ok(/já tem acesso/.test(x2.message), 'não deixa pagar de novo pelo app');
+  // segundo código gerado antes de o primeiro confirmar
+  const ly = await mk('Resumo de Micro', 20000);
+  await pay(ly.id, 'hash_twice_y_aa1'); await pay(ly.id, 'hash_twice_y_bb2');
+  await svc('_pay_update', 'hash_twice_y_aa1', true, false, 20000, 'Tarjeta', {});
+  assert.strictEqual((await svc('_pay_update', 'hash_twice_y_bb2', true, false, 20000, 'Tarjeta', {})).status, 'duplicate');
+  const held1 = (await bal())[1];
+  assert.strictEqual((await svc('_pay_update', 'hash_twice_y_aa1', false, false, 20000, 'Tarjeta', {})).status, 'reversed');
+  assert.ok((await as(cli, 'shop_get', ly.id)).access, 'acesso continua com o segundo pagamento');
+  assert.strictEqual((await bal())[1], held1, 'saldo do vendedor continua');
+  assert.strictEqual((await db.query("select status from payments where hash = 'hash_twice_y_bb2'")).rows[0].status, 'paid');
+  // (6) anúncio removido pela moderação: pagamento que chega depois fica para devolver
+  const lm = await mk('Material denunciado', 20000);
+  await pay(lm.id, 'hash_moderado_01');
+  await as(admin, 'admin_shop_moderate', lm.id, 'remove');
+  assert.strictEqual((await svc('_pay_update', 'hash_moderado_01', true, false, 20000, 'Tarjeta', {})).status, 'duplicate');
+  assert.strictEqual((await as(cli, 'shop_mine', 'purchases')).some(o => o.listing.id === lm.id && o.status === 'released'), false);
+  assert.strictEqual((await bal())[1], held1);
+  // cancelou o pedido e pagou depois, sem outro pedido: o pedido volta a valer
+  const lb = await mk('Resumo de Imunologia', 25000);
+  const p3 = await pay(lb.id, 'hash_cancel_pay3');
+  await as(cli, 'shop_order_action', p3.order_id, 'cancel');
+  assert.strictEqual((await svc('_pay_update', 'hash_cancel_pay3', true, false, 25000, 'Tarjeta', {})).status, 'paid');
+  assert.ok((await as(cli, 'shop_get', lb.id)).access);
+  await rejects(as(cli, 'shop_order_action', p3.order_id, 'cancel'), /já foi concluído/);
+  // (5) dois toques em Pagar: o código da primeira tentativa continua valendo
+  const lc = await mk('Mapas de Farmaco II', 30000);
+  const t1 = await svc('_pay_begin', lc.id, cli), t2 = await svc('_pay_begin', lc.id, cli);
+  await svc('_pay_set_hash', t2.payment_id, 'hash_double_tap_b');
+  await svc('_pay_set_hash', t1.payment_id, 'hash_double_tap_a');
+  assert.strictEqual((await svc('_pay_update', 'hash_double_tap_a', true, false, 30000, 'Tarjeta', {})).status, 'paid');
+  // (5) código desconhecido e valor menor ficam para conferir no painel
+  assert.strictEqual((await svc('_pay_update', 'hash_nunca_visto', true, false, 9000, 'Tarjeta', {})).reason, 'unknown');
+  await svc('_pay_update', 'hash_nunca_visto', true, false, 9000, 'Tarjeta', {});
+  const ld = await mk('Questões de Clínica', 40000);
+  await pay(ld.id, 'hash_valor_menor');
+  assert.strictEqual((await svc('_pay_update', 'hash_valor_menor', true, false, 1000, 'Tarjeta', {})).reason, 'amount');
+  let aw = await as(admin, 'admin_wallet');
+  const mine = aw.issues.filter(i => /nunca_visto|valor_menor/.test(i.hash));
+  assert.deepStrictEqual(mine.map(i => [i.reason, i.hash]).sort(), [['amount', 'hash_valor_menor'], ['unknown', 'hash_nunca_visto']]);
+  assert.strictEqual(Number(mine.find(i => i.reason === 'amount').expected), 40000);
+  const n0 = aw.issues.length;
+  aw = await as(admin, 'admin_pay_issue_done', mine[0].id);
+  assert.strictEqual(aw.issues.length, n0 - 1);
+  await rejects(as(cli, 'admin_pay_issue_done', mine[1].id), /Apenas/);
+  // (6) estorno de venda ainda retida não mexe no disponível
+  await ageEntries(sel);
+  const [avail0, held0] = await bal();
+  assert.strictEqual(held0, 0); assert.strictEqual(avail0, 40000 + 20000 + 24000 + 16000 + 16000);
+  const le = await mk('Resumo de Cardio', 60000);
+  await pay(le.id, 'hash_retida_rev1');
+  await svc('_pay_update', 'hash_retida_rev1', true, false, 60000, 'Tarjeta', {});
+  assert.deepStrictEqual(await bal(), [avail0, 48000]);
+  await svc('_pay_update', 'hash_retida_rev1', false, false, 60000, 'Tarjeta', {});
+  assert.deepStrictEqual(await bal(), [avail0, 0], 'disponível intacto, retido zerado');
+  // (1)+(4) saque em transferência: vendedor não cancela; estorno deixa saldo negativo e trava o "já transferi"
+  let w = await as(sel, 'wallet_payout', { amount: avail0, method: 'pix', dest: { holder: 'Selma Vendedora', key: 'selma@pix.com' } });
+  const po = w.open_payout.id;
+  await as(admin, 'admin_payout_set', po, 'processing', '');
+  await rejects(as(sel, 'wallet_payout_cancel', po), /não pode mais ser cancelado/);
+  await rejects(as(sel, 'wallet_payout', { amount: 10000, method: 'pix', dest: { holder: 'Selma Vendedora', key: 'selma@pix.com' } }), /em andamento/);
+  await svc('_pay_update', 'hash_old_code_1', false, false, 50000, 'Tarjeta', {});
+  aw = await as(admin, 'admin_wallet');
+  assert.strictEqual(Number(aw.payouts.find(x => x.id === po).balance), -40000, 'cartão do saque mostra o saldo');
+  await rejects(as(admin, 'admin_payout_set', po, 'paid', ''), /negativo/);
+  await as(admin, 'admin_payout_set', po, 'rejected', 'Estorno de uma venda');
+  assert.strictEqual((await bal())[0], avail0 - 40000);
+  await as(admin, 'admin_pay_settings', { pay_online: false, min_payout: 50000 });
 });
 
 // Edge Function "pagamento" de ponta a ponta: banco real (local) + Pagopar simulado.
@@ -564,6 +675,16 @@ test('Edge Function pagamento: começa, recebe aviso do Pagopar, confere token e
   assert.strictEqual(okHook.status, 200); assert.strictEqual(okHook.body[0].hash_pedido, hash, 'devolve o resultado ao Pagopar');
   assert.ok((await as(comp, 'shop_get', l.id)).access.file);
   assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + comp)).body.status, 'paid');
+  // código que o banco não conhece: erro para o Pagopar reenviar, e fica para conferir
+  pp.set('ppdesconhecido1', { hash_pedido: 'ppdesconhecido1', pagado: true, cancelado: false, monto: '9000.00', forma_pago: 'x', numero_pedido: '9' });
+  const unk = await call({ respuesta: true, resultado: [{ hash_pedido: 'ppdesconhecido1', pagado: true, token: await sha1(PRIV + 'ppdesconhecido1') }] });
+  assert.strictEqual(unk.status, 409);
+  assert.ok((await as(admin, 'admin_wallet')).issues.some(i => i.hash === 'ppdesconhecido1'));
+  // resposta do Pagopar sem o campo "pagado" não estorna
+  delete pp.get(hash).pagado;
+  assert.strictEqual((await call({ respuesta: true, resultado: [{ hash_pedido: hash, token: await sha1(PRIV + hash) }] })).status, 200);
+  assert.ok((await as(comp, 'shop_get', l.id)).access.file, 'continua com acesso');
+  pp.get(hash).pagado = true;
   // volta do Pagopar sem aviso automático: a consulta confirma sozinha
   const l2 = await as(vend, 'shop_save', { ...base, title: 'Resumo de Histologia', price: 20000 });
   const s2 = await call({ ...buyer, listing_id: l2.id }, 'tok-' + comp);

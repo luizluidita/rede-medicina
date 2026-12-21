@@ -9,6 +9,7 @@
 do $$
 declare demo uuid[];
 begin
+  drop schema if exists demo cascade;  -- funções da rodada diária (demo-agentes.sql)
   select coalesce(array_agg(id), '{}') into demo from auth.users where email like '%@exemplo.com';
   if array_length(demo, 1) is null then raise notice 'Não há exemplos para apagar.'; return; end if;
 

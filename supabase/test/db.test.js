@@ -394,6 +394,34 @@ test('alunos de teste: entram com conteúdo e saem sem tocar em conta real', asy
   await as(real, 'add_comment', feed[0].id, 'oi');
   const conv = await as(real, 'open_conversation', demo[0].id);
   await as(real, 'send_message', conv.id, 'oi', null);
+  // Rodada diária: alunos respondem uns aos outros e à pessoa real.
+  await db.query(sql('demo-agentes.sql'));
+  await db.query(sql('demo-agentes.sql'));
+  const meu = await as(real, 'create_post', { type: 'text', text: 'Alguém acordado?' });
+  const resumo = (await db.query('select demo.resumo() r')).rows[0].r;
+  assert.ok(resumo.includes(`#${meu.id} REAL:Pessoa`) && resumo.length < 9000, 'resumo curto: ' + resumo.length);
+  assert.ok(!resumo.includes('leandro: Alguém mais trava'), 'não mostra autor anônimo');
+  const rodada = j => db.query('select demo.rodada($1) r', [JSON.stringify(j)]);
+  await rejects(rodada({}), /contas de verdade/);
+  await db.query('update demo.limites set max_contas = 1000');
+  await rejects(rodada({ com: [['#' + meu.id, 'pessoa.real', 'oi']] }), /Aluno desconhecido/);
+  const r = (await rodada({
+    posts: [{ u: 'rafael', min: 180, t: '🩺 Questão do dia · FÁCIL\n\nTeste?', o: ['A', 'B', 'C'], ok: 1 }],
+    com: [['#' + meu.id, 'caio', 'Eu!'], ['n1', 'beatriz', 'Votei na B'], ['n1', 'rafael', 'Boa']],
+    chat: [['rafael+vinicius', 'rafael', 'Parabéns!'], ['caio+yasmin', 'caio', 'Me passa a tabela?'], ['caio+yasmin', 'yasmin', 'Passo']],
+  })).rows[0].r;
+  assert.deepStrictEqual(r, { posts: 1, comentarios: 3, mensagens: 3 });
+  assert.strictEqual((await as(real, 'list_comments', meu.id))[0].author.username, 'caio.menezes');
+  const q = (await as(real, 'feed', null)).posts[0];
+  assert.ok(q.poll.total >= 9 && q.up > 0);
+  await rejects(rodada({}), /já foi feita/);
+  await db.query("update demo.rodadas set em = now() - interval '1 day'; update demo.limites set max_rodadas = 1;");
+  await rejects(rodada({}), /já terminaram/);
+  await rejects((async () => { await db.query('begin'); await db.query('set local role authenticated'); try { await db.query('select demo.resumo()'); } finally { await db.query('rollback'); } })(), /permission denied/);
+  await as(real, 'delete_post', meu.id);
+  await db.query('delete from public.comments where post_id = $1', [meu.id]);
+  await db.query('delete from public.reactions where post_id = $1', [meu.id]);
+  await db.query('delete from public.posts where id = $1', [meu.id]);
   await db.query(sql('demo-remover.sql'));
   assert.deepStrictEqual(await snap(), before);
 });

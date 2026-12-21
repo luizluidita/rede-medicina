@@ -149,6 +149,10 @@ const S = n => console.log('· ' + n);
   assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#instB *')].every(x => x.getBoundingClientRect().right <= innerWidth)));
   await shot(pg, '7-tela-pequena');
 
+  await pg.context().close();
+  pg = await open(AND, { width: 360, height: 640 });
+  assert.ok(await banner(pg) && await pg.evaluate(() => document.querySelector('.cta').getBoundingClientRect().bottom <= innerHeight), 'botões de entrar à vista com o aviso aberto');
+
   assert.deepStrictEqual(errors, []);
   await browser.close();
   console.log('OK');

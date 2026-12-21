@@ -529,3 +529,5 @@ button.rad{border:0;width:100%;text-align:left;color:inherit;font-size:15px}
 .inst-h small{display:block;font-size:14px;color:var(--mut)}
 .inst-c{display:grid;gap:14px;background:var(--card);border-radius:20px;padding:14px}
 .steps em{display:inline-grid;vertical-align:-4px;margin-left:8px;color:var(--pink)}
+/* tela baixa com o aviso aberto: órbita menor para "Criar conta" e "Já tenho conta" continuarem à vista */
+.inst:not([hidden])~#s-inicio .stage{--S:clamp(150px,calc(100svh - 450px),min(86vw,370px))}

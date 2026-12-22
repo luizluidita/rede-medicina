@@ -89,7 +89,11 @@ async function listingBody(fd) {
   if (file && file.size) p.file = await upload('shop', rid(), file, false);
   return p;
 }
-const fixPost = p => { if (p && p.file) publicFile(p.file, 'posts'); return p; };
+const fixPost = p => {
+  if (p && p.file) publicFile(p.file, 'posts');
+  if (p && p.quiz && !p.quiz.ended) p.quiz.until = Date.now() + p.quiz.left; // pelo relógio do aparelho, sem depender de ele estar certo
+  return p;
+};
 const fixPosts = l => (l || []).map(fixPost);
 async function fixMessages(list) {
   const fs = list.filter(m => m.file && m.file.path);

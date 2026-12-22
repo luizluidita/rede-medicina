@@ -103,14 +103,26 @@ test('quiz: resposta escondida até responder, uma tentativa só', async () => {
   const p = await mk();
   assert.strictEqual(p.quiz.done, true); assert.strictEqual(p.quiz.options[1].correct, true); // autor vê
   let v = await as(bia, 'get_post', p.id);
-  assert.strictEqual(v.quiz.done, false); assert.strictEqual(v.quiz.explain, '');
-  assert.ok(v.quiz.options.every(o => !('correct' in o) && !('votes' in o)));
+  const closed = x => { assert.strictEqual(x.quiz.done, false); assert.strictEqual(x.quiz.explain, ''); assert.strictEqual(x.quiz.hits, null); assert.strictEqual(x.comments_open, false);
+    assert.ok(x.quiz.options.every(o => !('correct' in o) && !('votes' in o))); };
+  closed(v); assert.ok(Math.abs(v.quiz.left - 24 * 3600e3) < 60e3);
   assert.ok(!JSON.stringify(await as(bia, 'feed', null)).includes('Dispara mais'));
   await rejects(as(ana, 'vote', p.id, p.quiz.options[1].id), /já sabe/);
   v = await as(bia, 'vote', p.id, p.quiz.options[0].id);
-  assert.deepStrictEqual([v.quiz.done, v.quiz.total, v.quiz.hits, v.quiz.explain], [true, 1, 0, 'Dispara mais rápido.']);
+  closed(v); assert.deepStrictEqual([v.quiz.my_vote, v.quiz.total], [p.quiz.options[0].id, 1]); // respondeu, mas só vê o resultado no fim
   v = await as(bia, 'vote', p.id, p.quiz.options[1].id); // não dá para trocar
-  assert.strictEqual(v.quiz.my_vote, p.quiz.options[0].id); assert.strictEqual(v.quiz.hits, 0);
+  assert.strictEqual(v.quiz.my_vote, p.quiz.options[0].id);
+  for (const u of [ana, bia]) await rejects(as(u, 'add_comment', p.id, 'é o sinoatrial'), /quando o quiz terminar/);
+  await rejects(as(ana, 'set_comments_open', p.id, true), /quando o quiz terminar/);
+  // o tempo acaba: resposta para todos, comentários abertos e voto encerrado
+  await db.query('update posts set quiz_ends_at = _now() - 1 where id = $1', [p.id]);
+  v = await as(admin, 'vote', p.id, p.quiz.options[1].id);
+  assert.deepStrictEqual([v.quiz.ended, v.quiz.done, v.quiz.my_vote, v.quiz.total, v.quiz.hits, v.quiz.explain, v.comments_open], [true, true, null, 1, 0, 'Dispara mais rápido.', true]);
+  await as(bia, 'add_comment', p.id, 'agora sim');
+  const h1 = await mk({ comments_open: false }, { hours: 1 }); assert.ok(Math.abs(h1.quiz.left - 3600e3) < 60e3);
+  await db.query('update posts set quiz_ends_at = _now() - 1, removed = false where id = $1', [h1.id]);
+  assert.strictEqual((await as(bia, 'get_post', h1.id)).comments_open, false); // o autor preferiu sem comentários
+  await db.query('update posts set removed = true where id = $1', [h1.id]);
   assert.deepStrictEqual(await as(bia, 'quiz_used'), ['abcd-01']);
   await rejects(mk({}, { answer: null }), /resposta certa/);
   await rejects(mk({}, { answer: 3 }), /resposta certa/);

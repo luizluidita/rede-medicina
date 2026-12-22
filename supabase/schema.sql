@@ -79,6 +79,7 @@ alter table public.posts add column if not exists quiz_kind text not null defaul
 alter table public.posts add column if not exists quiz_level text not null default '';   -- facil, media, dificil ou vazio
 alter table public.posts add column if not exists quiz_explain text not null default ''; -- explicação que aparece depois de responder
 alter table public.posts add column if not exists quiz_ref text not null default '';     -- código da pergunta pronta (quiz/prontos.json)
+alter table public.posts add column if not exists quiz_ends_at bigint;                  -- fim do tempo: mostra a resposta e abre os comentários
 alter table public.poll_options add column if not exists correct boolean not null default false;
 create index if not exists posts_quiz_ref on public.posts(created_at) where quiz_ref <> '';
 create table if not exists public.poll_votes (
@@ -382,10 +383,14 @@ create or replace function public._file(path text, name text, size bigint, mime 
     'path', path, 'name', name, 'size', size, 'mime', mime, 'image', coalesce(mime, '') like 'image/%') end
 $$;
 
+-- Quiz ainda no tempo de responder (até lá, sem resposta certa e sem comentários).
+create or replace function public._quiz_running(p public.posts) returns boolean language sql volatile as
+$$ select p.type = 'quiz' and p.quiz_ends_at is not null and public._now() < p.quiz_ends_at $$;
+
 -- Monta a publicação como o usuário pode ver.
 create or replace function public._post(p public.posts, viewer public.profiles, moderation boolean default false) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare out jsonb; author profiles; up int; dn int; my int; fo int; myfo boolean; v_mine bigint; v_done boolean;
+declare out jsonb; author profiles; up int; dn int; my int; fo int; myfo boolean; v_mine bigint; v_done boolean; v_run boolean := _quiz_running(p);
 begin
   if p.hidden and not moderation then
     return jsonb_build_object('id', p.id, 'hidden', true, 'hidden_reason', p.hidden_reason, 'mine', p.user_id = viewer.id, 'created_at', p.created_at);
@@ -398,7 +403,7 @@ begin
     'id', p.id, 'type', p.type, 'text', p.text, 'created_at', p.created_at,
     'anon', p.anon, 'anon_faculty', case when p.anon then p.anon_faculty else '' end,
     'author', case when p.anon then null else _user(author, viewer) end,
-    'mine', p.user_id = viewer.id, 'comments_open', p.comments_open,
+    'mine', p.user_id = viewer.id, 'comments_open', p.comments_open and not v_run,
     'comment_count', (select count(*) from comments where post_id = p.id and not removed),
     'up', up, 'dn', dn, 'my', my, 'fofoca', fo, 'my_fofoca', myfo,
     'saved', exists(select 1 from saved where post_id = p.id and user_id = viewer.id),
@@ -413,18 +418,18 @@ begin
       'my_vote', (select option_id from poll_votes where post_id = p.id and user_id = viewer.id)));
   end if;
   if p.type = 'quiz' then
-    -- A resposta certa, a explicação e os votos só saem do banco para quem já respondeu, para o autor e para a moderação.
+    -- A resposta certa, a explicação e os votos só saem do banco quando o tempo acaba (antes, só para o autor e para a moderação).
     select option_id into v_mine from poll_votes where post_id = p.id and user_id = viewer.id;
-    v_done := v_mine is not null or p.user_id = viewer.id or moderation;
+    v_done := not v_run or p.user_id = viewer.id or moderation;
     out := out || jsonb_build_object('quiz', jsonb_build_object(
-      'kind', p.quiz_kind, 'level', p.quiz_level, 'done', v_done, 'my_vote', v_mine,
+      'kind', p.quiz_kind, 'level', p.quiz_level, 'done', v_done, 'ended', not v_run, 'left', case when v_run then greatest(p.quiz_ends_at - _now(), 0) else 0 end, 'will_open', p.comments_open, 'my_vote', v_mine,
       'explain', case when v_done then p.quiz_explain else '' end,
       'options', coalesce((select jsonb_agg(case when v_done
           then jsonb_build_object('id', o.id, 'label', o.label, 'correct', o.correct, 'votes', (select count(*) from poll_votes v where v.option_id = o.id))
           else jsonb_build_object('id', o.id, 'label', o.label) end order by o.pos)
         from poll_options o where o.post_id = p.id), '[]'::jsonb),
       'total', (select count(*) from poll_votes where post_id = p.id),
-      'hits', (select count(*) from poll_votes v join poll_options o on o.id = v.option_id where v.post_id = p.id and o.correct)));
+      'hits', case when v_done then (select count(*) from poll_votes v join poll_options o on o.id = v.option_id where v.post_id = p.id and o.correct) end));
   end if;
   return out;
 end $$;
@@ -597,7 +602,7 @@ begin
   if v_type = 'text' and v_text = '' then perform _fail('Escreva alguma coisa.'); end if;
   if v_type in ('photo','file') and (f is null or f->>'path' is null) then perform _fail(case when v_type = 'photo' then 'Escolha uma foto.' else 'Escolha um arquivo.' end); end if;
   if v_type = 'photo' and coalesce(f->>'mime', '') not like 'image/%' then perform _fail('Envie uma foto (JPG, PNG, WEBP ou GIF).'); end if;
-  insert into posts(user_id, type, text, anon, anon_faculty, comments_open, file_path, file_name, file_size, file_mime, quiz_kind, quiz_level, quiz_explain, quiz_ref, created_at)
+  insert into posts(user_id, type, text, anon, anon_faculty, comments_open, file_path, file_name, file_size, file_mime, quiz_kind, quiz_level, quiz_explain, quiz_ref, quiz_ends_at, created_at)
   values (me.id, v_type, v_text, v_anon,
     case when v_anon and coalesce((p->>'show_faculty')::boolean, false) then me.faculty else '' end,
     coalesce((p->>'comments_open')::boolean, not v_anon),
@@ -610,6 +615,7 @@ begin
     case when v_type = 'quiz' and z->>'level' in ('facil','media','dificil') then z->>'level' else '' end,
     v_exp,
     case when v_type = 'quiz' and z->>'ref' ~ '^(abcd|vf|foto|pistas)-[0-9]{1,4}$' then z->>'ref' else '' end,
+    case when v_type = 'quiz' then _now() + (case when z->>'hours' in ('1','6','24') then (z->>'hours')::int else 24 end) * 3600000::bigint end,
     _now())
   returning id into v_id;
   if v_type in ('poll','quiz') then
@@ -654,6 +660,7 @@ begin
   if p.type = 'quiz' then  -- quiz: uma resposta só, e o autor não responde o próprio
     if p.user_id = me.id then perform _fail('Você já sabe a resposta deste quiz.'); end if;
     if p.hidden then perform _fail('Publicação ocultada.'); end if;
+    if not _quiz_running(p) then return _post(p, me); end if;  -- o tempo acabou: devolve o resultado
     insert into poll_votes(post_id, user_id, option_id) values (p.id, me.id, p_option) on conflict (post_id, user_id) do nothing;
     return _post(p, me);
   end if;
@@ -681,6 +688,7 @@ create or replace function public.set_comments_open(p_id bigint, p_open boolean)
 declare me profiles := _me(); p posts := _get_post(p_id);
 begin
   if p.user_id <> me.id then perform _fail('Só o autor pode travar ou abrir os comentários.'); end if;
+  if _quiz_running(p) then perform _fail('Os comentários abrem quando o quiz terminar.'); end if;
   update posts set comments_open = p_open where id = p.id;
   return _post(_get_post(p.id), me);
 end $$;
@@ -700,6 +708,7 @@ create or replace function public.add_comment(p_id bigint, p_text text) returns 
 declare me profiles := _me(); p posts := _get_post(p_id); t text := _clip(p_text, 1000, 'O comentário');
 begin
   perform _need_terms(me);
+  if _quiz_running(p) then perform _fail('Os comentários abrem quando o quiz terminar.'); end if;
   if not p.comments_open or p.hidden then perform _fail('Os comentários desta publicação estão travados.'); end if;
   if t = '' then perform _fail('Escreva o comentário.'); end if;
   insert into comments(post_id, user_id, text, created_at) values (p.id, me.id, t, _now());

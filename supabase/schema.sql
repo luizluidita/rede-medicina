@@ -169,8 +169,8 @@ create table if not exists public.listings (
   title text not null,
   description text not null default '',
   subject text not null default '',
-  price bigint not null check (price > 0),
-  currency text not null default 'PYG',
+  price bigint not null check (price > 0), -- em centavos de real (2550 = R$ 25,50)
+  currency text not null default 'BRL',
   anon boolean not null default false,
   anon_faculty text not null default '',
   preview_text text not null default '',
@@ -196,7 +196,7 @@ create table if not exists public.orders (
   buyer_id uuid not null references public.profiles(id),
   seller_id uuid not null references public.profiles(id),
   price bigint not null,
-  currency text not null default 'PYG',
+  currency text not null default 'BRL',
   status text not null default 'pending' check (status in ('pending','released','cancelled')),
   cancelled_by text not null default '',
   payment_method text not null default 'direct',
@@ -292,7 +292,22 @@ create table if not exists public.wallet_entries (
   created_at bigint not null
 );
 create index if not exists wallet_entries_user on public.wallet_entries(user_id, id);
-insert into public.settings(key, value) values ('shop_fee_percent', '20'), ('shop_hold_days', '7'), ('shop_min_payout', '50000'), ('pay_online', 'off')
+-- Loja em reais: todo valor é guardado em centavos. Banco antigo (guaranis)
+-- é convertido uma vez só: Gs. 1100 = R$ 1,00, arredondado para real inteiro.
+alter table public.listings alter column currency set default 'BRL';
+alter table public.orders alter column currency set default 'BRL';
+do $$ begin
+  if not exists(select 1 from public.settings where key = 'shop_currency') then
+    if exists(select 1 from public.payments) or exists(select 1 from public.payouts) or exists(select 1 from public.wallet_entries) then
+      raise exception 'Há pagamentos em guaranis: converta à mão antes de passar a loja para reais.';
+    end if;
+    update public.listings set price = greatest(1, round(price / 1100.0)) * 100, currency = 'BRL' where currency = 'PYG';
+    update public.orders set price = greatest(1, round(price / 1100.0)) * 100, fee_amount = 0, currency = 'BRL' where currency = 'PYG';
+    delete from public.settings where key = 'shop_min_payout';
+    insert into public.settings(key, value) values ('shop_currency', 'BRL');
+  end if;
+end $$;
+insert into public.settings(key, value) values ('shop_fee_percent', '20'), ('shop_hold_days', '7'), ('shop_min_payout', '4000'), ('pay_online', 'off')
   on conflict (key) do nothing;
 
 -- Conversa de pedido em anúncio anônimo: uma por anúncio, e o vendedor (anon_id)
@@ -1133,8 +1148,10 @@ end $$;
 --    pedido (aparece como "Vendedor anônimo"). A administração consegue
 --    identificar (admin_shop_reveal, registrado no audit_log).
 -- ---------------------------------------------------------------------
-create or replace function public._gs(n bigint) returns text language sql immutable as
-$$ select 'Gs. ' || replace(to_char(n, 'FM999,999,999,999'), ',', '.') $$;
+drop function if exists public._gs(bigint);
+-- Centavos para texto: 125050 vira "R$ 1.250,50".
+create or replace function public._brl(n bigint) returns text language sql immutable as
+$$ select 'R$ ' || translate(to_char(n / 100.0, 'FM999,999,999,990.00'), ',.', '.,') $$;
 
 create or replace function public._shop_fee(price bigint) returns bigint language sql stable security definer set search_path = public as
 $$ select (price * coalesce((select value::numeric from settings where key = 'shop_fee_percent'), 0) / 100)::bigint $$;
@@ -1286,7 +1303,7 @@ begin
   if p ? 'preview_text' then l.preview_text := _clip(p->>'preview_text', 1500, 'A prévia'); end if;
   if p ? 'price' or p_id is null then
     begin v_price := (p->>'price')::bigint; exception when others then v_price := null; end;
-    if v_price is null or v_price < 1000 or v_price > 50000000 then perform _fail('Informe o preço em guaranis, de Gs. 1.000 a Gs. 50.000.000.'); end if;
+    if v_price is null or v_price < 100 or v_price > 4000000 then perform _fail('Informe o preço em reais, de R$ 1,00 a R$ 40.000,00.'); end if;
     l.price := v_price;
   end if;
   if p ? 'status' and p_id is not null then
@@ -1366,8 +1383,13 @@ begin
   return cid;
 end $$;
 
+-- Trava: o Pagopar cobra em guaranis e a loja está em reais (centavos). A função
+-- "pagamento" ainda manda o valor sem converter, então o pagamento pelo app só
+-- pode ser ligado depois de resolver isso e gravar settings.pay_currency_ready = 'on'.
+create or replace function public._pay_ready() returns boolean language sql stable security definer set search_path = public as
+$$ select coalesce((select value from settings where key = 'pay_currency_ready'), 'off') = 'on' $$;
 create or replace function public._pay_online() returns boolean language sql stable security definer set search_path = public as
-$$ select coalesce((select value from settings where key = 'pay_online'), 'off') = 'on' $$;
+$$ select coalesce((select value from settings where key = 'pay_online'), 'off') = 'on' and _pay_ready() $$;
 
 -- Pedido de compra: abre a conversa com o vendedor para combinar o pagamento.
 -- Com o pagamento pelo app ligado, a compra passa pelo Pagopar (ver _pay_begin).
@@ -1381,7 +1403,7 @@ begin
     -- Pagamento pelo app foi desligado: o pedido em aberto volta a ser combinado pelo chat.
     update orders set payment_method = 'direct', payment_status = 'unconfirmed', fee_amount = 0, conv_id = coalesce(conv_id, _order_conv(l, me.id))
       where id = o.id returning * into o;
-    perform _order_note(o, me.id, 'Pedido de compra: “' || l.title || '” por ' || _gs(l.price) || '. Combinem o pagamento por aqui. O vendedor libera o acesso depois de receber.');
+    perform _order_note(o, me.id, 'Pedido de compra: “' || l.title || '” por ' || _brl(l.price) || '. Combinem o pagamento por aqui. O vendedor libera o acesso depois de receber.');
   end if;
   if o.id is not null then return _order(o, me); end if;
   if not _listing_open(l) then perform _fail('Este anúncio não está mais disponível.'); end if;
@@ -1391,8 +1413,8 @@ begin
   values (l.id, me.id, l.user_id, l.price, l.currency, 'pending', 'direct', 0, cid, _now())  -- combinado pelo chat: sem comissão
   returning * into o;
   perform _order_note(o, me.id, case when l.category = 'monitoria'
-    then 'Pedido de monitoria: “' || l.title || '” por ' || _gs(l.price) || '. Combinem aqui o horário e o pagamento.'
-    else 'Pedido de compra: “' || l.title || '” por ' || _gs(l.price) || '. Combinem o pagamento por aqui. O vendedor libera o acesso depois de receber.' end);
+    then 'Pedido de monitoria: “' || l.title || '” por ' || _brl(l.price) || '. Combinem aqui o horário e o pagamento.'
+    else 'Pedido de compra: “' || l.title || '” por ' || _brl(l.price) || '. Combinem o pagamento por aqui. O vendedor libera o acesso depois de receber.' end);
   return _order(o, me);
 end $$;
 
@@ -1640,7 +1662,7 @@ begin
     end if;
     cid := coalesce(o.conv_id, _order_conv(l, o.buyer_id));
     update orders set conv_id = cid, price = pay.amount, fee_amount = pay.fee where id = o.id returning * into o;
-    perform _order_note(o, o.buyer_id, 'Pagamento de ' || _gs(pay.amount) || ' confirmado pelo app.');
+    perform _order_note(o, o.buyer_id, 'Pagamento de ' || _brl(pay.amount) || ' confirmado pelo app.');
     o := _release_order(o, 'pagopar', p_hash);
     update payments set status = 'paid', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
     update payments set status = 'cancelled', updated_at = _now() where order_id = o.id and id <> pay.id and status in ('created','waiting');
@@ -1747,7 +1769,7 @@ begin
   select * into last from payouts where user_id = me.id order by id desc limit 1;
   out := _wallet(me.id) || jsonb_build_object(
     'pay_online', _pay_online(),
-    'fee_percent', _setting_int('shop_fee_percent', 0), 'hold_days', _setting_int('shop_hold_days', 7), 'min_payout', _setting_int('shop_min_payout', 50000),
+    'fee_percent', _setting_int('shop_fee_percent', 0), 'hold_days', _setting_int('shop_hold_days', 7), 'min_payout', _setting_int('shop_min_payout', 4000),
     'open_payout', (select _payout(x, false) from payouts x where user_id = me.id and status in ('requested','processing') order by id desc limit 1),
     'last_dest', case when last.id is null then null else jsonb_build_object('method', last.method, 'dest', nullif(_dec(last.dest_enc), '')::jsonb) end,
     'payouts', coalesce((select jsonb_agg(_payout(x, false) order by x.id desc) from (select * from payouts where user_id = me.id order by id desc limit 30) x), '[]'),
@@ -1769,8 +1791,8 @@ begin
   begin v_amount := (p->>'amount')::bigint; exception when others then v_amount := null; end;
   bal := (_wallet(me.id)->>'available')::bigint;
   if v_amount is null or v_amount <= 0 then perform _fail('Informe o valor do saque.'); end if;
-  if v_amount < _setting_int('shop_min_payout', 50000) then perform _fail('O saque mínimo é de ' || _gs(_setting_int('shop_min_payout', 50000)) || '.'); end if;
-  if v_amount > bal then perform _fail('Seu saldo disponível é de ' || _gs(greatest(bal, 0)) || '.'); end if;
+  if v_amount < _setting_int('shop_min_payout', 4000) then perform _fail('O saque mínimo é de ' || _brl(_setting_int('shop_min_payout', 4000)) || '.'); end if;
+  if v_amount > bal then perform _fail('Seu saldo disponível é de ' || _brl(greatest(bal, 0)) || '.'); end if;
   d := _payout_dest(p, m);
   insert into payouts(user_id, amount, method, dest_enc, created_at) values (me.id, v_amount, m, _enc(d::text), _now()) returning * into po;
   insert into wallet_entries(user_id, kind, amount, payout_id, available_at, created_at) values (me.id, 'payout', -v_amount, po.id, _now(), _now());
@@ -1792,7 +1814,7 @@ declare me profiles := _admin();
 begin
   return jsonb_build_object(
     'settings', jsonb_build_object('pay_online', _pay_online(), 'fee_percent', _setting_int('shop_fee_percent', 0),
-      'hold_days', _setting_int('shop_hold_days', 7), 'min_payout', _setting_int('shop_min_payout', 50000)),
+      'hold_days', _setting_int('shop_hold_days', 7), 'min_payout', _setting_int('shop_min_payout', 4000)),
     'totals', jsonb_build_object(
       'gross', (select coalesce(sum(amount), 0) from payments where status = 'paid'),
       'fees', (select coalesce(sum(fee), 0) from payments where status = 'paid'),
@@ -1829,7 +1851,7 @@ begin
   -- então "Já transferi" sempre registra o que aconteceu (e um saldo negativo fica como dívida do vendedor).
   if p_action = 'processing' then
     bal := (_wallet(po.user_id)->>'available')::bigint;
-    if bal < 0 then perform _fail('O saldo deste vendedor ficou negativo (' || _gs(bal) || ') por um estorno. Não transfira: recuse o saque.'); end if;
+    if bal < 0 then perform _fail('O saldo deste vendedor ficou negativo (' || _brl(bal) || ') por um estorno. Não transfira: recuse o saque.'); end if;
   end if;
   if p_action = 'processing' then
     update payouts set status = 'processing' where id = po.id returning * into po;
@@ -1863,10 +1885,11 @@ begin
     insert into settings values ('shop_hold_days', v::text) on conflict (key) do update set value = excluded.value;
   end if;
   if p ? 'min_payout' then
-    v := (p->>'min_payout')::bigint; if v < 1000 or v > 5000000 then perform _fail('O saque mínimo vai de Gs. 1.000 a Gs. 5.000.000.'); end if;
+    v := (p->>'min_payout')::bigint; if v < 100 or v > 400000 then perform _fail('O saque mínimo vai de R$ 1,00 a R$ 4.000,00.'); end if;
     insert into settings values ('shop_min_payout', v::text) on conflict (key) do update set value = excluded.value;
   end if;
   if p ? 'pay_online' then
+    if (p->>'pay_online')::boolean and not _pay_ready() then perform _fail('O pagamento pelo app ainda não pode ser ligado: o Pagopar cobra em guaranis e a loja está em reais.'); end if;
     insert into settings values ('pay_online', case when (p->>'pay_online')::boolean then 'on' else 'off' end) on conflict (key) do update set value = excluded.value;
   end if;
   perform _log(me.id, 'pay_settings', p::text);

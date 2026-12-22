@@ -395,7 +395,7 @@ test('loja: comprar pelo chat, liberar acesso, compra invisível para os outros'
   assert.strictEqual(cv.orders.length, 1); assert.strictEqual(cv.orders[0].buyer.name, 'Caio Comprador');
   assert.strictEqual(cv.other.name, 'Caio Comprador');
   const msgs = await as(vend, 'get_messages', o.conv_id, 0);
-  assert.ok(/Pedido de compra: “Resumo de Anatomia” por Gs\. 50\.000/.test(msgs.messages[0].text));
+  assert.ok(/Pedido de compra: “Resumo de Anatomia” por R\$ 500,00/.test(msgs.messages[0].text));
   // só o vendedor libera
   await rejects(as(comp, 'shop_order_action', o.id, 'release'), /não permitida/);
   await rejects(as(outro, 'shop_order_action', o.id, 'release'), /não encontrado/);
@@ -517,6 +517,10 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
   await rejects(as(comp, '_pay_begin', l.id, comp), /permission denied/);
   await rejects(svc('_pay_begin', l.id, comp), /ainda não está ligado/);
   await rejects(as(comp, 'admin_pay_settings', { pay_online: true }), /Apenas/);
+  await rejects(as(admin, 'admin_pay_settings', { pay_online: true }), /cobra em guaranis/);
+  await db.query("insert into settings values ('pay_online', 'on') on conflict (key) do update set value = 'on'");
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).pay_online, false, 'sem a trava resolvida, continua desligado');
+  await db.query("insert into settings values ('pay_currency_ready', 'on')");
   const st = await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20, hold_days: 7, min_payout: 50000 });
   assert.strictEqual(st.settings.pay_online, true);
   assert.strictEqual((await as(comp, 'shop_get', l.id)).pay_online, true);
@@ -545,7 +549,7 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
   const got = await as(comp, 'shop_get', l.id);
   assert.strictEqual(got.access.file.path, FILE.path); assert.ok(got.my_order.conv_id);
   const msgs = (await as(comp, 'get_messages', got.my_order.conv_id, 0)).messages.map(m => m.text).join(' | ');
-  assert.ok(/Pagamento de Gs\. 100\.000 confirmado pelo app/.test(msgs) && /Acesso liberado/.test(msgs));
+  assert.ok(/Pagamento de R\$ 1.000,00 confirmado pelo app/.test(msgs) && /Acesso liberado/.test(msgs));
   assert.deepStrictEqual(await svc('_pay_status', 'hash_bbbbbbbb2', comp), { status: 'paid', listing_id: l.id, amount: 100000, order_status: 'released' });
   await rejects(svc('_pay_status', 'hash_bbbbbbbb2', outro), /não encontrado/);
   let w = await as(vend, 'wallet_get');
@@ -561,7 +565,7 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
   w = await as(vend, 'wallet_get');
   assert.strictEqual(Number(w.available), 80000); assert.strictEqual(Number(w.held), 0);
   await rejects(as(vend, 'wallet_payout', { amount: 10000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /mínimo/);
-  await rejects(as(vend, 'wallet_payout', { amount: 90000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /disponível é de Gs\. 80\.000/);
+  await rejects(as(vend, 'wallet_payout', { amount: 90000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /disponível é de R\$ 800,00/);
   await rejects(as(vend, 'wallet_payout', { amount: 60000, method: 'banco', dest: { holder: 'Vera Vendedora', bank: 'Itaú' } }), /número da conta/);
   w = await as(vend, 'wallet_payout', { amount: 60000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } });
   assert.strictEqual(Number(w.available), 20000); assert.strictEqual(w.open_payout.status, 'requested');
@@ -595,7 +599,7 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
   assert.strictEqual(await as(comp, 'shop_can_read', FILE.path), true, 'outra compra do mesmo arquivo continua valendo');
   w = await as(vend, 'wallet_get');
   assert.strictEqual(Number(w.available), -60000);
-  await rejects(as(vend, 'wallet_payout', { amount: 50000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /disponível é de Gs\. 0/);
+  await rejects(as(vend, 'wallet_payout', { amount: 50000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /disponível é de R\$ 0,00/);
   // comprar de novo depois do estorno funciona
   const b3 = await svc('_pay_begin', l.id, comp);
   assert.notStrictEqual(b3.order_id, b1.order_id);

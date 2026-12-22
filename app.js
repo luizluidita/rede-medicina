@@ -409,8 +409,10 @@ async function rBuscar() {
 
 // ---------- Nova publicação ----------
 // Quiz: "ready" mostra uma pergunta pronta (é só publicar); sem ele, a pessoa escreve a sua no mesmo modelo.
-const newQz = () => ({ ready: true, topic: '', kind: 'abcd', item: null, opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
+const newQz = () => ({ ready: true, topic: '', kind: 'abcd', other: 'abcd', item: null, opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
 const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz() };
+// Cada modo (banco ou escrever) lembra o próprio tipo de pergunta: "other" guarda o do modo que não está na tela.
+const qzMode = r => { const Q = nv.qz; if (Q.ready !== r) { [Q.kind, Q.other] = [Q.other, Q.kind]; Q.ready = r; } rNovo(); };
 const ansK = Q => Q.kind === 'vf' ? 'ansVf' : 'ans';
 // Há quiz escrito e ainda não publicado? (usado por atualizar.js, porque os campos podem estar fora da tela)
 window.M_DRAFT = () => { const Q = nv.qz; return !!(nv.file || Q.explain.trim() || [...nv.opts, ...Q.opts, ...Q.clues].some(x => x.trim())); };
@@ -419,13 +421,16 @@ const topicOf = x => x.topic || 'Variadas';
 const inTopic = Q => QB.filter(x => !Q.topic || topicOf(x) === Q.topic);
 function loadQB() {
   return qbLoad || (qbLoad = Promise.all([
-    fetch('quiz/prontos.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('quiz'); return r.json(); }),
+    fetch('quiz/prontos.json', { cache: 'no-cache', signal: AbortSignal.timeout(15000) }).then(r => { if (!r.ok) throw new Error('quiz'); return r.json(); }),
     Promise.race([api('GET', '/quiz-used').catch(() => []), new Promise(r => setTimeout(r, 2500, []))]), // sem isso só pode repetir uma pergunta
   ]).then(([l, used]) => { QB = l; qbErr = false; used.forEach(x => { qbSeen.add(x); qbUsed.add(x); }); }).catch(() => { qbLoad = null; qbErr = true; }));
 }
 function pickQz() {
   const Q = nv.qz, all = inTopic(Q).filter(x => x.kind === Q.kind); let l = all.filter(x => !qbSeen.has(x.id));
-  if (!l.length) { all.forEach(x => qbSeen.delete(x.id)); l = all.filter(x => !Q.item || x.id !== Q.item.id); } // acabou: recomeça
+  if (!l.length) { // acabou: recomeça, deixando de fora as publicadas há pouco enquanto houver outras
+    const fresh = all.filter(x => !qbUsed.has(x.id)); (fresh.length > 1 ? fresh : all).forEach(x => qbSeen.delete(x.id));
+    l = all.filter(x => !qbSeen.has(x.id) && (!Q.item || x.id !== Q.item.id));
+  }
   Q.item = l[Math.floor(Math.random() * l.length)] || all[0]; if (Q.item) qbSeen.add(Q.item.id);
 }
 // No banco, a pessoa filtra por tema e sorteia ou escolhe na lista; só aparecem os modelos que o tema tem.
@@ -439,16 +444,16 @@ function qzTop(Q) {
 }
 function qzListSheet() {
   const Q = nv.qz, l = inTopic(Q);
-  sheet(`<h3>${esc(Q.topic || 'Todos os temas')}</h3><p class="mut">Toque em uma pergunta para usar.</p>` + QK.map(([k, n]) => {
+  sheet(`<h3>${esc(Q.topic || 'Todos os temas')}</h3><p class="mut">Toque em uma pergunta para usar.</p>` + [...QK].sort((a, b) => (b[0] === Q.kind) - (a[0] === Q.kind)).map(([k, n]) => {
     const g = l.filter(x => x.kind === k); if (!g.length) return '';
-    return `<div class="lbl">${n}</div>` + g.map(x => `<button type="button" class="rad qz-li" data-a="qzGet" data-k="${x.id}"><span>${esc(lines(x.q)[0])}<small>${[LV[x.level], ...(Q.topic ? [] : [topicOf(x)]), ...(qbUsed.has(x.id) ? ['já publicada há pouco'] : [])].map(esc).join(' · ')}</small></span></button>`).join('');
-  }).join(''));
+    return `<div class="lbl">${n}</div>` + g.map(x => `<button type="button" class="rad qz-li" data-a="qzGet" data-k="${x.id}">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : ''}<span>${esc(lines(x.q)[0])}<small>${[LV[x.level], ...(Q.topic ? [] : [topicOf(x)]), ...(qbUsed.has(x.id) ? ['já publicada há pouco'] : [])].map(esc).join(' · ')}</small></span></button>`).join('');
+  }).join(''), '.qz-li');
 }
 const qzTime = Q => `<div class="qz-n"><span class="lbl">Tempo para responder</span>${[[1, '1 hora'], [6, '6 horas'], [24, '24 horas']].map(([h, l]) => `<button type="button" class="chip ${Q.hours === h ? 'on' : ''}" data-a="qzH" data-h="${h}" aria-pressed="${Q.hours === h}">${l}</button>`).join('')}</div>`;
 function qzBody(Q) {
   if (Q.ready) {
     if (!QB) {
-      if (!qbErr) { loadQB().then(() => { if (nv.type === 'quiz') rNovo(); }); return '<span class="ldr" aria-label="Carregando"></span>'; }
+      if (!qbErr) { loadQB().then(() => { if (ME && nv.type === 'quiz' && nv.qz.ready) rNovo(); }); return '<span class="ldr" aria-label="Carregando"></span>'; }
       return `<div class="empty"><b>Não foi possível carregar o banco de perguntas</b><button type="button" class="btn gh sm" data-a="qzRetry">Tentar de novo</button></div>`;
     }
     if (!Q.item || Q.item.kind !== Q.kind || Q.topic && topicOf(Q.item) !== Q.topic) pickQz();
@@ -492,6 +497,7 @@ async function quizData(fd) {
 }
 const TY = [['text', 'Texto', 'text'], ['photo', 'Foto', 'image'], ['file', 'Arquivo', 'file'], ['poll', 'Enquete', 'poll'], ['quiz', 'Quiz', 'help']];
 function rNovo() {
+  const fe = document.activeElement, fk = fe && fe.closest('#types, #qzK, #extra') && fe.dataset.a ? `.nv [data-a="${fe.dataset.a}"]${fe.dataset.k !== undefined ? `[data-k="${fe.dataset.k}"]` : fe.dataset.i !== undefined ? `[data-i="${fe.dataset.i}"]` : ''}` : '';
   $('#types').innerHTML = TY.map(t => `<button type="button" class="${nv.type === t[0] ? 'on' : ''}" data-a="ty" data-k="${t[0]}" aria-pressed="${nv.type === t[0]}">${ic(t[2])}${t[1]}</button>`).join('');
   const Q = nv.type === 'quiz' ? nv.qz : null;
   $('#txtL').textContent = nv.type === 'poll' ? 'Pergunta da enquete' : Q ? (Q.kind === 'vf' ? 'Afirmação' : 'Pergunta') : 'Texto';
@@ -505,6 +511,7 @@ function rNovo() {
   if (nv.type === 'poll') x = `<div class="opts">${nv.opts.map((o, i) => `<label class="fld">Opção ${i + 1}<input type="text" class="opt" data-i="${i}" value="${esc(o)}" placeholder="Escreva a opção" maxlength="80"></label>`).join('')}${nv.opts.length < 6 ? '<button type="button" class="btn gh" data-a="addopt">Adicionar opção</button>' : ''}</div>`;
   if (Q) x = `<div class="qz-f">${qzBody(Q)}</div>`;
   $('#extra').innerHTML = x;
+  if (fk) { const f = document.querySelector(fk); if (f) f.focus({ preventScroll: true }); } // o teclado continua de onde estava
   $('#facS').textContent = ME.faculty ? `Aparece “Anônimo · ${ME.faculty}”.` : 'Você não informou faculdade no perfil.';
   rPrev();
 }
@@ -525,15 +532,16 @@ async function publish() {
   if (nv.type === 'poll') fd.append('options', JSON.stringify(nv.opts.map(s => s.trim()).filter(Boolean)));
   if ((nv.type === 'photo' || nv.type === 'file') && nv.file) fd.append('file', nv.file);
   const b = $('#pubB'); if (b.disabled) return; b.disabled = true; b.textContent = 'Enviando…';
-  const big = $('#qzP'), nx = document.querySelector('[data-a="qzNext"]'); if (big) { big.disabled = nx.disabled = true; big.textContent = 'Enviando…'; }
+  const big = $('#qzP'), box = document.querySelector('.nv'), quiz = nv.type === 'quiz', an = $('#anon').checked;
+  const bank = quiz && nv.qz.ready && nv.qz.item; // pergunta do banco que está sendo enviada
+  box.inert = true; if (big) { big.disabled = true; big.textContent = 'Enviando…'; } // nada muda na tela até o envio terminar
   try {
-    if (nv.type === 'quiz') { const miss = await quizData(fd); if (miss) { toast(miss); return; } }
-    const an = $('#anon').checked;
+    if (quiz) { const miss = await quizData(fd); if (miss) { toast(miss); return; } }
     await api('POST', '/posts', fd);
-    const quiz = nv.type === 'quiz';
-    const keep = nv.type === 'quiz' && nv.qz.ready ? $('#txt').value : ''; // texto que a pessoa já tinha começado em outra aba
-    resetNovo(); $('#txt').value = keep; feedLoaded = false; SCRL.delete('#feed'); if (quiz) { pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil', true); } else go('feed'); toast(quiz ? 'Quiz publicado. Os outros respondem em Comunidade > Quizzes' : an ? 'Publicado como anônimo' : 'Publicado');
-  } catch (e) { fail(e); } finally { b.disabled = false; b.textContent = 'Publicar'; if (big) { big.disabled = nx.disabled = false; big.textContent = 'Publicar este quiz'; } }
+    const own = { t: $('#txt').value, opts: nv.opts, qz: nv.qz }; resetNovo();
+    if (bank) { qbUsed.add(bank.id); $('#txt').value = own.t; nv.opts = own.opts; nv.qz = Object.assign(own.qz, { item: null, topic: '', kind: 'abcd', hours: 24 }); } // o que a pessoa já tinha escrito continua lá
+    feedLoaded = false; SCRL.delete('#feed'); if (quiz) { pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil', true); } else go('feed'); toast(quiz ? 'Quiz publicado. Os outros respondem em Comunidade > Quizzes' : an ? 'Publicado como anônimo' : 'Publicado');
+  } catch (e) { fail(e); } finally { box.inert = false; b.disabled = false; b.textContent = 'Publicar'; if (big) { big.disabled = false; big.textContent = 'Publicar este quiz'; } }
 }
 
 // ---------- Chat ----------
@@ -1362,7 +1370,7 @@ async function boot(goTo) {
   route();
 }
 function signedOut() {
-  PAYCFG = null;
+  PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; picks.clear(); $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
@@ -1433,10 +1441,10 @@ document.addEventListener('click', e => {
   case 'qzNext': if (QB) { pickQz(); rNovo(); } break;
   case 'qzTp': nv.qz.topic = b.dataset.k; rNovo(); break;
   case 'qzList': if (QB) qzListSheet(); break;
-  case 'qzGet': { const it = QB.find(x => x.id === b.dataset.k); if (it) { nv.qz.item = it; nv.qz.kind = it.kind; qbSeen.add(it.id); rNovo(); } close(); break; }
+  case 'qzGet': { const it = QB.find(x => x.id === b.dataset.k); if (it) { nv.qz.item = it; nv.qz.kind = it.kind; qbSeen.add(it.id); rNovo(); } close(); const f = document.querySelector('[data-a="qzList"]'); if (f) f.focus({ preventScroll: true }); break; }
   case 'qzRetry': qbErr = false; rNovo(); break;
-  case 'qzOwn': nv.qz.ready = false; rNovo(); break;
-  case 'qzReady': nv.qz.ready = true; rNovo(); break;
+  case 'qzOwn': qzMode(false); break;
+  case 'qzReady': qzMode(true); break;
   case 'qzAns': nv.qz[ansK(nv.qz)] = +b.dataset.i; document.querySelectorAll('.qz-ok').forEach(x => { const on = +x.dataset.i === +b.dataset.i; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
   case 'qzLv': nv.qz.level = nv.qz.level === b.dataset.k ? '' : b.dataset.k; rNovo(); break;
   case 'pub': publish(); break;

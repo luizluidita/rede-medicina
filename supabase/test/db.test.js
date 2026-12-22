@@ -861,6 +861,16 @@ test('Edge Function pagamento: começa, recebe aviso do Mercado Pago, sempre con
     Object.assign(pix, x); await hook(pix); await hook(pix);
     assert.ok((await access(l)).file, x.status); assert.strictEqual(await avail(), free - 2840); assert.ok((await issues(ref)).includes('dispute'));
   }
+  // o aviso não sai enquanto a contestação está aberta; "ver se já foi decidida" consulta e solta sem aviso do Mercado Pago
+  const adm = 'tok-' + admin, dis = async () => (await as(admin, 'admin_wallet')).issues.find(i => i.reason === 'dispute');
+  await rejects(as(admin, 'admin_pay_issue_done', (await dis()).id), /ainda está aberta/);
+  assert.strictEqual((await call({ action: 'recheck', hash: ref }, C)).status, 403);
+  Object.assign(pix, { status: 'charged_back', status_detail: 'reimbursed' });
+  assert.strictEqual((await call({ action: 'recheck', hash: ref }, adm)).status, 200); assert.strictEqual(await dis(), undefined);
+  // perdida, depois ganha, depois aberta de novo: segura uma vez só
+  pix.status_detail = 'settled'; await hook(pix); assert.strictEqual(await avail(), free - 2840);
+  pix.status_detail = 'reimbursed'; await hook(pix); await ageEntries(vend); assert.strictEqual(await avail(), free);
+  pix.status_detail = 'in_process'; await hook(pix); assert.strictEqual(await avail(), free - 2840); assert.ok(await dis(), 'avisa de novo');
   Object.assign(pix, { status: 'charged_back', status_detail: 'reimbursed' }); await hook(pix);
   assert.ok((await access(l)).file); assert.strictEqual(await avail(), free);
   // estorno total

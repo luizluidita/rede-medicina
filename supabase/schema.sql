@@ -1625,10 +1625,12 @@ create or replace function public._pay_issue(p_hash text, p_reason text, p_amoun
       or (excluded.raw->>'key' is distinct from pay_issues.raw->>'key' and coalesce(excluded.amount, 0) = coalesce(pay_issues.amount, 0))
 $$;
 
--- Vendas pagas dos últimos 180 dias do vendedor de um saque (reconferidas antes de transferir).
-create or replace function public._pay_recheck_list(p_payout bigint, p_admin uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
+-- O que a administração reconfere no Mercado Pago: um pagamento (p_hash) ou, antes de transferir
+-- um saque, as vendas pagas dos últimos 180 dias daquele vendedor.
+create or replace function public._pay_recheck_list(p_payout bigint, p_admin uuid, p_hash text) returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
   if not exists(select 1 from profiles where id = p_admin and role = 'admin' and not banned) then perform _fail('Apenas a administração pode fazer isso.'); end if;
+  if p_hash is not null then return coalesce((select jsonb_agg(hash) from payments where hash = p_hash and provider = 'mercadopago'), '[]'); end if;
   return coalesce((select jsonb_agg(y.hash order by y.id desc) from payments y join orders o on o.id = y.order_id
     where o.seller_id = (select user_id from payouts where id = p_payout) and y.status = 'paid' and y.provider = 'mercadopago'
       and y.hash is not null and y.paid_at > _now() - 180 * 86400000::bigint), '[]');
@@ -1661,12 +1663,13 @@ begin
     perform _pay_issue(p_hash, 'dispute', (p_raw->>'dispute')::bigint, p_raw->>'dispute_ids', p_raw);
     -- Só há dinheiro contestado neste link: segura a venda até a decisão do Mercado Pago.
     if p_paid is null and pay.status = 'paid' and not pay.disputed then
-      update wallet_entries set available_at = available_at + 3650 * 86400000::bigint where order_id = o.id and kind = 'sale';
+      update wallet_entries set available_at = available_at + 3650 * 86400000::bigint where order_id = o.id and kind in ('sale','reversal');
       update payments set disputed = true, updated_at = _now() where id = pay.id returning * into pay;
     end if;
   end if;
   if pay.disputed and p_paid is not null then -- decidido: a venda volta ao prazo normal (ou é estornada abaixo)
-    update wallet_entries set available_at = available_at - 3650 * 86400000::bigint where order_id = o.id and kind = 'sale';
+    update wallet_entries set available_at = available_at - 3650 * 86400000::bigint where order_id = o.id and kind in ('sale','reversal');
+    delete from pay_issues where hash = p_hash and reason = 'dispute';  -- decidida: o aviso sai sozinho (e volta se houver outra)
     update payments set disputed = false, updated_at = _now() where id = pay.id returning * into pay;
   end if;
   -- Avisos podem chegar fora de ordem. "Aprovado" de um pagamento já devolvido e "devolvido"
@@ -1924,6 +1927,10 @@ end $$;
 create or replace function public.admin_pay_issue_done(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _admin();
 begin
+  -- Contestação aberta segura o dinheiro do vendedor: o aviso só sai com a decisão do Mercado Pago.
+  if exists(select 1 from pay_issues i join payments y on y.hash = i.hash where i.id = p_id and i.reason = 'dispute' and y.disputed) then
+    perform _fail('A contestação ainda está aberta no Mercado Pago. Este aviso sai quando ela for decidida.');
+  end if;
   update pay_issues set resolved = true where id = p_id;
   perform _log(me.id, 'pay_issue_done', p_id::text);
   return admin_wallet();
@@ -2240,7 +2247,7 @@ do $$ begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     grant execute on function public._pay_begin(bigint, uuid), public._pay_set_hash(bigint, text),
       public._pay_update(text, boolean, boolean, bigint, text, jsonb), public._pay_status(text, uuid), public._pay_open_hashes(bigint, uuid),
-      public._pay_recheck_list(bigint, uuid) to service_role;
+      public._pay_recheck_list(bigint, uuid, text) to service_role;
     grant execute on function public._push_config(text, text), public._push_take(), public._push_gone(bigint[]) to service_role; -- Edge Function "avisos"
   end if;
 end $$;

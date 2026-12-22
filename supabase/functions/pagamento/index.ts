@@ -206,15 +206,16 @@ export function makeHandler(env, fetchFn) {
     return json({ ok: true });
   }
 
-  // Antes de transferir um saque: confere de novo no Mercado Pago as vendas recentes desse
+  // Conferência pedida pela administração: um pagamento contestado (hash) ou, antes de
+  // transferir um saque, confere de novo no Mercado Pago as vendas recentes desse
   // vendedor, caso um aviso de estorno ou contestação não tenha chegado.
   async function recheck(req, b) {
     const user = await userOf(req);
     if (!user) return fail('Entre na sua conta para continuar.', 401);
     let refs;
-    try { refs = await rpc('_pay_recheck_list', { p_payout: Number(b.payout_id), p_admin: user.id }); } catch (e) { return fail(e.message, 403); }
+    try { refs = await rpc('_pay_recheck_list', { p_payout: Number(b.payout_id) || null, p_admin: user.id, p_hash: clean(b.hash, 200) || null }); } catch (e) { return fail(e.message, 403); }
     try { for (let i = 0; i < refs.length; i += 5) await Promise.all(refs.slice(i, i + 5).map(ref => sync(ref))); }
-    catch (e) { console.error('mercado pago reconferência', e && e.message); return fail('Não foi possível conferir as vendas no Mercado Pago agora. Não transfira ainda; tente de novo em instantes.', 502); }
+    catch (e) { console.error('mercado pago reconferência', e && e.message); return fail('Não foi possível conferir no Mercado Pago agora. Não transfira ainda; tente de novo em instantes.', 502); }
     return json({ ok: true, checked: refs.length });
   }
 

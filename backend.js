@@ -271,7 +271,7 @@ const routes = [
 
   // Pagamento pelo app, saldo e saque
   ['POST', /^\/pay\/start$/, (m, b) => payFn({ action: 'start', listing_id: b.listing_id })],
-  ['POST', /^\/pay\/recheck$/, (m, b) => payFn({ action: 'recheck', payout_id: b.payout_id })],
+  ['POST', /^\/pay\/recheck$/, (m, b) => payFn({ action: 'recheck', payout_id: b.payout_id, hash: b.hash })],
   ['POST', /^\/pay\/ready$/, () => payFn({ action: 'ready' })],
   ['POST', /^\/pay\/check$/, (m, b) => payFn({ action: 'check', hash: b.hash, listing_id: b.listing_id })],
   ['GET', /^\/wallet$/, () => rpc('wallet_get')],

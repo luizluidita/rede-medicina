@@ -695,7 +695,7 @@ create or replace function public.toggle_fofoca(p_id bigint) returns jsonb langu
 declare me profiles := _me(); p posts := _get_post(p_id);
 begin
   if exists(select 1 from fofocas where post_id = p.id and user_id = me.id) then delete from fofocas where post_id = p.id and user_id = me.id;
-  else insert into fofocas(post_id, user_id) values (p.id, me.id); end if;
+  else insert into fofocas(post_id, user_id) values (p.id, me.id) on conflict do nothing; end if;
   return _post(p, me);
 end $$;
 
@@ -767,7 +767,7 @@ create or replace function public.toggle_save(p_id bigint) returns jsonb languag
 declare me profiles := _me(); p posts := _get_post(p_id);
 begin
   if exists(select 1 from saved where post_id = p.id and user_id = me.id) then delete from saved where post_id = p.id and user_id = me.id;
-  else insert into saved(post_id, user_id, created_at) values (p.id, me.id, _now()); end if;
+  else insert into saved(post_id, user_id, created_at) values (p.id, me.id, _now()) on conflict do nothing; end if;
   return _post(p, me);
 end $$;
 
@@ -860,6 +860,15 @@ begin
     'seller_rating', _rating(null, u.id),
     'listings', coalesce((select jsonb_agg(_listing(l, me) order by l.id desc) from (select * from listings l where l.user_id = u.id and not l.anon and (_listing_open(l) or (u.id = me.id and l.status <> 'removed')) order by id desc limit 60) l), '[]'),
     'posts', coalesce((select jsonb_agg(_post(p, me) order by p.id desc) from (select * from posts where user_id = u.id and not anon and not removed order by id desc limit 60) p), '[]'));
+end $$;
+
+-- Páginas seguintes do perfil: publicações de alguém ou as minhas anônimas.
+create or replace function public.profile_posts(p_user uuid, p_anon boolean, p_before bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  if p_anon and p_user <> me.id then perform _fail('Perfil não encontrado.'); end if;
+  if not exists (select 1 from profiles where id = p_user and not banned) then perform _fail('Perfil não encontrado.'); end if;
+  return coalesce((select jsonb_agg(_post(p, me) order by p.id desc) from (select * from posts where user_id = p_user and anon = coalesce(p_anon, false) and not removed and id < p_before order by id desc limit 60) p), '[]');
 end $$;
 
 create or replace function public.my_posts(p_kind text) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -981,7 +990,8 @@ begin
   if not exists(select 1 from profiles where id = p_user and not banned) then perform _fail('Estudante não encontrado.'); end if;
   if me.id < p_user then a := me.id; b := p_user; else a := p_user; b := me.id; end if;
   select id into cid from conversations where a_id = a and b_id = b and listing_id is null;
-  if cid is null then insert into conversations(a_id, b_id, last_at, created_at) values (a, b, _now(), _now()) returning id into cid; end if;
+  if cid is null then insert into conversations(a_id, b_id, last_at, created_at) values (a, b, _now(), _now()) on conflict do nothing returning id into cid; end if;
+  if cid is null then select id into cid from conversations where a_id = a and b_id = b and listing_id is null; end if; -- os dois abriram ao mesmo tempo
   return jsonb_build_object('id', cid);
 end $$;
 
@@ -1112,7 +1122,7 @@ end $$;
 create or replace function public.admin_verify(p_user uuid, p_approve boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _admin();
 begin
-  update profiles set verified = p_approve, verify_status = case when p_approve then 'none' else 'rejected' end where id = p_user;
+  update profiles set verified = p_approve, verify_status = case when p_approve then 'none' when verify_status = 'pending' then 'rejected' else verify_status end where id = p_user; -- tirar o selo não é recusar um pedido
   if not found then perform _fail('Usuário não encontrado.'); end if;
   perform _log(me.id, case when p_approve then 'verify_user' else 'reject_verify' end, p_user::text);
   return jsonb_build_object('ok', true);
@@ -1329,6 +1339,7 @@ begin
   if p ? 'file' and p->'file' <> 'null'::jsonb then
     f := p->'file';
     if coalesce(f->>'path', '') !~ '^[0-9a-f-]{36}/[^/]+$' then perform _fail('Arquivo inválido.'); end if;
+    if exists (select 1 from listings where file_path = left(f->>'path', 300) and user_id <> me.id) then perform _fail('Arquivo inválido.'); end if; -- arquivo de outro vendedor
     l.file_path := left(f->>'path', 300); l.file_name := left(f->>'name', 160); l.file_size := (f->>'size')::bigint; l.file_mime := left(f->>'mime', 120);
     l.link_url := null;
   end if;
@@ -2229,6 +2240,43 @@ begin
 end $$;
 create or replace function public._push_gone(p_ids bigint[]) returns void language sql security definer set search_path = public as
 $$ delete from push_subs where id = any(p_ids) $$;
+
+-- ---------------------------------------------------------------------
+-- Envio que não se repete: se a internet cair depois de o servidor salvar, o app tenta de novo
+-- com o mesmo código e recebe o que já foi salvo, em vez de criar outro.
+-- ---------------------------------------------------------------------
+create table if not exists public.sent_keys (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  key text not null check (length(key) between 8 and 64),
+  kind text not null,
+  ref bigint,
+  created_at bigint not null,
+  primary key (user_id, key)
+);
+alter table public.sent_keys enable row level security;
+revoke all on public.sent_keys from anon, authenticated;
+
+create or replace function public.send_once(p_key text, p_kind text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); s sent_keys; r jsonb; m messages; l listings;
+begin
+  if p_kind is null or p_kind not in ('post','comment','message','listing') then perform _fail('Envio inválido.'); end if;
+  delete from sent_keys where user_id = me.id and created_at < _now() - 86400000::bigint;
+  -- Duas tentativas ao mesmo tempo: a segunda espera a primeira terminar aqui.
+  insert into sent_keys(user_id, key, kind, created_at) values (me.id, p_key, p_kind, _now()) on conflict do nothing;
+  if not found then
+    select * into s from sent_keys where user_id = me.id and key = p_key;
+    if s.kind is distinct from p_kind then perform _fail('Envio inválido.'); end if;
+    if p_kind = 'post' then return _post(_get_post(s.ref), me); end if;
+    if p_kind = 'message' then select * into m from messages where id = s.ref; return _msg(m, me); end if;
+    if p_kind = 'listing' then select * into l from listings where id = s.ref; return _listing(l, me, true); end if;
+    return jsonb_build_object('ok', true);
+  end if;
+  r := case p_kind when 'post' then create_post(p) when 'listing' then shop_save(p)
+    when 'comment' then add_comment((p->>'id')::bigint, p->>'text')
+    else send_message((p->>'id')::bigint, p->>'text', nullif(p->'file', 'null'::jsonb)) end;
+  update sent_keys set ref = (r->>'id')::bigint where user_id = me.id and key = p_key;
+  return r;
+end $$;
 
 -- ---------------------------------------------------------------------
 -- Permissões das funções: só as públicas (sem "_") ficam disponíveis ao app.

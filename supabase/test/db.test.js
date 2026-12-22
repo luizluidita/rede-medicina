@@ -19,7 +19,10 @@ async function fresh() {
 }
 
 // Executa uma função como o usuário logado (papel "authenticated", igual ao app).
-async function as(uid, fn, ...args) {
+async function as(uid, fn, ...args) { return asOn(db, uid, fn, ...args); }
+// Várias chamadas ao mesmo tempo, cada uma na sua conexão.
+const together = calls => Promise.all(calls.map(async a => { const c = new Client({ connectionString: url }); await c.connect(); try { return await asOn(c, ...a); } finally { await c.end(); } }));
+async function asOn(db, uid, fn, ...args) {
   await db.query('begin');
   try {
     await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: uid })]);
@@ -354,6 +357,7 @@ test('selo de verificado, moderadores e suspensão', async () => {
 // ---------------- Loja: Materiais de estudo ----------------
 const FILE = { path: '11111111-2222-3333-4444-555555555555/resumo.pdf', name: 'resumo.pdf', size: 1234, mime: 'application/pdf' };
 const base = { category: 'resumo', title: 'Resumo de Anatomia', description: 'Resumo completo do primeiro bimestre.', price: 45000, declared: true, file: FILE };
+const ownFile = n => ({ ...FILE, path: `22222222-2222-3333-4444-${String(n).padStart(12, '0')}/resumo.pdf` }); // cada vendedor tem o seu arquivo
 let vend, comp, outro;
 
 test('loja: anunciar exige declaração, preço e arquivo ou link', async () => {
@@ -382,7 +386,7 @@ test('loja: anunciar exige declaração, preço e arquivo ou link', async () => 
 
 test('loja: filtros por semestre, faculdade e matéria', async () => {
   const fv = await signup('filtro@t.com', 'Fabi Filtro', { adult: true, accept_terms: true, faculty: 'UPE' });
-  const mk = (title, extra) => as(fv, 'shop_save', { ...base, title, ...extra });
+  const mk = (title, extra) => as(fv, 'shop_save', { ...base, file: ownFile(1), title, ...extra });
   const a = await mk('Filtro A', { semester: '3', subject: 'Histologia' });
   const b = await mk('Filtro B', { semester: 4, subject: 'histologia ' });
   const c = await mk('Filtro C', { semester: 3, anon: true, show_faculty: false });
@@ -650,7 +654,7 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
 test('pagamento: código antigo pago, estorno com saque aberto, avisos para conferir, venda retida', async () => {
   const sel = await signup('selma@t.com', 'Selma Vendedora'), cli = await signup('cleo@t.com', 'Cleo Compradora');
   await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20, hold_days: 7, min_payout: 10000 });
-  const mk = (title, price) => as(sel, 'shop_save', { ...base, title, price });
+  const mk = (title, price) => as(sel, 'shop_save', { ...base, file: ownFile(2), title, price });
   const pay = async (lid, hash) => { const b = await svc('_pay_begin', lid, cli); await svc('_pay_set_hash', b.payment_id, hash); return b; };
   const bal = async () => { const w = await as(sel, 'wallet_get'); return [Number(w.available), Number(w.held)]; };
   // (2) gerou o código, cancelou, comprou de novo e pagou o PRIMEIRO código: acesso liberado
@@ -1082,4 +1086,32 @@ test('push: criptografia do padrão, fila, texto sem conteúdo privado e aparelh
   // erro no aviso não impede a mensagem
   await as(u, 'push_on', ...sub); await db.query("alter table push_queue rename to pq_x"); assert.ok((await as(o, 'send_message', conv, 'chega')).id); await db.query('alter table pq_x rename to push_queue');
   await as(u, 'push_off', sub[0]); assert.strictEqual((await db.query('select count(*)::int c from push_subs where user_id = $1', [u])).rows[0].c, 0);
+});
+
+test('envio com código: repetir devolve o mesmo, inclusive ao mesmo tempo, e cada pessoa tem os seus', async () => {
+  const a = await signup('once@t.com', 'Olga Once'), b = await signup('once2@t.com', 'Otto Once'), P = { type: 'text', text: 'uma vez só' };
+  const [x, y] = await together([[a, 'send_once', 'chave-0001', 'post', P], [a, 'send_once', 'chave-0001', 'post', P]]);
+  assert.strictEqual(x.id, y.id); assert.strictEqual((await as(a, 'send_once', 'chave-0001', 'post', P)).id, x.id);
+  assert.notStrictEqual((await as(b, 'send_once', 'chave-0001', 'post', P)).id, x.id);
+  await rejects(as(a, 'send_once', 'chave-0001', 'comment', { id: x.id, text: 'oi' }), /inválido/); await rejects(as(a, 'send_once', 'chave-0002', 'outro', {}), /inválido/);
+  await rejects(as(a, 'send_once', 'chave-0003', 'post', { type: 'text', text: '' }), /Escreva/);
+  assert.ok((await as(a, 'send_once', 'chave-0003', 'post', P)).id, 'recusado não gasta o código');
+  for (let i = 0; i < 2; i++) await as(b, 'send_once', 'chave-0004', 'comment', { id: x.id, text: 'legal' });
+  assert.strictEqual((await as(a, 'list_comments', x.id)).length, 1);
+  const c = (await as(a, 'open_conversation', b)).id, m = []; for (let i = 0; i < 2; i++) m.push(await as(a, 'send_once', 'chave-0005', 'message', { id: c, text: 'oi', file: null }));
+  assert.strictEqual(m[0].id, m[1].id); assert.strictEqual(m[1].text, 'oi'); assert.strictEqual(m[1].mine, true);
+  const l = []; for (let i = 0; i < 2; i++) l.push(await as(a, 'send_once', 'chave-0006', 'listing', { ...base, file: ownFile(3), title: 'Uma vez' })); assert.strictEqual(l[0].id, l[1].id); await as(a, 'shop_remove', l[0].id);
+  await rejects(as(outro, 'send_once', 'chave-0007', 'message', { id: c, text: 'intruso' }), /./);
+});
+
+test('tirar o selo não vira pedido recusado; arquivo de outro vendedor não pode ser anunciado; toques simultâneos', async () => {
+  const u = await signup('selo2@t.com', 'Sara Selo'), v = await signup('selo3@t.com', 'Vito Selo'), st = async () => (await as(u, 'get_me')).verify_status;
+  await as(admin, 'admin_verify', u, true); await as(admin, 'admin_verify', u, false); assert.strictEqual(await st(), 'none');
+  await as(u, 'request_verify', false); await as(admin, 'admin_verify', u, false); assert.strictEqual(await st(), 'rejected');
+  const f = { ...FILE, path: '99999999-2222-3333-4444-666666666666/meu.pdf' }, l = await as(u, 'shop_save', { ...base, title: 'Meu arquivo', file: f });
+  await rejects(as(v, 'shop_save', { ...base, title: 'Copiado', file: f }), /Arquivo inválido/); await as(u, 'shop_save', { file: f }, l.id); await as(u, 'shop_remove', l.id);
+  await rejects(as(v, 'shop_save', { ...base, title: 'Copiado', file: f }), /Arquivo inválido/);
+  const p = await as(u, 'create_post', { type: 'text', text: 'toques' });
+  await together([1, 2, 3, 4].flatMap(() => [[v, 'toggle_save', p.id], [v, 'toggle_fofoca', p.id]]));
+  const cs = await together([[u, 'open_conversation', v], [v, 'open_conversation', u], [u, 'open_conversation', v]]); assert.ok(cs[0].id); assert.strictEqual(new Set(cs.map(x => x.id)).size, 1);
 });

@@ -101,7 +101,7 @@ const S = n => console.log('· ' + n);
   S('mensagem sendo escrita e mensagem sendo enviada');
   await pg.evaluate(() => { location.hash = 'chat'; }); await pg.click('#chatL li a, #chatL li button'); await pg.waitForSelector('#s-conversa:not([hidden])');
   await pg.fill('#cin', 'Oi'); version = 7; await reopen(); await stays(6);
-  holdWrites = 'send_message'; await pg.press('#cin', 'Enter'); await reopen(); await stays(6);
+  holdWrites = 'send_once'; await pg.press('#cin', 'Enter'); await reopen(); await stays(6);
   holdWrites = false; await pg.waitForSelector('#msgs .pend', { state: 'detached' }); await reopen(); await updated(7);
 
   S('mensagem não enviada continua lá depois de sair da conversa');

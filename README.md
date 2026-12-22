@@ -45,6 +45,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 ## Segurança
 - Todas as tabelas com RLS ligado e sem acesso direto: o app só chama funções do banco (`supabase/schema.sql`), que conferem quem está logado.
 - Post anônimo: o autor nunca sai do banco, exceto em `admin_reveal` (só admin, gravado em `audit_log`). Moderadores não veem.
+- Envio sem repetição: publicação, comentário, mensagem e anúncio passam por `send_once`, com um código por tentativa (tabela `sent_keys`, apagada depois de 1 dia). Se a internet cair depois de salvar, tentar de novo não duplica.
 - Mensagens: texto criptografado com chave no Vault do Supabase (pgcrypto), além da criptografia de disco do Supabase e HTTPS. Não é ponta a ponta, de propósito, para manter o backup de segurança.
 - Temporárias e apagadas somem para os usuários e continuam guardadas no banco.
 - Arquivos do chat: bucket privado, só as duas pessoas da conversa (links temporários). Arquivos do feed: bucket público por link, com nomes aleatórios.

@@ -2,7 +2,7 @@
 --  Apaga TODOS os estudantes de exemplo (e-mails @exemplo.com) e tudo o
 --  que eles criaram: publicações, comentários, reações, conversas, denúncias e os
 --  materiais de exemplo da loja (com os pedidos e avaliações deles).
---  Vale para o demo.sql e para os 20 alunos de teste (demo-alunos.sql), com as fotos deles.
+--  Vale para o demo.sql e para os alunos de teste (demo-alunos.sql e demo-alunos-2.sql), com as fotos deles.
 --  Contas reais não são tocadas. Rode no SQL Editor quando quiser.
 --  (Reações/comentários de pessoas reais em posts de exemplo também saem.)
 -- =====================================================================

@@ -98,6 +98,82 @@ test('reações, fofoca, enquete, salvar', async () => {
   await rejects(as(ana, 'create_post', { type: 'poll', text: 'x', options: ['só uma'] }), /2 a 6/);
 });
 
+test('quiz: listas de abertos, encerrados e meus quizzes', async () => {
+  const mk = u => as(u, 'create_post', { type: 'quiz', text: 'Lista?', options: ['Certa', 'Errada'], quiz: { kind: 'abcd', answer: 0, explain: 'Porque sim.' } });
+  const a = await mk(ana), b = await mk(ana), c = await mk(ana), ids = async (u, k) => (await as(u, 'quiz_list', k, null)).posts.map(p => p.id);
+  assert.deepStrictEqual(await ids(bia, 'open'), [c.id, b.id, a.id]); assert.deepStrictEqual(await ids(ana, 'open'), []); // o próprio não entra em abertos
+  assert.deepStrictEqual(await ids(ana, 'mine'), [c.id, b.id, a.id]); assert.deepStrictEqual(await ids(bia, 'mine'), []);
+  // fora do início: quiz não entra no feed nem em "publicações novas"; o app recebe quantos faltam responder
+  assert.ok((await as(bia, 'feed', null)).posts.every(p => p.type !== 'quiz')); const pg = await as(bia, 'ping', 0, 0);
+  assert.deepStrictEqual([pg.quiz_open, (await as(ana, 'ping', 0, 0)).quiz_open], [3, 0]); assert.ok(pg.feed_top < a.id); assert.strictEqual((await as(bia, 'ping', pg.feed_top, 0)).feed_new, 0);
+  await as(bia, 'vote', a.id, a.quiz.options[0].id); await as(bia, 'vote', b.id, b.quiz.options[1].id);
+  assert.deepStrictEqual(await ids(bia, 'open'), [c.id]); assert.strictEqual((await as(bia, 'ping', 0, 0)).quiz_open, 1); assert.deepStrictEqual(await ids(bia, 'ended'), []);
+  let m = await as(bia, 'quiz_list', 'mine', null);
+  assert.deepStrictEqual(m.posts.map(p => p.id), [b.id, a.id]); assert.deepStrictEqual([m.answered, m.hits], [0, 0]); // o placar não entrega o resultado antes da hora
+  assert.ok(m.posts.every(p => !p.quiz.done && p.quiz.options.every(o => !('correct' in o))));
+  await db.query('update posts set quiz_ends_at = _now() - 1 where id in ($1, $2)', [a.id, b.id]);
+  m = await as(bia, 'quiz_list', 'mine', null); assert.deepStrictEqual([m.answered, m.hits], [2, 1]);
+  assert.deepStrictEqual(await ids(bia, 'ended'), [b.id, a.id]); assert.deepStrictEqual((await as(bia, 'quiz_list', 'ended', b.id)).posts.map(p => p.id), [a.id]);
+  await db.query('update posts set hidden = true where id = $1', [a.id]); assert.deepStrictEqual(await ids(bia, 'ended'), [b.id]);
+  assert.strictEqual((await as(bia, 'quiz_list', 'mine', null)).answered, 1);
+  await rejects(as(bia, 'quiz_list', 'tudo', null), /inválida/); await assert.rejects(as('', 'quiz_list', 'open', null));
+  await db.query('update posts set removed = true where id in ($1, $2, $3)', [a.id, b.id, c.id]); assert.deepStrictEqual(await ids(bia, 'mine'), []);
+});
+
+test('quiz: resposta escondida até responder, uma tentativa só', async () => {
+  const mk = (o = {}, z = {}) => as(ana, 'create_post', { type: 'quiz', text: 'Marca-passo do coração?', options: ['Nó AV', 'Nó sinoatrial', 'Purkinje'], quiz: { kind: 'abcd', answer: 1, explain: 'Dispara mais rápido.', level: 'facil', ref: 'abcd-01', ...z }, ...o });
+  const p = await mk();
+  assert.strictEqual(p.quiz.done, true); assert.strictEqual(p.quiz.options[1].correct, true); // autor vê
+  let v = await as(bia, 'get_post', p.id);
+  const closed = x => { assert.strictEqual(x.quiz.done, false); assert.strictEqual(x.quiz.explain, ''); assert.strictEqual(x.quiz.hits, null); assert.strictEqual(x.comments_open, false);
+    assert.ok(x.quiz.options.every(o => !('correct' in o) && !('votes' in o))); };
+  closed(v); assert.ok(Math.abs(v.quiz.left - 24 * 3600e3) < 60e3);
+  assert.ok(!JSON.stringify(await as(bia, 'feed', null)).includes('Dispara mais'));
+  await rejects(as(ana, 'vote', p.id, p.quiz.options[1].id), /já sabe/);
+  v = await as(bia, 'vote', p.id, p.quiz.options[0].id);
+  closed(v); assert.deepStrictEqual([v.quiz.my_vote, v.quiz.total], [p.quiz.options[0].id, 1]); // respondeu, mas só vê o resultado no fim
+  v = await as(bia, 'vote', p.id, p.quiz.options[1].id); // não dá para trocar
+  assert.strictEqual(v.quiz.my_vote, p.quiz.options[0].id);
+  for (const u of [ana, bia]) await rejects(as(u, 'add_comment', p.id, 'é o sinoatrial'), /quando o quiz terminar/);
+  await rejects(as(ana, 'set_comments_open', p.id, true), /quando o quiz terminar/);
+  // o tempo acaba: resposta para todos, comentários abertos e voto encerrado
+  await db.query('update posts set quiz_ends_at = _now() - 1 where id = $1', [p.id]);
+  v = await as(admin, 'vote', p.id, p.quiz.options[1].id);
+  assert.deepStrictEqual([v.quiz.ended, v.quiz.done, v.quiz.my_vote, v.quiz.total, v.quiz.hits, v.quiz.explain, v.comments_open], [true, true, null, 1, 0, 'Dispara mais rápido.', true]);
+  await as(bia, 'add_comment', p.id, 'agora sim');
+  const h1 = await mk({ comments_open: false }, { hours: 1 }); assert.ok(Math.abs(h1.quiz.left - 3600e3) < 60e3);
+  await db.query('update posts set quiz_ends_at = _now() - 1, removed = false where id = $1', [h1.id]);
+  assert.strictEqual((await as(bia, 'get_post', h1.id)).comments_open, false); // o autor preferiu sem comentários
+  await db.query('update posts set removed = true where id = $1', [h1.id]);
+  assert.deepStrictEqual(await as(bia, 'quiz_used'), ['abcd-01']);
+  await rejects(mk({}, { answer: null }), /resposta certa/);
+  await rejects(mk({}, { answer: 3 }), /resposta certa/);
+  await rejects(mk({}, { kind: 'x' }), /Modelo/);
+  await rejects(mk({ options: ['a', ' '] }), /preenchidas/);
+  await rejects(mk({ options: ['a', 'A'] }), /repetidas/);
+  await rejects(mk({ text: ' ' }), /pergunta/);
+  await rejects(mk({}, { kind: 'foto' }), /foto/);
+  const f = await mk({ file: { path: 'x.webp', name: 'baço.webp', size: 9, mime: 'image/webp' } }, { kind: 'foto' });
+  assert.strictEqual(f.file.path, 'x.webp'); assert.strictEqual(f.file.name, 'quiz.webp');
+  await rejects(mk({ options: ['a', '\u200b'] }), /preenchidas/); await rejects(mk({ text: '\n' }, { kind: 'pistas' }), /pistas/);
+  const vf = await mk({ options: [], anon: true }, { kind: 'vf', answer: 0 });
+  assert.deepStrictEqual(vf.quiz.options.map(o => o.label), ['Verdadeiro', 'Falso']);
+  assert.strictEqual((await as(bia, 'get_post', vf.id)).author, null);
+  await db.query('update posts set removed = true where id = any($1)', [[p.id, f.id, vf.id]]);
+});
+
+test('perguntas prontas: todas aceitas pelo banco', async () => {
+  const dir = path.join(__dirname, '..', '..'), l = JSON.parse(fs.readFileSync(path.join(dir, 'quiz/prontos.json'), 'utf8'));
+  assert.strictEqual(new Set(l.map(x => x.id)).size, l.length);
+  const ids = [];
+  for (const x of l) {
+    if (x.kind === 'foto') assert.ok(fs.existsSync(path.join(dir, x.img)), x.img);
+    const p = await as(ana, 'create_post', { type: 'quiz', text: x.q, options: x.options, quiz: { ...x, ref: x.id }, file: x.img ? { path: x.img, name: 'q.webp', size: 1, mime: 'image/webp' } : null });
+    assert.strictEqual(p.quiz.options.findIndex(o => o.correct), x.answer, x.id); assert.strictEqual(p.quiz.options.length, x.options.length); ids.push(p.id);
+  }
+  await db.query('update posts set removed = true where id = any($1)', [ids]);
+});
+
 test('comentários travados pelo autor', async () => {
   const p = await as(ana, 'create_post', { type: 'text', text: 'post' });
   await as(bia, 'add_comment', p.id, 'oi');
@@ -371,11 +447,377 @@ test('ponto de novidades: feed e loja desde a última visita', async () => {
   assert.strictEqual(p2.feed_new, 0); assert.strictEqual(p2.shop_new, 0);
 });
 
+// Como a Edge Function "pagamento" (chave secreta = papel service_role).
+async function svc(fn, ...args) {
+  await db.query('begin');
+  try {
+    await db.query('set local role service_role');
+    const ph = args.map((_, i) => '$' + (i + 1)).join(',');
+    const r = await db.query(`select public.${fn}(${ph}) as r`, args);
+    await db.query('commit');
+    return r.rows[0].r;
+  } catch (e) { await db.query('rollback'); throw e; }
+}
+const ageEntries = uid => db.query('update wallet_entries set available_at = available_at - 30 * 86400000::bigint where user_id = $1', [uid]);
+
+test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repetido', async () => {
+  const l = await as(vend, 'shop_save', { ...base, title: 'Mapa de Bioquímica', price: 100000 });
+  // só a Edge Function chama as funções de pagamento
+  await rejects(as(comp, '_pay_begin', l.id, comp), /permission denied/);
+  await rejects(svc('_pay_begin', l.id, comp), /ainda não está ligado/);
+  await rejects(as(comp, 'admin_pay_settings', { pay_online: true }), /Apenas/);
+  const st = await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20, hold_days: 7, min_payout: 50000 });
+  assert.strictEqual(st.settings.pay_online, true);
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).pay_online, true);
+  await rejects(as(comp, 'shop_order', l.id), /paga pelo app/);
+  await rejects(svc('_pay_begin', l.id, vend), /é seu/);
+  const b1 = await svc('_pay_begin', l.id, comp);
+  assert.strictEqual(Number(b1.amount), 100000); assert.strictEqual(b1.buyer_email, 'comp@t.com');
+  await svc('_pay_set_hash', b1.payment_id, 'hash_aaaaaaaa1');
+  // o pedido em pagamento não aparece para o vendedor como "aguardando você"
+  assert.strictEqual((await as(vend, 'ping', 0, 0)).shop_orders, 0);
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).my_order.method, 'pagopar');
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null);
+  await rejects(as(vend, 'shop_order_action', (await as(comp, 'shop_get', l.id)).my_order.id, 'release'), /pago pelo app/);
+  // segunda tentativa (o comprador voltou e tocou em pagar de novo)
+  const b2 = await svc('_pay_begin', l.id, comp);
+  assert.strictEqual(b2.order_id, b1.order_id, 'mesmo pedido');
+  await svc('_pay_set_hash', b2.payment_id, 'hash_bbbbbbbb2');
+  // aviso desconhecido e valor menor são ignorados
+  assert.strictEqual((await svc('_pay_update', 'nao_existe', true, false, 100000, 'Tarjeta', {})).ok, false);
+  assert.strictEqual((await svc('_pay_update', 'hash_bbbbbbbb2', true, false, 1000, 'Tarjeta', {})).reason, 'amount');
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null);
+  // pagamento confirmado: acesso liberado, conversa aberta, saldo a liberar sem a comissão
+  const ok = await svc('_pay_update', 'hash_bbbbbbbb2', true, false, 100000, 'Tarjeta', { x: 1 });
+  assert.strictEqual(ok.status, 'paid');
+  assert.strictEqual((await svc('_pay_update', 'hash_bbbbbbbb2', true, false, 100000, 'Tarjeta', {})).status, 'paid', 'aviso repetido não duplica');
+  const got = await as(comp, 'shop_get', l.id);
+  assert.strictEqual(got.access.file.path, FILE.path); assert.ok(got.my_order.conv_id);
+  const msgs = (await as(comp, 'get_messages', got.my_order.conv_id, 0)).messages.map(m => m.text).join(' | ');
+  assert.ok(/Pagamento de Gs\. 100\.000 confirmado pelo app/.test(msgs) && /Acesso liberado/.test(msgs));
+  assert.deepStrictEqual(await svc('_pay_status', 'hash_bbbbbbbb2', comp), { status: 'paid', listing_id: l.id, amount: 100000, order_status: 'released' });
+  await rejects(svc('_pay_status', 'hash_bbbbbbbb2', outro), /não encontrado/);
+  let w = await as(vend, 'wallet_get');
+  assert.strictEqual(Number(w.held), 80000); assert.strictEqual(Number(w.available), 0); assert.strictEqual(Number(w.fee_percent), 20);
+  const sale = (await as(vend, 'shop_mine', 'sales')).orders.find(o => o.listing.id === l.id);
+  assert.strictEqual(Number(sale.seller_amount), 80000);
+  // a outra tentativa pendente foi cancelada; se for paga mesmo assim, vira "duplicado" para devolver
+  assert.strictEqual((await svc('_pay_update', 'hash_aaaaaaaa1', true, false, 100000, 'Tarjeta', {})).status, 'duplicate');
+  assert.strictEqual(Number((await as(vend, 'wallet_get')).held), 80000, 'pagamento repetido não entra no saldo');
+  // saque: só com saldo liberado e acima do mínimo
+  await rejects(as(vend, 'wallet_payout', { amount: 60000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /saldo disponível/);
+  await ageEntries(vend);
+  w = await as(vend, 'wallet_get');
+  assert.strictEqual(Number(w.available), 80000); assert.strictEqual(Number(w.held), 0);
+  await rejects(as(vend, 'wallet_payout', { amount: 10000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /mínimo/);
+  await rejects(as(vend, 'wallet_payout', { amount: 90000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /disponível é de Gs\. 80\.000/);
+  await rejects(as(vend, 'wallet_payout', { amount: 60000, method: 'banco', dest: { holder: 'Vera Vendedora', bank: 'Itaú' } }), /número da conta/);
+  w = await as(vend, 'wallet_payout', { amount: 60000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } });
+  assert.strictEqual(Number(w.available), 20000); assert.strictEqual(w.open_payout.status, 'requested');
+  assert.strictEqual(w.last_dest.dest.key, 'vera@pix.com');
+  await rejects(as(vend, 'wallet_payout', { amount: 50000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /em andamento/);
+  const enc = (await db.query('select dest_enc from payouts where id = $1', [w.open_payout.id])).rows[0].dest_enc;
+  assert.ok(!enc.toString().includes('vera@pix.com'), 'dados de recebimento criptografados no banco');
+  // administração vê o pedido com os dados e marca como pago
+  await rejects(as(comp, 'admin_wallet'), /Apenas/);
+  let aw = await as(admin, 'admin_wallet');
+  assert.strictEqual(aw.payouts[0].dest.key, 'vera@pix.com'); assert.strictEqual(aw.payouts[0].user.name, 'Vera Vendedora');
+  assert.strictEqual(Number(aw.totals.fees), 20000); assert.strictEqual(Number(aw.totals.requested), 60000); assert.strictEqual(Number(aw.totals.duplicates), 1);
+  await rejects(as(comp, 'admin_payout_set', w.open_payout.id, 'paid', ''), /Apenas/);
+  await rejects(as(admin, 'admin_payout_set', w.open_payout.id, 'paid', ''), /Vou transferir agora/);
+  aw = await as(admin, 'admin_payout_set', w.open_payout.id, 'processing', '');
+  assert.strictEqual(aw.payouts[0].status, 'processing');
+  await rejects(as(vend, 'wallet_payout_cancel', w.open_payout.id), /já está fazendo a transferência/);
+  aw = await as(admin, 'admin_payout_set', w.open_payout.id, 'paid', 'Pix enviado');
+  await rejects(as(admin, 'admin_payout_set', w.open_payout.id, 'rejected', ''), /já foi resolvido/);
+  assert.strictEqual((await as(vend, 'ping', 0, 0)).wallet_news, 1);
+  w = await as(vend, 'wallet_get');
+  assert.strictEqual(w.payouts[0].status, 'paid'); assert.strictEqual(w.payouts[0].note, 'Pix enviado'); assert.strictEqual(w.payouts[0].dest, undefined);
+  assert.strictEqual((await as(vend, 'ping', 0, 0)).wallet_news, 0);
+  // saque recusado ou cancelado devolve o valor
+  w = await as(vend, 'wallet_get');
+  // estorno: acesso encerrado e valor sai do saldo (pode ficar negativo)
+  assert.strictEqual((await svc('_pay_update', 'hash_aaaaaaaa1', false, false, 100000, 'Tarjeta', {})).status, 'reversed', 'repetido devolvido');
+  const rev = await svc('_pay_update', 'hash_bbbbbbbb2', false, false, 100000, 'Tarjeta', {});
+  assert.strictEqual(rev.status, 'reversed');
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null);
+  assert.strictEqual(await as(comp, 'shop_can_read', FILE.path), true, 'outra compra do mesmo arquivo continua valendo');
+  w = await as(vend, 'wallet_get');
+  assert.strictEqual(Number(w.available), -60000);
+  await rejects(as(vend, 'wallet_payout', { amount: 50000, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } }), /disponível é de Gs\. 0/);
+  // comprar de novo depois do estorno funciona
+  const b3 = await svc('_pay_begin', l.id, comp);
+  assert.notStrictEqual(b3.order_id, b1.order_id);
+  await svc('_pay_set_hash', b3.payment_id, 'hash_cccccccc3');
+  await svc('_pay_update', 'hash_cccccccc3', true, false, 100000, 'Tigo Money', {});
+  await ageEntries(vend);
+  w = await as(vend, 'wallet_get');
+  assert.strictEqual(Number(w.available), 20000);
+  // recusa e cancelamento de saque devolvem o valor
+  await as(admin, 'admin_pay_settings', { min_payout: 10000 });
+  w = await as(vend, 'wallet_payout', { amount: 15000, method: 'carteira', dest: { holder: 'Vera Vendedora', wallet: 'Tigo Money', phone: '+595 981 123456' } });
+  await as(admin, 'admin_payout_set', w.open_payout.id, 'rejected', 'Número inválido');
+  assert.strictEqual(Number((await as(vend, 'wallet_get')).available), 20000);
+  w = await as(vend, 'wallet_payout', { amount: 15000, method: 'banco', dest: { holder: 'Vera Vendedora', bank: 'Itaú', account: '123456', doc: '1234567' } });
+  await rejects(as(comp, 'wallet_payout_cancel', w.open_payout.id), /não pode/);
+  w = await as(vend, 'wallet_payout_cancel', w.open_payout.id);
+  assert.strictEqual(Number(w.available), 20000); assert.strictEqual(w.open_payout, null);
+  // desligar o pagamento pelo app: pedido em aberto volta a ser combinado pelo chat
+  const l9 = await as(vend, 'shop_save', { ...base, title: 'Resumo de Genética', price: 30000 });
+  const b9 = await svc('_pay_begin', l9.id, comp);
+  await as(admin, 'admin_pay_settings', { pay_online: false });
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).pay_online, false);
+  const o9 = await as(comp, 'shop_order', l9.id);
+  assert.strictEqual(o9.id, b9.order_id); assert.strictEqual(o9.payment_method, 'direct'); assert.ok(o9.conv_id);
+  assert.strictEqual((await as(vend, 'shop_order_action', o9.id, 'release')).status, 'released');
+});
+
+test('pagamento: código antigo pago, estorno com saque aberto, avisos para conferir, venda retida', async () => {
+  const sel = await signup('selma@t.com', 'Selma Vendedora'), cli = await signup('cleo@t.com', 'Cleo Compradora');
+  await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20, hold_days: 7, min_payout: 10000 });
+  const mk = (title, price) => as(sel, 'shop_save', { ...base, title, price });
+  const pay = async (lid, hash) => { const b = await svc('_pay_begin', lid, cli); await svc('_pay_set_hash', b.payment_id, hash); return b; };
+  const bal = async () => { const w = await as(sel, 'wallet_get'); return [Number(w.available), Number(w.held)]; };
+  // (2) gerou o código, cancelou, comprou de novo e pagou o PRIMEIRO código: acesso liberado
+  const la = await mk('Atlas de Neuro', 50000);
+  const p1 = await pay(la.id, 'hash_old_code_1');
+  await as(cli, 'shop_order_action', p1.order_id, 'cancel');
+  const p2 = await pay(la.id, 'hash_new_code_2');
+  assert.notStrictEqual(p2.order_id, p1.order_id);
+  assert.strictEqual((await svc('_pay_update', 'hash_old_code_1', true, false, 50000, 'Tarjeta', {})).status, 'paid');
+  assert.ok((await as(cli, 'shop_get', la.id)).access, 'pagou uma vez e tem acesso');
+  const rows = (await db.query('select hash, status, order_id from payments where hash in ($1, $2) order by hash', ['hash_new_code_2', 'hash_old_code_1'])).rows;
+  assert.deepStrictEqual(rows.map(r => [r.hash, r.status, Number(r.order_id)]), [['hash_new_code_2', 'cancelled', p2.order_id], ['hash_old_code_1', 'paid', p2.order_id]]);
+  assert.deepStrictEqual(await bal(), [0, 40000], 'crédito uma vez só');
+  // pagar o segundo código também: aí sim é repetido; devolvido no Pagopar vira "estornado"
+  const dup0 = Number((await as(admin, 'admin_wallet')).totals.duplicates);
+  assert.strictEqual((await svc('_pay_update', 'hash_new_code_2', true, false, 50000, 'Tarjeta', {})).status, 'duplicate');
+  assert.strictEqual(Number((await as(admin, 'admin_wallet')).totals.duplicates), dup0 + 1);
+  assert.strictEqual((await svc('_pay_update', 'hash_new_code_2', false, false, 50000, 'Tarjeta', {})).status, 'reversed');
+  assert.strictEqual(Number((await as(admin, 'admin_wallet')).totals.duplicates), dup0, 'alerta some depois de devolver');
+  assert.ok((await as(cli, 'shop_get', la.id)).access, 'devolver o repetido não tira o acesso');
+  // (3) o vendedor vê a venda nova pelo app (bolinha em Vendas) até abrir Vendas
+  assert.strictEqual((await as(sel, 'ping', 0, 0)).shop_sold, 1);
+  await as(sel, 'shop_mine', 'sales');
+  assert.strictEqual((await as(sel, 'ping', 0, 0)).shop_sold, 0);
+  // (7) resposta sem "pagado" não estorna nada
+  assert.strictEqual((await svc('_pay_update', 'hash_old_code_1', null, false, 50000, 'Tarjeta', {})).status, 'paid');
+  assert.ok((await as(cli, 'shop_get', la.id)).access);
+  // (4) pagou duas vezes e o PRIMEIRO foi devolvido: o segundo passa a valer
+  const lx = await mk('Resumo de Parasito', 20000);
+  const x1 = await pay(lx.id, 'hash_twice_one_1');
+  await svc('_pay_update', 'hash_twice_one_1', true, false, 20000, 'Tarjeta', {});
+  const x2 = await svc('_pay_begin', lx.id, cli).catch(e => e);
+  assert.ok(/já tem acesso/.test(x2.message), 'não deixa pagar de novo pelo app');
+  // segundo código gerado antes de o primeiro confirmar
+  const ly = await mk('Resumo de Micro', 20000);
+  await pay(ly.id, 'hash_twice_y_aa1'); await pay(ly.id, 'hash_twice_y_bb2');
+  await svc('_pay_update', 'hash_twice_y_aa1', true, false, 20000, 'Tarjeta', {});
+  assert.strictEqual((await svc('_pay_update', 'hash_twice_y_bb2', true, false, 20000, 'Tarjeta', {})).status, 'duplicate');
+  const held1 = (await bal())[1];
+  assert.strictEqual((await svc('_pay_update', 'hash_twice_y_aa1', false, false, 20000, 'Tarjeta', {})).status, 'reversed');
+  assert.ok((await as(cli, 'shop_get', ly.id)).access, 'acesso continua com o segundo pagamento');
+  assert.strictEqual((await bal())[1], held1, 'saldo do vendedor continua');
+  assert.strictEqual((await db.query("select status from payments where hash = 'hash_twice_y_bb2'")).rows[0].status, 'paid');
+  // (6) anúncio removido pela moderação: pagamento que chega depois fica para devolver
+  const lm = await mk('Material denunciado', 20000);
+  await pay(lm.id, 'hash_moderado_01');
+  await as(admin, 'admin_shop_moderate', lm.id, 'remove');
+  assert.strictEqual((await svc('_pay_update', 'hash_moderado_01', true, false, 20000, 'Tarjeta', {})).status, 'duplicate');
+  assert.strictEqual((await as(cli, 'shop_mine', 'purchases')).some(o => o.listing.id === lm.id && o.status === 'released'), false);
+  assert.strictEqual((await bal())[1], held1);
+  // ...também com o anúncio só ocultado (pedido em aberto) e com pedido cancelado pelo aluno antes da remoção
+  const lh = await mk('Material ocultado', 20000);
+  await pay(lh.id, 'hash_ocultado_01');
+  await as(admin, 'admin_shop_moderate', lh.id, 'hide');
+  assert.strictEqual((await svc('_pay_update', 'hash_ocultado_01', true, false, 20000, 'Tarjeta', {})).status, 'duplicate');
+  const lr = await mk('Material removido depois', 20000);
+  const pr = await pay(lr.id, 'hash_cancel_mod_1');
+  await as(cli, 'shop_order_action', pr.order_id, 'cancel');
+  await as(admin, 'admin_shop_moderate', lr.id, 'remove');
+  assert.strictEqual((await svc('_pay_update', 'hash_cancel_mod_1', true, false, 20000, 'Tarjeta', {})).status, 'duplicate');
+  assert.strictEqual((await bal())[1], held1, 'nada creditado');
+  // cancelou o pedido e pagou depois, sem outro pedido: o pedido volta a valer
+  const lb = await mk('Resumo de Imunologia', 25000);
+  const p3 = await pay(lb.id, 'hash_cancel_pay3');
+  await as(cli, 'shop_order_action', p3.order_id, 'cancel');
+  assert.strictEqual((await svc('_pay_update', 'hash_cancel_pay3', true, false, 25000, 'Tarjeta', {})).status, 'paid');
+  assert.ok((await as(cli, 'shop_get', lb.id)).access);
+  await rejects(as(cli, 'shop_order_action', p3.order_id, 'cancel'), /já foi concluído/);
+  // (5) dois toques em Pagar: o código da primeira tentativa continua valendo
+  const lc = await mk('Mapas de Farmaco II', 30000);
+  const t1 = await svc('_pay_begin', lc.id, cli), t2 = await svc('_pay_begin', lc.id, cli);
+  await svc('_pay_set_hash', t2.payment_id, 'hash_double_tap_b');
+  await svc('_pay_set_hash', t1.payment_id, 'hash_double_tap_a');
+  assert.strictEqual((await svc('_pay_update', 'hash_double_tap_a', true, false, 30000, 'Tarjeta', {})).status, 'paid');
+  // (5) código desconhecido e valor menor ficam para conferir no painel
+  assert.strictEqual((await svc('_pay_update', 'hash_nunca_visto', true, false, 9000, 'Tarjeta', {})).reason, 'unknown');
+  await svc('_pay_update', 'hash_nunca_visto', true, false, 9000, 'Tarjeta', {});
+  const ld = await mk('Questões de Clínica', 40000);
+  await pay(ld.id, 'hash_valor_menor');
+  assert.strictEqual((await svc('_pay_update', 'hash_valor_menor', true, false, 1000, 'Tarjeta', {})).reason, 'amount');
+  let aw = await as(admin, 'admin_wallet');
+  const mine = aw.issues.filter(i => /nunca_visto|valor_menor/.test(i.hash));
+  assert.deepStrictEqual(mine.map(i => [i.reason, i.hash]).sort(), [['amount', 'hash_valor_menor'], ['unknown', 'hash_nunca_visto']]);
+  assert.strictEqual(Number(mine.find(i => i.reason === 'amount').expected), 40000);
+  const n0 = aw.issues.length;
+  aw = await as(admin, 'admin_pay_issue_done', mine[0].id);
+  assert.strictEqual(aw.issues.length, n0 - 1);
+  await rejects(as(cli, 'admin_pay_issue_done', mine[1].id), /Apenas/);
+  // (6) estorno de venda ainda retida não mexe no disponível
+  await ageEntries(sel);
+  const [avail0, held0] = await bal();
+  assert.strictEqual(held0, 0); assert.strictEqual(avail0, 40000 + 20000 + 24000 + 16000 + 16000);
+  const le = await mk('Resumo de Cardio', 60000);
+  await pay(le.id, 'hash_retida_rev1');
+  await svc('_pay_update', 'hash_retida_rev1', true, false, 60000, 'Tarjeta', {});
+  assert.deepStrictEqual(await bal(), [avail0, 48000]);
+  await svc('_pay_update', 'hash_retida_rev1', false, false, 60000, 'Tarjeta', {});
+  assert.deepStrictEqual(await bal(), [avail0, 0], 'disponível intacto, retido zerado');
+  // (1)+(4) saque em transferência: vendedor não cancela; estorno deixa saldo negativo e trava o "já transferi"
+  let w = await as(sel, 'wallet_payout', { amount: avail0, method: 'pix', dest: { holder: 'Selma Vendedora', key: 'selma@pix.com' } });
+  const po = w.open_payout.id;
+  await as(admin, 'admin_payout_set', po, 'processing', '');
+  await rejects(as(sel, 'wallet_payout_cancel', po), /não pode mais ser cancelado/);
+  await rejects(as(sel, 'wallet_payout', { amount: 10000, method: 'pix', dest: { holder: 'Selma Vendedora', key: 'selma@pix.com' } }), /em andamento/);
+  await svc('_pay_update', 'hash_old_code_1', false, false, 50000, 'Tarjeta', {});
+  aw = await as(admin, 'admin_wallet');
+  assert.strictEqual(Number(aw.payouts.find(x => x.id === po).balance), -40000, 'cartão do saque mostra o saldo');
+  // (A) estorno depois de "Vou transferir agora": o dinheiro pode já ter saído, então "Já transferi" continua valendo
+  await as(admin, 'admin_payout_set', po, 'paid', 'Pix enviado antes do estorno');
+  assert.strictEqual((await bal())[0], -40000, 'diferença fica como dívida do vendedor');
+  // ...mas com saldo negativo não dá para começar outra transferência
+  await db.query("insert into wallet_entries(user_id, kind, amount, available_at, created_at) values ($1, 'sale', 60000, 0, 0)", [sel]);
+  w = await as(sel, 'wallet_payout', { amount: 15000, method: 'pix', dest: { holder: 'Selma Vendedora', key: 'selma@pix.com' } });
+  await svc('_pay_update', 'hash_double_tap_a', false, false, 30000, 'Tarjeta', {});
+  assert.ok((await bal())[0] < 0);
+  await rejects(as(admin, 'admin_payout_set', w.open_payout.id, 'processing', ''), /negativo/);
+  await as(admin, 'admin_payout_set', w.open_payout.id, 'rejected', 'Estorno de uma venda');
+  // (B) repetido com valor diferente passa a valer: a diferença entra no extrato e o pedido é atualizado
+  const lz = await mk('Resumo de Pediatria', 20000);
+  await pay(lz.id, 'hash_diff_val_a1');
+  await as(sel, 'shop_save', { price: 30000 }, lz.id);
+  await pay(lz.id, 'hash_diff_val_b2');
+  await svc('_pay_update', 'hash_diff_val_a1', true, false, 20000, 'Tarjeta', {});
+  assert.strictEqual((await svc('_pay_update', 'hash_diff_val_b2', true, false, 30000, 'Tarjeta', {})).status, 'duplicate');
+  const before = (await as(sel, 'wallet_get'));
+  await svc('_pay_update', 'hash_diff_val_a1', false, false, 20000, 'Tarjeta', {});
+  const after = (await as(sel, 'wallet_get'));
+  assert.strictEqual(Number(after.held) - Number(before.held), 24000 - 16000, 'vendedor fica com a parte do pagamento que valeu');
+  const oz = (await db.query("select o.price, o.fee_amount, o.payment_ref, o.status from orders o join payments y on y.order_id = o.id where y.hash = 'hash_diff_val_b2'")).rows[0];
+  assert.deepStrictEqual([Number(oz.price), Number(oz.fee_amount), oz.payment_ref, oz.status], [30000, 6000, 'hash_diff_val_b2', 'released']);
+  // (C) devolver os dois: o saldo volta exatamente ao que era antes da compra
+  await svc('_pay_update', 'hash_diff_val_b2', false, false, 30000, 'Tarjeta', {});
+  assert.strictEqual(Number((await as(sel, 'wallet_get')).held), Number(before.held) - 16000, 'creditou 16.000 + 8.000 e descontou 24.000');
+  await as(admin, 'admin_pay_settings', { pay_online: false, min_payout: 50000 });
+});
+
+// Edge Function "pagamento" de ponta a ponta: banco real (local) + Pagopar simulado.
+test('Edge Function pagamento: começa, recebe aviso do Pagopar, confere token e consulta', async () => {
+  const { makeHandler, sha1 } = await import('../functions/pagamento/index.ts');
+  const PRIV = 'priv-teste', PUB = 'pub-teste', pp = new Map(); let sent = null;
+  const named = async (fn, args) => {
+    await db.query('begin');
+    try {
+      await db.query('set local role service_role');
+      const keys = Object.keys(args);
+      const r = await db.query(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`,
+        keys.map(k => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k])));
+      await db.query('commit'); return r.rows[0].r;
+    } catch (e) { await db.query('rollback'); throw e; }
+  };
+  const res = (o, status = 200) => new Response(JSON.stringify(o), { status });
+  const fakeFetch = async (url, init = {}) => {
+    const u = new URL(url), body = init.body ? JSON.parse(init.body) : null;
+    if (u.pathname === '/auth/v1/user') {
+      const t = (init.headers.Authorization || '').replace('Bearer ', '');
+      return t.startsWith('tok-') ? res({ id: t.slice(4), email: 'x@t.com' }) : res({ msg: 'bad' }, 401);
+    }
+    if (u.pathname.startsWith('/rest/v1/rpc/')) {
+      assert.strictEqual(init.headers.Authorization, 'Bearer svc-key');
+      try { return res(await named(u.pathname.slice(13), body)); } catch (e) { return res({ message: e.message }, 400); }
+    }
+    if (u.pathname === '/api/comercios/2.0/iniciar-transaccion') {
+      sent = body;
+      if (body.token !== await sha1(PRIV + body.id_pedido_comercio + String(body.monto_total))) return res({ respuesta: false, resultado: 'Token no coincide.' });
+      const hash = 'pp' + body.id_pedido_comercio.toLowerCase() + 'abcdef';
+      pp.set(hash, { hash_pedido: hash, pagado: false, cancelado: false, monto: body.monto_total + '.00', forma_pago: 'Tarjetas de crédito', numero_pedido: '777' });
+      return res({ respuesta: true, resultado: [{ data: hash, pedido: '777' }] });
+    }
+    if (u.pathname === '/api/pedidos/1.1/traer') {
+      assert.strictEqual(body.token, await sha1(PRIV + 'CONSULTA'));
+      const r = pp.get(body.hash_pedido);
+      return res(r ? { respuesta: true, resultado: [{ ...r, token: await sha1(PRIV + r.hash_pedido) }] } : { respuesta: false, resultado: 'No existe' });
+    }
+    throw new Error('rota inesperada ' + url);
+  };
+  const h = makeHandler({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc-key', PAGOPAR_PUBLIC_KEY: PUB, PAGOPAR_PRIVATE_KEY: PRIV, PAGOPAR_API: 'http://pp.local' }, fakeFetch);
+  const call = async (body, tok) => { const r = await h(new Request('http://fn/pagamento', { method: 'POST', headers: tok ? { Authorization: 'Bearer ' + tok } : {}, body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
+
+  const l = await as(vend, 'shop_save', { ...base, title: 'Questões de Patologia', price: 35000 });
+  const buyer = { action: 'start', listing_id: l.id, name: 'Caio Comprador', document: '4.567.890', phone: '+595 981 000111' };
+  assert.strictEqual((await call(buyer)).status, 401, 'sem login não começa');
+  assert.match((await call(buyer, 'tok-' + comp)).body.error, /ainda não está ligado/);
+  await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20 });
+  assert.match((await call({ ...buyer, document: '' }, 'tok-' + comp)).body.error, /documento/);
+  const st = await call(buyer, 'tok-' + comp);
+  assert.strictEqual(st.status, 200, JSON.stringify(st.body));
+  assert.ok(st.body.url.startsWith('https://www.pagopar.com/pagos/'));
+  assert.strictEqual(sent.monto_total, 35000); assert.strictEqual(sent.comprador.documento, '4567890');
+  assert.strictEqual(sent.compras_items[0].precio_total, 35000); assert.strictEqual(sent.tipo_pedido, 'VENTA-COMERCIO');
+  assert.ok(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(sent.fecha_maxima_pago));
+  const hash = st.body.hash;
+  // volta do Pagopar antes de pagar: continua aguardando
+  assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + comp)).body.status, 'waiting');
+  assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + outro)).status, 404, 'outra pessoa não consulta');
+  // aviso falso (token errado) é recusado
+  pp.get(hash).pagado = true;
+  const fake = await call({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: '35000.00', token: 'errado' }] });
+  assert.strictEqual(fake.status, 403);
+  // aviso verdadeiro, mas o Pagopar diz que não pagou: nada muda
+  pp.get(hash).pagado = false;
+  const notPaid = await call({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: '35000.00', token: await sha1(PRIV + hash) }] });
+  assert.strictEqual(notPaid.status, 200);
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null, 'aviso sem pagamento real não libera');
+  // pagamento real
+  pp.get(hash).pagado = true;
+  const okHook = await call({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: '35000.00', token: await sha1(PRIV + hash) }] });
+  assert.strictEqual(okHook.status, 200); assert.strictEqual(okHook.body[0].hash_pedido, hash, 'devolve o resultado ao Pagopar');
+  assert.ok((await as(comp, 'shop_get', l.id)).access.file);
+  assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + comp)).body.status, 'paid');
+  // código que o banco não conhece: erro para o Pagopar reenviar, e fica para conferir
+  pp.set('ppdesconhecido1', { hash_pedido: 'ppdesconhecido1', pagado: true, cancelado: false, monto: '9000.00', forma_pago: 'x', numero_pedido: '9' });
+  const unk = await call({ respuesta: true, resultado: [{ hash_pedido: 'ppdesconhecido1', pagado: true, token: await sha1(PRIV + 'ppdesconhecido1') }] });
+  assert.strictEqual(unk.status, 409);
+  assert.ok((await as(admin, 'admin_wallet')).issues.some(i => i.hash === 'ppdesconhecido1'));
+  // resposta do Pagopar sem o campo "pagado" não estorna
+  delete pp.get(hash).pagado;
+  assert.strictEqual((await call({ respuesta: true, resultado: [{ hash_pedido: hash, token: await sha1(PRIV + hash) }] })).status, 200);
+  assert.ok((await as(comp, 'shop_get', l.id)).access.file, 'continua com acesso');
+  pp.get(hash).pagado = true;
+  // volta do Pagopar sem aviso automático: a consulta confirma sozinha
+  const l2 = await as(vend, 'shop_save', { ...base, title: 'Resumo de Histologia', price: 20000 });
+  const s2 = await call({ ...buyer, listing_id: l2.id }, 'tok-' + comp);
+  pp.get(s2.body.hash).pagado = true;
+  const c2 = await call({ action: 'check', hash: s2.body.hash }, 'tok-' + comp);
+  assert.strictEqual(c2.body.status, 'paid'); assert.strictEqual(c2.body.order_status, 'released');
+  // sem o código na volta: o app confere pelo anúncio
+  const l3 = await as(vend, 'shop_save', { ...base, title: 'Resumo de Embriologia', price: 15000 });
+  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'none');
+  const s3 = await call({ ...buyer, listing_id: l3.id }, 'tok-' + comp);
+  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'waiting');
+  pp.get(s3.body.hash).pagado = true;
+  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + outro)).body.status, 'none', 'outra pessoa não vê');
+  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'paid');
+  await as(admin, 'admin_pay_settings', { pay_online: false });
+});
+
 test('alunos de teste: entram com conteúdo e saem sem tocar em conta real', async () => {
   const sql = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const tables = ['profiles', 'posts', 'poll_options', 'poll_votes', 'reactions', 'fofocas', 'comments', 'reports', 'saved', 'conversations', 'messages', 'listings', 'orders', 'listing_reviews', 'listing_reports'];
   const snap = async () => { const o = {}; for (const t of tables) o[t] = (await db.query(`select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) h, count(*)::int n from public.${t} x`)).rows[0]; return o; };
   const real = await signup('real.demo@t.com', 'Pessoa Real');
+  await db.query("update public.posts set quiz_ref = ''"); // os testes do quiz já usaram as perguntas prontas da fila
   const before = await snap();
   await db.query(sql('demo-alunos.sql'));
   await db.query(sql('demo-alunos.sql')); // rodar 2x não duplica
@@ -401,18 +843,27 @@ test('alunos de teste: entram com conteúdo e saem sem tocar em conta real', asy
   const resumo = (await db.query('select demo.resumo() r')).rows[0].r;
   assert.ok(resumo.includes(`#${meu.id} REAL:Pessoa`) && resumo.length < 9000, 'resumo curto: ' + resumo.length);
   assert.ok(!resumo.includes('leandro: Alguém mais trava'), 'não mostra autor anônimo');
+  await db.query(sql('demo-alunos-2.sql'));
+  await rejects(db.query(sql('demo-alunos-2.sql')), /já existe/);
+  assert.strictEqual((await db.query('select count(*)::int n from demo.alunos')).rows[0].n, 40);
+  const n2 = (await db.query('select public._now() n')).rows[0].n;
+  for (const t of ['posts', 'comments', 'reactions', 'messages', 'listings', 'orders', 'listing_reviews'])
+    assert.strictEqual((await db.query(`select count(*)::int n from public.${t} where created_at > $1`, [n2])).rows[0].n, 0, t + ' no futuro (2)');
+  const qz = (await db.query("select p.*, (select count(*)::int from public.poll_votes v where v.post_id = p.id) votos from public.posts p where p.type = 'quiz' and p.user_id in (select id from demo.alunos)")).rows;
+  assert.strictEqual(qz.length, 3); assert.ok(qz.every(x => x.votos >= 8));
   const rodada = j => db.query('select demo.rodada($1) r', [JSON.stringify(j)]);
   await rejects(rodada({}), /contas de verdade/);
   await db.query('update demo.limites set max_contas = 1000');
   await rejects(rodada({ com: [['#' + meu.id, 'pessoa.real', 'oi']] }), /Aluno desconhecido/);
+  await rejects(rodada({ com: [['#' + qz[0].id, 'caio', 'oi']] }), /não aceita comentário/);
   const r = (await rodada({
     posts: [{ u: 'rafael', min: 180, t: '🩺 Questão do dia · FÁCIL\n\nTeste?', o: ['A', 'B', 'C'], ok: 1 }],
     com: [['#' + meu.id, 'caio', 'Eu!'], ['n1', 'beatriz', 'Votei na B'], ['n1', 'rafael', 'Boa']],
     chat: [['rafael+vinicius', 'rafael', 'Parabéns!'], ['caio+yasmin', 'caio', 'Me passa a tabela?'], ['caio+yasmin', 'yasmin', 'Passo']],
   })).rows[0].r;
-  assert.deepStrictEqual(r, { posts: 1, comentarios: 3, mensagens: 3 });
+  assert.deepStrictEqual(r, { posts: 1, comentarios: 3, mensagens: 3, quizzes: 2 });
   assert.strictEqual((await as(real, 'list_comments', meu.id))[0].author.username, 'caio.menezes');
-  const q = (await as(real, 'feed', null)).posts[0];
+  const q = (await as(real, 'feed', null)).posts.find(p => p.type === 'poll');
   assert.ok(q.poll.total >= 9 && q.up > 0);
   await rejects(rodada({}), /já foi feita/);
   await db.query("update demo.rodadas set em = now() - interval '1 day'; update demo.limites set max_rodadas = 1;");

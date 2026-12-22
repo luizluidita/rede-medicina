@@ -1,11 +1,11 @@
-# M · Rede social para estudantes de medicina (v0.3)
+# M · Rede social para estudantes de medicina (v0.4)
 
 Site estático (GitHub Pages) + Supabase (banco Postgres, login, arquivos). Tudo no plano grátis.
 Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.md](COMO-PUBLICAR.md).**
 
 ## O que já funciona
 - Conta: cadastro com e-mail e senha (18+ e aceite dos Termos), login, sair, **esqueci minha senha**, trocar senha, login com Google (opcional).
-- Feed único: texto, foto, arquivo (PDF, Word, PowerPoint, Excel) e enquete; publicar anônimo (escolhendo mostrar ou não a faculdade); Gostei / Não gostei; Fofoca; comentários abertos ou travados (anônimo começa travado; o autor anônimo comenta como "Autor (anônimo)"); salvar; copiar link; apagar; denunciar.
+- Feed único: texto, foto, arquivo (PDF, Word, PowerPoint, Excel), enquete e quiz; publicar anônimo (escolhendo mostrar ou não a faculdade); Gostei / Não gostei; Fofoca; comentários abertos ou travados (anônimo começa travado; o autor anônimo comenta como "Autor (anônimo)"); salvar; copiar link; apagar; denunciar.
 - Comunidade: online agora, vistos recentemente, top da semana, busca. Quem esconde o status não vê o dos outros.
 - Ranking dos posts mais úteis (semana, mês, sempre).
 - Chat 1 a 1 com texto, fotos e arquivos; mensagens temporárias (1 h, 24 h, 7 dias, depois de vistas); apagar mensagem.
@@ -13,6 +13,22 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Selo de verificado (pedido no app, documentos por e-mail, liberação no painel).
 - Painel de moderação: denúncias, ocultar/manter/remover, limite de ocultação automática, ver autor real de anônimo (só admin, registrado), selos, moderadores, suspender contas.
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.
+
+## Quiz
+- Publicar > **Quiz** já abre com uma pergunta pronta: é só tocar em "Publicar este quiz". "Outra pergunta" troca; "Escrever a minha", no topo, abre o mesmo modelo em branco.
+- Quatro modelos: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
+- O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso (as das perguntas prontas estão em `quiz/prontos.json`, que é público).
+- Perguntas prontas: `quiz/prontos.json` (imagens e créditos na mesma pasta). Para acrescentar, siga o mesmo formato; `npm test` confere todas. As publicadas nos últimos 30 dias não são sugeridas de novo enquanto houver outras.
+- Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
+
+## Novo na v0.4: pagamento pelo app
+- O aluno paga ao app pelo **Pagopar**; o acesso é liberado assim que o pagamento é confirmado.
+- O app fica com a **comissão** (20% por padrão) e o resto vira **saldo do vendedor**, "a liberar" por 7 dias (cobre estornos).
+- Tela **Saldo e saques**: saldo, extrato e pedido de saque por Pix, conta bancária ou carteira digital (dados criptografados).
+- **Painel > Pagamentos** (só admin): ligar/desligar, comissão, dias, saque mínimo, totais e saques para transferir.
+- Função `supabase/functions/pagamento` (Edge Function): começa o pagamento, recebe o aviso do Pagopar, confere o token e consulta o Pagopar antes de liberar.
+- Para ligar: **[PAGAMENTO-PELO-APP.md](PAGAMENTO-PELO-APP.md)**. Desligado, tudo funciona como na v0.3 (pagamento combinado pelo chat).
+- Testes: `npm test` (20 testes do banco, incluindo a função de pagamento com Pagopar simulado) e `supabase/test/local/e2e-pagamento.js` (navegador).
 
 ## Novo na v0.3
 - **Materiais de estudo (loja):** o aluno anuncia resumo, mapa mental, questões comentadas, flashcards, aula gravada ou monitoria, com preço em guaranis, prévia (capa e trecho) e o arquivo ou link. Pode anunciar com o nome ou anônimo. A compra abre uma conversa com o vendedor para combinar o pagamento; o vendedor libera o acesso; o comprador avalia (1 a 5 estrelas) e o vendedor ganha reputação. A compra só é vista pelo comprador e pelo vendedor. Denúncia, ocultação automática e moderação também na loja.
@@ -38,11 +54,12 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - `vendor-supabase.js`: biblioteca oficial do Supabase (v2.120.0).
 - `supabase/schema.sql`: banco completo (rodar no SQL Editor). `supabase/test/`: testes das regras do banco.
 - `manifest.webmanifest`, `sw.js`, ícones: app instalável no celular.
+- `atualizar.js`: ao abrir ou voltar ao app, recarrega sozinho se houver versão nova publicada (espera se a pessoa estiver escrevendo). Não precisa mudar nenhum número de versão.
 
 ## Testes (para desenvolvedores)
 Precisa de um PostgreSQL local e `npm install`.
 - Banco: `TEST_DB=postgres://usuario:senha@localhost/banco npm test` (usa `supabase/test/stubs.sql`, que simula o mínimo do Supabase).
-- App inteiro no navegador: num banco com `stubs.sql` + `schema.sql` + `demo.sql`, rode `TEST_DB=... npm run dev` (abre em http://localhost:8787 com as funções reais do banco) e depois `npm run e2e` e `node supabase/test/local/e2e-extra.js` (precisam do Playwright).
+- App inteiro no navegador: num banco com `stubs.sql` + `schema.sql` + `demo.sql`, rode `TEST_DB=... npm run dev` (abre em http://localhost:8787 com as funções reais do banco) e depois `npm run e2e` e `node supabase/test/local/e2e-extra.js` (precisam do Playwright). Atualização automática: `node supabase/test/local/e2e-atualizar.js`, com o mesmo servidor no ar.
 
 ## Ainda falta
 - Nome, logo e domínio definitivos.

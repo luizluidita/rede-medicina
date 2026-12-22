@@ -14,11 +14,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="tema.js"></script>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><clipPath id="avc"><circle cx="20" cy="20" r="20"/></clipPath></defs></svg>
 <div class="app">
+
+<aside class="inst" id="instB" aria-label="Instalar o app" hidden>
+  <img src="icon-192.png" width="44" height="44" alt="">
+  <div><b>Instale o app M</b><small>Grátis e rápido</small></div>
+  <button class="btn sm" data-a="inst">Instalar</button>
+  <button class="ib" data-a="instNo" aria-label="Agora não" data-i="x" data-s="20"></button>
+</aside>
 
 <section class="scr" id="s-inicio" hidden>
   <div class="stage" id="orbit" aria-label="Estudantes girando ao redor do logo"></div>
@@ -77,16 +85,22 @@
 
 <section class="scr" id="s-ranking" hidden>
   <div class="top"><span class="lg">M</span><h2>Comunidade</h2></div>
-  <div class="sg"><a href="#turma">Estudantes</a><a href="#ranking" class="on">Posts mais úteis</a></div>
+  <div class="sg sg3"><a href="#turma">Estudantes</a><a href="#ranking" class="on">Mais úteis</a><a href="#quizzes">Quizzes</a></div>
   <div class="chips" id="rkC"><button class="chip on" data-a="rk" data-k="week">Esta semana</button><button class="chip" data-a="rk" data-k="month">Este mês</button><button class="chip" data-a="rk" data-k="all">Sempre</button></div>
   <ol class="rk" id="rkL"></ol>
 </section>
 
 <section class="scr" id="s-turma" hidden>
   <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
-  <div class="sg"><a href="#turma" class="on">Estudantes</a><a href="#ranking">Posts mais úteis</a></div>
+  <div class="sg sg3"><a href="#turma" class="on">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes">Quizzes</a></div>
   <div class="chips" id="tuC"><button class="chip on" data-a="tu" data-k="online">Online agora</button><button class="chip" data-a="tu" data-k="recent">Vistos recentemente</button><button class="chip" data-a="tu" data-k="top">Top da semana</button></div>
   <div id="tuL"></div>
+</section>
+
+<section class="scr" id="s-quizzes" hidden>
+  <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
+  <div class="sg sg3"><a href="#turma">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes" class="on">Quizzes</a></div>
+  <div id="qzL"></div>
 </section>
 
 <section class="scr" id="s-buscar" hidden>
@@ -99,6 +113,7 @@
   <div class="top"><a class="ib" href="#feed" data-a="back" aria-label="Cancelar" data-i="x"></a><h2>Nova publicação</h2><button class="btn sm" data-a="pub" id="pubB">Publicar</button></div>
   <div class="nv">
     <div class="types" id="types"></div>
+    <div class="qz-h" id="qzK" role="group" aria-label="Modelo do quiz" hidden></div>
     <label class="fld"><span id="txtL">Texto</span><textarea id="txt" placeholder="Escreva aqui…" maxlength="5000"></textarea></label>
     <div id="extra"></div>
     <div>
@@ -190,6 +205,16 @@
   <div class="buy" id="mtB" hidden></div>
 </section>
 
+<section class="scr" id="s-carteira" hidden>
+  <div class="top"><a class="ib" href="#loja/vendas" data-a="back" aria-label="Voltar" data-i="back"></a><h2>Saldo e saques</h2></div>
+  <div id="wlC"></div>
+</section>
+
+<section class="scr" id="s-pagamento" hidden>
+  <div class="top"><a class="ib" href="#loja/compras" data-a="back" aria-label="Voltar" data-i="back"></a><h2>Pagamento</h2></div>
+  <div class="sl" id="pyC"></div>
+</section>
+
 <section class="scr" id="s-anunciar" hidden>
   <div class="top"><a class="ib" href="#loja" data-a="back" aria-label="Cancelar" data-i="x"></a><h2 id="anT">Anunciar material</h2><button class="btn sm" data-a="anPub" id="anB">Publicar</button></div>
   <form class="nv" id="anF" novalidate></form>
@@ -199,7 +224,7 @@
 
 <nav class="nav" id="nav" hidden aria-label="Navegação principal">
   <a href="#feed" data-n="feed"><span data-i="home" data-s="24"></span><b>Início</b><i class="bd" id="bdFeed" hidden></i></a>
-  <a href="#turma" data-n="turma"><span data-i="users" data-s="24"></span><b>Comunidade</b></a>
+  <a href="#turma" data-n="turma"><span data-i="users" data-s="24"></span><b>Comunidade</b><i class="bd n" id="bdQz" hidden></i></a>
   <a href="#loja" data-n="loja"><span data-i="bag" data-s="24"></span><b>Materiais</b><i class="bd" id="bdLoja" hidden></i></a>
   <a href="#chat" data-n="chat"><span data-i="chat" data-s="24"></span><b>Mensagens</b><i class="bd n" id="navBd" hidden></i></a>
   <a href="#perfil" data-n="perfil"><span id="navMe"></span><b>Perfil</b></a>
@@ -213,6 +238,7 @@
 <script src="vendor-supabase.js"></script>
 <script src="config.js"></script>
 <script src="backend.js"></script>
+<script src="atualizar.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

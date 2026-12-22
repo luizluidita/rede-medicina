@@ -12,7 +12,17 @@ function rel(ts) {
   if (d < 7 * 86400) return Math.floor(d / 86400) + ' d';
   return new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 }
-const gs = n => 'Gs. ' + String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+// Dinheiro: o banco guarda centavos de real (inteiro). 2550 = R$ 25,50.
+const reais = c => { const n = Math.abs(Math.round(c || 0)); return (c < 0 ? '-' : '') + String(Math.floor(n / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + String(n % 100).padStart(2, '0'); };
+const brl = c => 'R$ ' + reais(c);
+// Texto digitado ("25", "25,5", "1.250,00", "25.50") para centavos; null se não for um valor.
+function cents(v) {
+  let t = String(v ?? '').replace(/[^\d.,]/g, '');
+  if (!t.includes(',') && /^\d+\.\d{1,2}$/.test(t)) t = t.replace('.', ',');
+  t = t.replace(/\./g, '');
+  const m = t.match(/^(\d{1,8})(?:,(\d{0,2}))?$/);
+  return m ? +m[1] * 100 + +((m[2] || '').padEnd(2, '0')) : null;
+}
 const dec = n => String(n).replace('.', ',');
 const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(8); } catch { /* sem vibração */ } };
 const hhmm = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -693,7 +703,7 @@ function drawConvHead() {
 // Pedido em aberto, preso no topo da conversa: o vendedor libera, o comprador acompanha.
 function orderBar(o) {
   const sv = o.listing.service, sell = o.role === 'seller';
-  return `<div class="ob"><a class="ob-t" href="#material/${o.listing.id}">${coverH(o.listing, 'sm')}<div><b>${esc(o.listing.title)}</b><small>${gs(o.price)} · ${sell ? 'Pedido de ' + esc(o.buyer.name.split(' ')[0]) : sv ? 'Aguardando a confirmação da monitoria' : 'Aguardando o vendedor liberar o acesso'}</small></div></a><div class="ob-b">${sell
+  return `<div class="ob"><a class="ob-t" href="#material/${o.listing.id}">${coverH(o.listing, 'sm')}<div><b>${esc(o.listing.title)}</b><small>${brl(o.price)} · ${sell ? 'Pedido de ' + esc(o.buyer.name.split(' ')[0]) : sv ? 'Aguardando a confirmação da monitoria' : 'Aguardando o vendedor liberar o acesso'}</small></div></a><div class="ob-b">${sell
     ? `<button class="btn sm" data-a="oRel" data-id="${o.id}" data-sv="${sv ? 1 : ''}">${ic('check', 16)}${sv ? 'Confirmar monitoria' : 'Liberar acesso'}</button><button class="btn gh sm" data-a="oAct" data-k="refuse" data-id="${o.id}">Recusar</button>`
     : `<button class="btn gh sm" data-a="oAct" data-k="cancel" data-id="${o.id}">Cancelar pedido</button>`}</div></div>`;
 }
@@ -961,7 +971,7 @@ async function rAdmin() {
       const list = await api('GET', '/admin/shop/reports');
       C.innerHTML = list.length ? list.map(d => { const l = d.listing; LC.set(l.id, l); const f = l.access && l.access.file;
         return `<div class="ad"><div class="ad-h"><span class="tag p">${d.count} ${d.count === 1 ? 'denúncia' : 'denúncias'}</span>${d.auto_hidden ? '<span class="tag">Ocultado automaticamente</span>' : l.hidden ? '<span class="tag">Ocultado</span>' : ''}<span class="mut">${esc(Object.entries(d.reasons).map(([r, n]) => n > 1 ? `${r} (${n})` : r).join(', '))}</span></div>
-        <a class="ob-t" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${catName(l.category)} · ${gs(l.price)}</small></div></a><p>${esc(l.description)}</p>${f && f.path ? fileH(f) : l.access && l.access.link ? `<a class="file" href="${esc(l.access.link)}" target="_blank" rel="noopener noreferrer">${ic('link')}<div><b>Abrir link do material</b><span>${esc(l.access.link)}</span></div></a>` : ''}
+        <a class="ob-t" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${catName(l.category)} · ${brl(l.price)}</small></div></a><p>${esc(l.description)}</p>${f && f.path ? fileH(f) : l.access && l.access.link ? `<a class="file" href="${esc(l.access.link)}" target="_blank" rel="noopener noreferrer">${ic('link')}<div><b>Abrir link do material</b><span>${esc(l.access.link)}</span></div></a>` : ''}
         <p class="mut" style="font-size:14px" id="lwho${l.id}">Vendedor: ${l.anon ? 'Anônimo' : '@' + esc(l.seller.username)}</p>
         <div class="ad-b">${l.anon && isAdmin ? `<button class="btn gh sm" data-a="lReveal" data-id="${l.id}">Ver vendedor real</button>` : ''}${l.hidden ? '' : `<button class="btn gh sm" data-a="lMod" data-k="hide" data-id="${l.id}">Ocultar</button>`}<button class="btn gh sm" data-a="lMod" data-k="restore" data-id="${l.id}">${l.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="lMod" data-k="remove" data-id="${l.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia de material', 'Tudo em ordem na loja.', 'bag');
     } else if (at === 'pag') {
@@ -1001,7 +1011,7 @@ const semName = n => `${n}º semestre`;
 const semOpts = (sel, none) => `<option value="">${none}</option>` + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${+sel === i + 1 ? 'selected' : ''}>${semName(i + 1)}</option>`).join('');
 function cardH(l, isNew) {
   LC.set(l.id, l);
-  return `<a class="lc ${l.status === 'paused' ? 'off' : ''}" href="#material/${l.id}">${coverH(l)}${l.status === 'paused' ? '<i class="nwt g">Pausado</i>' : isNew ? '<i class="nwt">Novo</i>' : ''}<div class="lc-b"><small class="lc-c">${catShort(l.category)}${l.subject ? ' · ' + esc(l.subject) : ''}</small><b>${esc(l.title)}</b><div class="lc-f"><strong>${gs(l.price)}</strong>${rateH(l.rating)}</div><small class="lc-d">${l.semester ? semName(l.semester) + ' · ' : ''}${ago(l.created_at)}</small><small class="lc-s">${sellerLine(l)}</small></div></a>`;
+  return `<a class="lc ${l.status === 'paused' ? 'off' : ''}" href="#material/${l.id}">${coverH(l)}${l.status === 'paused' ? '<i class="nwt g">Pausado</i>' : isNew ? '<i class="nwt">Novo</i>' : ''}<div class="lc-b"><small class="lc-c">${catShort(l.category)}${l.subject ? ' · ' + esc(l.subject) : ''}</small><b>${esc(l.title)}</b><div class="lc-f"><strong>${brl(l.price)}</strong>${rateH(l.rating)}</div><small class="lc-d">${l.semester ? semName(l.semester) + ' · ' : ''}${ago(l.created_at)}</small><small class="lc-s">${sellerLine(l)}</small></div></a>`;
 }
 
 let shTab = 'x', shCat = '', shQ = '', shSort = 'new', shMore = false, shLast = 0, shLoaded = false, shqT;
@@ -1063,7 +1073,7 @@ async function shPurchases() {
     const l = await api('GET', '/shop/mine/purchases');
     if (CUR !== 'loja' || shTab !== 'c') return;
     NEWS.shop_released = 0; paintNews();
-    L.innerHTML = l.length ? `<div class="gnote">${ic('lock', 16)}Suas compras são privadas: só você e o vendedor ficam sabendo.</div><ul class="ol">${l.map(o => { const st = ordStatus(o); return `<li><a class="orw" href="#material/${o.listing.id}">${coverH(o.listing, 'sm')}<div><b>${esc(o.listing.title)}</b><small>${gs(o.price)} · ${rel(o.created_at)}</small><span class="os ${st[0]}">${o.seen ? '' : '<i></i>'}${st[1]}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>`
+    L.innerHTML = l.length ? `<div class="gnote">${ic('lock', 16)}Suas compras são privadas: só você e o vendedor ficam sabendo.</div><ul class="ol">${l.map(o => { const st = ordStatus(o); return `<li><a class="orw" href="#material/${o.listing.id}">${coverH(o.listing, 'sm')}<div><b>${esc(o.listing.title)}</b><small>${brl(o.price)} · ${rel(o.created_at)}</small><span class="os ${st[0]}">${o.seen ? '' : '<i></i>'}${st[1]}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>`
       : empty('Você ainda não comprou nada', 'Os materiais que você comprar ficam guardados aqui.', 'bag', '<button class="btn sm" data-a="shTab" data-k="x">Explorar materiais</button>');
   } catch (e) { L.innerHTML = errH(e); }
 }
@@ -1073,13 +1083,13 @@ async function shSales() {
     const [d, w] = await Promise.all([api('GET', '/shop/mine/sales'), api('GET', '/wallet').catch(() => null)]);
     if (CUR !== 'loja' || shTab !== 'v') return;
     NEWS.shop_sold = 0; if (w) NEWS.wallet_news = 0; paintNews();
-    const wl = w && (w.pay_online || w.available || w.held || w.payouts.length) ? `<a class="wlr" href="#carteira">${ic('wallet', 22)}<div><small>Saldo disponível</small><b>${gs(w.available)}</b>${w.held ? `<span>${gs(w.held)} a liberar</span>` : ''}</div><span class="btn sm">Sacar</span></a>` : '';
+    const wl = w && (w.pay_online || w.available || w.held || w.payouts.length) ? `<a class="wlr" href="#carteira">${ic('wallet', 22)}<div><small>Saldo disponível</small><b>${brl(w.available)}</b>${w.held ? `<span>${brl(w.held)} a liberar</span>` : ''}</div><span class="btn sm">Sacar</span></a>` : '';
     const pend = d.orders.filter(o => o.status === 'pending'), done = d.orders.filter(o => o.status === 'released');
     if (!d.listings.length && !d.orders.length) { L.innerHTML = empty('Você ainda não anunciou nada', 'Venda resumos, mapas mentais, questões comentadas, flashcards, aulas gravadas ou monitoria feitos por você.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>'); return; }
     L.innerHTML = wl + `<div class="sstat"><div><b>${fmt(d.total)}</b><span>${d.total === 1 ? 'venda' : 'vendas'}</span></div><div><b>${d.rating.count ? star(true, 18) + dec(d.rating.avg) : '–'}</b><span>${d.rating.count} ${d.rating.count === 1 ? 'avaliação' : 'avaliações'}</span></div><div><b>${d.listings.length}</b><span>${d.listings.length === 1 ? 'anúncio' : 'anúncios'}</span></div></div>`
-      + (pend.length ? `<h4 class="sh4">Pedidos aguardando você</h4>${pend.map(o => `<div class="ob flat"><div class="ob-t">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}${o.buyer.verified ? badge() : ''}</b><small>${esc(o.listing.title)} · ${gs(o.price)} · ${rel(o.created_at)}</small></div></div><div class="ob-b"><button class="btn sm" data-a="oRel" data-id="${o.id}" data-sv="${o.listing.service ? 1 : ''}">${ic('check', 16)}${o.listing.service ? 'Confirmar' : 'Liberar acesso'}</button><a class="btn gh sm" href="#conversa/${o.conv_id}">${ic('chat', 16)}Conversar</a><button class="btn gh sm" data-a="oAct" data-k="refuse" data-id="${o.id}">Recusar</button></div></div>`).join('')}` : '')
-      + `<h4 class="sh4">Meus anúncios</h4>${d.listings.length ? `<ul class="ol">${d.listings.map(l => { LC.set(l.id, l); return `<li><a class="orw" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${gs(l.price)} · ${fmt(l.sales)} ${l.sales === 1 ? 'venda' : 'vendas'}${l.anon ? ' · anônimo' : ''}</small><span class="os ${l.hidden ? 'pend' : l.status === 'paused' ? 'off' : 'ok'}">${l.hidden ? 'Oculto pela moderação' : l.status === 'paused' ? 'Pausado' : 'No ar'}${l.pending ? ` · ${l.pending} ${l.pending === 1 ? 'pedido' : 'pedidos'}` : ''}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>` : '<p class="mut" style="padding:0 16px">Nenhum anúncio no ar.</p>'}`
-      + (done.length ? `<h4 class="sh4">Vendas concluídas</h4><ul class="ol">${done.map(o => `<li><a class="orw" href="#conversa/${o.conv_id}">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}</b><small>${esc(o.listing.title)}</small><span class="os ok">${gs(o.price)}${o.seller_amount != null ? ` · você recebe ${gs(o.seller_amount)}` : ''} · ${rel(o.released_at || o.created_at)}</span></div>${ic('chat', 18)}</a></li>`).join('')}</ul><div class="gnote">${ic('lock', 16)}Só você vê quem comprou.</div>` : '');
+      + (pend.length ? `<h4 class="sh4">Pedidos aguardando você</h4>${pend.map(o => `<div class="ob flat"><div class="ob-t">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}${o.buyer.verified ? badge() : ''}</b><small>${esc(o.listing.title)} · ${brl(o.price)} · ${rel(o.created_at)}</small></div></div><div class="ob-b"><button class="btn sm" data-a="oRel" data-id="${o.id}" data-sv="${o.listing.service ? 1 : ''}">${ic('check', 16)}${o.listing.service ? 'Confirmar' : 'Liberar acesso'}</button><a class="btn gh sm" href="#conversa/${o.conv_id}">${ic('chat', 16)}Conversar</a><button class="btn gh sm" data-a="oAct" data-k="refuse" data-id="${o.id}">Recusar</button></div></div>`).join('')}` : '')
+      + `<h4 class="sh4">Meus anúncios</h4>${d.listings.length ? `<ul class="ol">${d.listings.map(l => { LC.set(l.id, l); return `<li><a class="orw" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${brl(l.price)} · ${fmt(l.sales)} ${l.sales === 1 ? 'venda' : 'vendas'}${l.anon ? ' · anônimo' : ''}</small><span class="os ${l.hidden ? 'pend' : l.status === 'paused' ? 'off' : 'ok'}">${l.hidden ? 'Oculto pela moderação' : l.status === 'paused' ? 'Pausado' : 'No ar'}${l.pending ? ` · ${l.pending} ${l.pending === 1 ? 'pedido' : 'pedidos'}` : ''}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>` : '<p class="mut" style="padding:0 16px">Nenhum anúncio no ar.</p>'}`
+      + (done.length ? `<h4 class="sh4">Vendas concluídas</h4><ul class="ol">${done.map(o => `<li><a class="orw" href="#conversa/${o.conv_id}">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}</b><small>${esc(o.listing.title)}</small><span class="os ok">${brl(o.price)}${o.seller_amount != null ? ` · você recebe ${brl(o.seller_amount)}` : ''} · ${rel(o.released_at || o.created_at)}</span></div>${ic('chat', 18)}</a></li>`).join('')}</ul><div class="gnote">${ic('lock', 16)}Só você vê quem comprou.</div>` : '');
   } catch (e) { L.innerHTML = errH(e); }
 }
 
@@ -1099,7 +1109,7 @@ function matH(l) {
     <div class="mtx"><div class="mt-p"><span class="pill">${ic(catOf(l.category)[2], 13)}${catName(l.category)}</span>${l.subject ? `<span class="pill g">${esc(l.subject)}</span>` : ''}${l.semester ? `<span class="pill g">${semName(l.semester)}</span>` : ''}${l.status === 'paused' ? '<span class="pill g">Pausado</span>' : l.status === 'removed' ? '<span class="pill g">Anúncio encerrado</span>' : ''}${l.hidden ? '<span class="pill g">Oculto pela moderação</span>' : ''}</div>
     <h3>${esc(l.title)}</h3>
     <p class="hint">Publicado em ${new Date(l.created_at).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
-    <div class="mt-r"><strong>${gs(l.price)}</strong>${r.count ? `<span class="rate">${stars(r.avg)}<b>${dec(r.avg)}</b> (${r.count})</span>` : '<span class="rate new">Sem avaliações ainda</span>'}</div>
+    <div class="mt-r"><strong>${brl(l.price)}</strong>${r.count ? `<span class="rate">${stars(r.avg)}<b>${dec(r.avg)}</b> (${r.count})</span>` : '<span class="rate new">Sem avaliações ainda</span>'}</div>
     ${l.mine && full ? `<a class="you" href="#loja/vendas" style="margin:0;text-decoration:none">${ic('star', 20)}<div>Anúncio seu · <b>${fmt(l.sales)}</b> ${l.sales === 1 ? 'venda' : 'vendas'}${l.pending ? ` · <b>${l.pending}</b> ${l.pending === 1 ? 'pedido aguardando' : 'pedidos aguardando'}` : ''}</div>${ic('chev', 18)}</a>` : ''}
     ${full ? accessH(l) : ''}
     <div class="box sell">${who}</div>
@@ -1111,7 +1121,7 @@ function matH(l) {
 function drawBuy() {
   const l = mt, B = $('#mtB'), o = l.my_order; let h;
   if (l.mine) h = l.status === 'removed' ? '' : `<a class="btn gh" href="#anunciar/${l.id}">${ic('edit', 18)}Editar</a><button class="btn gh" data-a="lPause">${l.status === 'paused' ? ic('play', 18) + 'Reativar' : ic('pause', 18) + 'Pausar'}</button>`;
-  else if (!o) h = l.status !== 'active' || l.hidden ? '<div class="bst">Este anúncio não está disponível no momento.</div>' : `<button class="btn w" data-a="buy">${l.service ? 'Quero agendar' : 'Quero comprar'} · ${gs(l.price)}</button>`;
+  else if (!o) h = l.status !== 'active' || l.hidden ? '<div class="bst">Este anúncio não está disponível no momento.</div>' : `<button class="btn w" data-a="buy">${l.service ? 'Quero agendar' : 'Quero comprar'} · ${brl(l.price)}</button>`;
   else if (o.status === 'pending' && o.method !== 'direct') h = `<div class="bst">${ic('timer', 18)}<span>${o.pay_waiting ? 'Pagamento ainda não confirmado. Se você já pagou, a confirmação chega em alguns minutos.' : 'Pagamento não concluído. Toque em Pagar agora para tentar de novo.'}</span></div><button class="btn w" data-a="buy">${ic('card', 18)}Pagar agora</button><button class="btn gh" data-a="payCancel" data-id="${o.id}">Cancelar</button>`;
   else if (o.status === 'pending') h = `<div class="bst">${ic('timer', 18)}<span>${l.service ? 'Pedido enviado. Combine o horário e o pagamento na conversa.' : 'Pedido enviado. Combine o pagamento na conversa; o vendedor libera o acesso.'}</span></div><a class="btn w" href="#conversa/${o.conv_id}">${ic('chat', 18)}Abrir conversa</a>`;
   else h = `<a class="btn gh" href="#conversa/${o.conv_id}">${ic('chat', 18)}Conversa</a><button class="btn" data-a="rev">${ic('star', 18)}${o.reviewed ? 'Editar nota' : 'Avaliar'}</button>`;
@@ -1145,13 +1155,13 @@ const payKey = () => 'm_pay_' + ME.id;
 function payInfo() { try { return JSON.parse(localStorage.getItem(payKey()) || '{}'); } catch { return {}; } }
 function paySheet() {
   const p = payInfo(), sv = mt.service;
-  sheet(`<h3>${sv ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${gs(mt.price)}</small></div></div>
+  sheet(`<h3>${sv ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${brl(mt.price)}</small></div></div>
     <ol class="steps"><li><i>1</i><div><b>Você paga pelo app</b><span>Cartão, transferência, Tigo Money e outras opções, na página segura do Pagopar.</span></div></li><li><i>2</i><div><b>O app guarda o pagamento</b><span>O vendedor recebe o valor no saldo dele e não vê seus dados de pagamento.</span></div></li><li><i>3</i><div><b>${sv ? 'Conversa aberta na hora' : 'Acesso liberado na hora'}</b><span>${sv ? 'Combine o horário com o monitor pelo chat.' : 'O material aparece em Materiais > Compras.'}</span></div></li></ol>
     <label class="fld">Nome completo<input id="pyN" maxlength="80" autocomplete="name" value="${esc(p.name || ME.name || '')}"></label>
     <label class="fld">Documento (CI, RG ou passaporte)<input id="pyD" maxlength="20" autocomplete="off" value="${esc(p.document || '')}" placeholder="Só números"></label>
     <label class="fld">Telefone<input id="pyP" type="tel" maxlength="20" autocomplete="tel" value="${esc(p.phone || '')}" placeholder="+595 981 123456"></label>
     <p class="hint">${ic('lock', 14)} O Pagopar pede esses dados. Eles ficam guardados só neste aparelho. Sua compra é privada.</p>
-    <button class="btn w" data-a="payGo">${ic('card', 18)}Pagar ${gs(mt.price)}</button><button class="btn gh w" data-a="closeSheet">Agora não</button>`, p.document ? null : '#pyD');
+    <button class="btn w" data-a="payGo">${ic('card', 18)}Pagar ${brl(mt.price)}</button><button class="btn gh w" data-a="closeSheet">Agora não</button>`, p.document ? null : '#pyD');
 }
 async function payGo() {
   const p = { name: $('#pyN').value.trim(), document: $('#pyD').value.trim(), phone: $('#pyP').value.trim() };
@@ -1181,7 +1191,7 @@ async function pyCheck(hash, n) {
   const go = `<a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Ver o material</a>`;
   if (st.status === 'paid') {
     shLoaded = false; convsLoaded = false; ping(); buzz();
-    $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${gs(st.amount)} pagos. Seu acesso já está liberado e fica guardado em Materiais > Compras.</p></div>${go}`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${brl(st.amount)} pagos. Seu acesso já está liberado e fica guardado em Materiais > Compras.</p></div>${go}`;
   } else if (st.status === 'waiting' && n < 5) {
     pyT = setTimeout(() => pyCheck(hash, n + 1), 4000);
   } else if (st.status === 'waiting') {
@@ -1207,40 +1217,40 @@ function entryH(e) {
   const later = e.kind === 'sale' && e.available_at > Date.now();
   const t = { sale: 'Venda', reversal: 'Estorno', payout: 'Saque', payout_back: 'Saque devolvido' }[e.kind];
   const days = Math.max(1, Math.ceil((e.available_at - Date.now()) / 86400000));
-  return `<li class="wle"><span class="wli ${e.amount < 0 ? 'neg' : ''}">${ic(e.kind === 'sale' ? 'bag' : e.kind === 'reversal' ? 'refresh' : 'wallet', 18)}</span><div><b>${t}${e.title ? ': ' + esc(e.title) : ''}</b><small>${rel(e.created_at)}${later ? ` · libera em ${days} ${days === 1 ? 'dia' : 'dias'}` : ''}</small></div><strong class="${e.amount < 0 ? 'neg' : ''}">${e.amount > 0 ? '+ ' : e.amount < 0 ? '− ' : ''}${gs(Math.abs(e.amount))}</strong></li>`;
+  return `<li class="wle"><span class="wli ${e.amount < 0 ? 'neg' : ''}">${ic(e.kind === 'sale' ? 'bag' : e.kind === 'reversal' ? 'refresh' : 'wallet', 18)}</span><div><b>${t}${e.title ? ': ' + esc(e.title) : ''}</b><small>${rel(e.created_at)}${later ? ` · libera em ${days} ${days === 1 ? 'dia' : 'dias'}` : ''}</small></div><strong class="${e.amount < 0 ? 'neg' : ''}">${e.amount > 0 ? '+ ' : e.amount < 0 ? '− ' : ''}${brl(Math.abs(e.amount))}</strong></li>`;
 }
 function drawWallet() {
   const w = WL, op = w.open_payout, can = !op && w.available >= w.min_payout;
-  $('#wlC').innerHTML = `<div class="wlb"><small>Saldo disponível</small><b>${gs(w.available)}</b><div class="wlb-s"><span><i>A liberar</i>${gs(w.held)}</span><span><i>Total ganho</i>${gs(w.earned)}</span><span><i>Já sacado</i>${gs(w.paid_out)}</span></div></div>
-    <div style="padding:0 16px">${op ? `<div class="box"><div class="row">${ic('timer')}<div><b>Saque de ${gs(op.amount)} ${op.status === 'processing' ? 'sendo transferido' : 'em andamento'}</b><small>${PO_M[op.method]} · pedido ${rel(op.created_at)}. ${op.status === 'processing' ? 'A administração está fazendo a transferência agora.' : 'A transferência é feita pela administração.'}</small></div></div>${op.status === 'requested' ? `<button class="btn gh sm" data-a="wlCancel" data-id="${op.id}">Cancelar saque</button>` : ''}</div>`
-      : `<button class="btn w" data-a="wlOut" ${can ? '' : 'disabled'}>${ic('wallet', 18)}Sacar</button>${can ? '' : `<p class="hint" style="text-align:center">O saque mínimo é de ${gs(w.min_payout)}.</p>`}`}</div>
+  $('#wlC').innerHTML = `<div class="wlb"><small>Saldo disponível</small><b>${brl(w.available)}</b><div class="wlb-s"><span><i>A liberar</i>${brl(w.held)}</span><span><i>Total ganho</i>${brl(w.earned)}</span><span><i>Já sacado</i>${brl(w.paid_out)}</span></div></div>
+    <div style="padding:0 16px">${op ? `<div class="box"><div class="row">${ic('timer')}<div><b>Saque de ${brl(op.amount)} ${op.status === 'processing' ? 'sendo transferido' : 'em andamento'}</b><small>${PO_M[op.method]} · pedido ${rel(op.created_at)}. ${op.status === 'processing' ? 'A administração está fazendo a transferência agora.' : 'A transferência é feita pela administração.'}</small></div></div>${op.status === 'requested' ? `<button class="btn gh sm" data-a="wlCancel" data-id="${op.id}">Cancelar saque</button>` : ''}</div>`
+      : `<button class="btn w" data-a="wlOut" ${can ? '' : 'disabled'}>${ic('wallet', 18)}Sacar</button>${can ? '' : `<p class="hint" style="text-align:center">O saque mínimo é de ${brl(w.min_payout)}.</p>`}`}</div>
     <div class="gnote">${ic('shield', 16)}<span>Você recebe ${100 - w.fee_percent}% de cada venda paga pelo app (o app fica com ${w.fee_percent}%). Cada venda fica ${w.hold_days} ${w.hold_days === 1 ? 'dia' : 'dias'} a liberar, para cobrir estornos.</span></div>
-    ${w.payouts.length ? `<h4 class="sh4">Saques</h4><ul class="ol">${w.payouts.map(p => { const s = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${gs(p.amount)} · ${PO_M[p.method]}</b><small>${rel(p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${s[0]}">${s[1]}</span></li>`; }).join('')}</ul>` : ''}
+    ${w.payouts.length ? `<h4 class="sh4">Saques</h4><ul class="ol">${w.payouts.map(p => { const s = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${brl(p.amount)} · ${PO_M[p.method]}</b><small>${rel(p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${s[0]}">${s[1]}</span></li>`; }).join('')}</ul>` : ''}
     <h4 class="sh4">Extrato</h4>${w.entries.length ? `<ul class="ol">${w.entries.map(entryH).join('')}</ul>` : `<p class="mut" style="padding:0 16px">${w.pay_online ? 'Quando alguém comprar um material seu pelo app, o valor aparece aqui.' : 'O pagamento pelo app ainda não foi ligado. Por enquanto as vendas são combinadas pelo chat.'}</p>`}`;
 }
 function wlSync() {
   const g = id => document.getElementById(id); if (!g('wlA')) return;
-  wlD.amount = digits(g('wlA').value); ['holder', 'key', 'bank', 'account', 'doc', 'wallet', 'phone'].forEach(k => { if (g('wl_' + k)) wlD[k] = g('wl_' + k).value; });
+  wlD.amount = g('wlA').value; ['holder', 'key', 'bank', 'account', 'doc', 'wallet', 'phone'].forEach(k => { if (g('wl_' + k)) wlD[k] = g('wl_' + k).value; });
 }
 function wlSheet() {
   if (!WL) return;
-  if (!wlD.amount) { const l = WL.last_dest; wlD = Object.assign({ amount: String(Math.max(0, WL.available)) }, l ? l.dest : {}); if (l) wlM = l.method; }
+  if (!wlD.amount) { const l = WL.last_dest; wlD = Object.assign({ amount: reais(Math.max(0, WL.available)) }, l ? l.dest : {}); if (l) wlM = l.method; }
   const f = (k, label, ph, extra = '') => `<label class="fld">${label}<input id="wl_${k}" maxlength="120" value="${esc(wlD[k] || '')}" placeholder="${ph}" ${extra}></label>`;
   const m = wlM === 'pix' ? f('key', 'Chave Pix', 'CPF, e-mail, telefone ou chave aleatória')
     : wlM === 'banco' ? f('bank', 'Banco', 'Ex.: Itaú, Ueno, Continental') + f('account', 'Número da conta', '') + f('doc', 'CI do titular', 'Só números', 'inputmode="numeric"')
     : `<label class="fld">Carteira<select id="wl_wallet">${WALLETS.map(x => `<option ${wlD.wallet === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` + f('phone', 'Número da carteira', '+595 981 123456', 'type="tel"');
-  sheet(`<h3>Sacar saldo</h3><p class="mut">Disponível: <b>${gs(WL.available)}</b>. A administração faz a transferência, normalmente em até 3 dias úteis.</p>
-    <label class="fld">Valor (Gs.)<input id="wlA" inputmode="numeric" value="${dots(wlD.amount)}"></label>
+  sheet(`<h3>Sacar saldo</h3><p class="mut">Disponível: <b>${brl(WL.available)}</b>. A administração faz a transferência, normalmente em até 3 dias úteis.</p>
+    <label class="fld">Valor (R$)<input id="wlA" data-money inputmode="decimal" autocomplete="off" value="${esc(wlD.amount)}"></label>
     <div><div class="lbl">Como quer receber?</div><div class="chips wrap">${Object.entries(PO_M).map(([k, v]) => `<button type="button" class="chip ${wlM === k ? 'on' : ''}" data-a="wlM" data-k="${k}" aria-pressed="${wlM === k}">${v}</button>`).join('')}</div></div>
     ${f('holder', 'Nome completo do titular', '')}${m}
-    ${wlM === 'pix' ? '<p class="hint">No Pix, o valor é convertido para reais pela cotação do dia da transferência.</p>' : ''}
+    ${wlM === 'pix' ? '' : '<p class="hint">Em conta ou carteira do Paraguai, o valor é convertido para guaranis pela cotação do dia da transferência.</p>'}
     <button class="btn w" data-a="wlGo">${ic('check', 18)}Pedir saque</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`);
 }
 async function wlGo() {
   wlSync();
   const dest = { holder: wlD.holder || '' };
   ({ pix: ['key'], banco: ['bank', 'account', 'doc'], carteira: ['wallet', 'phone'] })[wlM].forEach(k => { dest[k] = (wlD[k] || '').trim(); });
-  WL = await api('POST', '/wallet/payout', { amount: +wlD.amount, method: wlM, dest });
+  WL = await api('POST', '/wallet/payout', { amount: cents(wlD.amount), method: wlM, dest });
   close(); wlD = {}; drawWallet(); toast('Saque pedido. Você recebe um aviso quando for transferido.');
 }
 
@@ -1253,25 +1263,25 @@ function admPayH(d) {
   const s = d.settings, t = d.totals, open = d.payouts.filter(p => p.status === 'requested' || p.status === 'processing'), done = d.payouts.filter(p => p.status !== 'requested' && p.status !== 'processing');
   const ISS = { unknown: 'Aviso de um pedido que o app não reconhece', amount: 'Valor pago menor que o do pedido' };
   return `<div class="ad"><label class="cfgsw" style="padding:0">${ic('card')}<span>Pagamento pelo app<small>${s.pay_online ? 'Ligado: as compras passam pelo Pagopar.' : 'Desligado: as compras são combinadas pelo chat. Ligue só depois de configurar o Pagopar.'}</small></span><span class="sw" style="flex:none"><input type="checkbox" id="apOn" ${s.pay_online ? 'checked' : ''} aria-label="Pagamento pelo app"><span></span></span></label>
-      <div class="apg"><label class="fld">Comissão do app (%)<input id="apFee" inputmode="numeric" value="${s.fee_percent}"></label><label class="fld">Dias a liberar<input id="apHold" inputmode="numeric" value="${s.hold_days}"></label><label class="fld">Saque mínimo (Gs.)<input id="apMin" inputmode="numeric" value="${dots(String(s.min_payout))}"></label></div>
+      <div class="apg"><label class="fld">Comissão do app (%)<input id="apFee" inputmode="numeric" value="${s.fee_percent}"></label><label class="fld">Dias a liberar<input id="apHold" inputmode="numeric" value="${s.hold_days}"></label><label class="fld">Saque mínimo (R$)<input id="apMin" data-money inputmode="decimal" autocomplete="off" value="${reais(s.min_payout)}"></label></div>
       <button class="btn sm" data-a="apSave">Salvar</button></div>
-    <div class="sstat apst"><div><b>${gs(t.gross)}</b><span>vendido pelo app (${t.sales})</span></div><div><b>${gs(t.fees)}</b><span>comissão do app</span></div><div><b>${gs(t.balances)}</b><span>saldo dos vendedores</span></div><div><b>${gs(t.paid_out)}</b><span>já transferido</span></div></div>
+    <div class="sstat apst"><div><b>${brl(t.gross)}</b><span>vendido pelo app (${t.sales})</span></div><div><b>${brl(t.fees)}</b><span>comissão do app</span></div><div><b>${brl(t.balances)}</b><span>saldo dos vendedores</span></div><div><b>${brl(t.paid_out)}</b><span>já transferido</span></div></div>
     ${t.duplicates ? `<p class="err" style="margin:0 16px 10px">${t.duplicates} ${t.duplicates === 1 ? 'pagamento precisa' : 'pagamentos precisam'} ser devolvido${t.duplicates === 1 ? '' : 's'} pelo painel do Pagopar (pago duas vezes ou material tirado do ar; veja "para devolver" abaixo).</p>` : ''}
-    ${d.issues.length ? `<h4 class="sh4">Conferir no Pagopar (${d.issues.length})</h4>${d.issues.map(i => `<div class="ad"><b>${ISS[i.reason] || esc(i.reason)}</b><small class="mut" style="display:block">Pedido ${esc(i.hash)} · ${rel(i.created_at)}${i.amount != null ? ` · pago ${gs(i.amount)}` : ''}${i.expected != null ? ` · esperado ${gs(i.expected)}` : ''}</small><div class="ad-b"><button class="btn gh sm" data-a="apCopy" data-v="${esc(i.hash)}">${ic('clip', 16)}Copiar código</button><button class="btn sm" data-a="apIssue" data-id="${i.id}">Já conferi</button></div></div>`).join('')}` : ''}
-    <h4 class="sh4">Saques para transferir${open.length ? ` (${open.length} · ${gs(t.requested)})` : ''}</h4>
-    ${open.length ? open.map(p => `<div class="ad"><div class="who">${av(p.user, 44)}<div><b>${esc(p.user.name)} · ${gs(p.amount)}</b><small>@${esc(p.user.username)} · ${esc(p.user.email)}</small><small>${PO_M[p.method]} · pedido ${rel(p.created_at)} · saldo agora: <b style="color:${p.balance < 0 ? 'var(--pink)' : 'inherit'}">${gs(p.balance)}</b></small></div></div>
+    ${d.issues.length ? `<h4 class="sh4">Conferir no Pagopar (${d.issues.length})</h4>${d.issues.map(i => `<div class="ad"><b>${ISS[i.reason] || esc(i.reason)}</b><small class="mut" style="display:block">Pedido ${esc(i.hash)} · ${rel(i.created_at)}${i.amount != null ? ` · pago ${brl(i.amount)}` : ''}${i.expected != null ? ` · esperado ${brl(i.expected)}` : ''}</small><div class="ad-b"><button class="btn gh sm" data-a="apCopy" data-v="${esc(i.hash)}">${ic('clip', 16)}Copiar código</button><button class="btn sm" data-a="apIssue" data-id="${i.id}">Já conferi</button></div></div>`).join('')}` : ''}
+    <h4 class="sh4">Saques para transferir${open.length ? ` (${open.length} · ${brl(t.requested)})` : ''}</h4>
+    ${open.length ? open.map(p => `<div class="ad"><div class="who">${av(p.user, 44)}<div><b>${esc(p.user.name)} · ${brl(p.amount)}</b><small>@${esc(p.user.username)} · ${esc(p.user.email)}</small><small>${PO_M[p.method]} · pedido ${rel(p.created_at)} · saldo agora: <b style="color:${p.balance < 0 ? 'var(--pink)' : 'inherit'}">${brl(p.balance)}</b></small></div></div>
       ${p.balance < 0 ? `<p class="err">${p.status === 'processing' ? 'Um estorno deixou o saldo negativo depois que você começou a transferir. Se já transferiu, marque "Já transferi" (a diferença fica descontada das próximas vendas); se não, recuse.' : 'O saldo ficou negativo por um estorno. Não transfira: recuse o saque.'}</p>` : ''}
-      ${p.status === 'processing' ? `<div class="wlds">${destH(p)}</div><div class="ad-b"><button class="btn sm" data-a="apPaid" data-id="${p.id}" data-v="${gs(p.amount)}">${ic('check', 16)}Já transferi</button><button class="btn gh sm" data-a="apRej" data-id="${p.id}">Recusar</button></div>`
+      ${p.status === 'processing' ? `<div class="wlds">${destH(p)}</div><div class="ad-b"><button class="btn sm" data-a="apPaid" data-id="${p.id}" data-v="${brl(p.amount)}">${ic('check', 16)}Já transferi</button><button class="btn gh sm" data-a="apRej" data-id="${p.id}">Recusar</button></div>`
         : `<p class="hint">Ao tocar em "Vou transferir agora", o vendedor não pode mais cancelar e os dados para a transferência aparecem.</p><div class="ad-b"><button class="btn sm" data-a="apProc" data-id="${p.id}" ${p.balance < 0 ? 'disabled' : ''}>${ic('wallet', 16)}Vou transferir agora</button><button class="btn gh sm" data-a="apRej" data-id="${p.id}">Recusar</button></div>`}</div>`).join('') : empty('Nenhum saque pendente', 'Quando um vendedor pedir saque, ele aparece aqui com os dados para transferir.', 'wallet')}
-    ${done.length ? `<h4 class="sh4">Saques resolvidos</h4><ul class="ol">${done.map(p => { const st = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${esc(p.user.name)} · ${gs(p.amount)}</b><small>${PO_M[p.method]} · ${rel(p.done_at || p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${st[0]}">${st[1]}</span></li>`; }).join('')}</ul>` : ''}
-    ${d.payments.length ? `<h4 class="sh4">Últimos pagamentos</h4><ul class="ol">${d.payments.map(y => `<li class="wle"><span class="wli ${y.status === 'paid' ? '' : 'neg'}">${ic('card', 18)}</span><div><b>${esc(y.title)}</b><small>${rel(y.paid_at || y.created_at)}${y.method ? ' · ' + esc(y.method) : ''}${y.status === 'reversed' ? ' · estornado' : y.status === 'duplicate' ? ' · para devolver' : ''}</small></div><strong>${gs(y.amount)}<small>app ${gs(y.fee)}</small></strong></li>`).join('')}</ul>` : ''}`;
+    ${done.length ? `<h4 class="sh4">Saques resolvidos</h4><ul class="ol">${done.map(p => { const st = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${esc(p.user.name)} · ${brl(p.amount)}</b><small>${PO_M[p.method]} · ${rel(p.done_at || p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${st[0]}">${st[1]}</span></li>`; }).join('')}</ul>` : ''}
+    ${d.payments.length ? `<h4 class="sh4">Últimos pagamentos</h4><ul class="ol">${d.payments.map(y => `<li class="wle"><span class="wli ${y.status === 'paid' ? '' : 'neg'}">${ic('card', 18)}</span><div><b>${esc(y.title)}</b><small>${rel(y.paid_at || y.created_at)}${y.method ? ' · ' + esc(y.method) : ''}${y.status === 'reversed' ? ' · estornado' : y.status === 'duplicate' ? ' · para devolver' : ''}</small></div><strong>${brl(y.amount)}<small>app ${brl(y.fee)}</small></strong></li>`).join('')}</ul>` : ''}`;
 }
 async function apSave() {
   const fv = $('#apFee').value.trim(), hv = $('#apHold').value.trim(), mv = $('#apMin').value.trim();
   if (!/^\d{1,2}$/.test(fv)) throw new Error('A comissão precisa ser um número inteiro de 0 a 50 (sem vírgula).');
   if (!/^\d{1,2}$/.test(hv)) throw new Error('Os dias a liberar precisam ser um número inteiro de 0 a 30.');
-  if (!digits(mv)) throw new Error('Informe o saque mínimo.');
-  const fee = +fv, hold = +hv, min = +digits(mv);
+  if (!cents(mv)) throw new Error('Informe o saque mínimo.');
+  const fee = +fv, hold = +hv, min = cents(mv);
   await api('POST', '/admin/pay-settings', { pay_online: $('#apOn').checked, fee_percent: fee, hold_days: hold, min_payout: min });
   toast('Configuração salva'); rAdmin();
 }
@@ -1279,11 +1289,9 @@ async function apSave() {
 // Anunciar / editar anúncio
 const an0 = () => ({ id: null, category: 'resumo', title: '', description: '', subject: '', semester: '', price: '', preview_text: '', mode: 'file', link: '', file: null, fileInfo: null, cover: null, coverUrl: '', anon: false, showFac: true, declared: false });
 let an = an0();
-const digits = v => String(v || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 8);
-const dots = v => digits(v).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 function anSync() {
   const g = id => document.getElementById(id); if (!g('anTi')) return;
-  an.title = g('anTi').value; an.subject = g('anSu').value; an.semester = g('anSe').value; an.description = g('anDe').value; an.price = digits(g('anPr').value); an.preview_text = g('anPv').value;
+  an.title = g('anTi').value; an.subject = g('anSu').value; an.semester = g('anSe').value; an.description = g('anDe').value; an.price = g('anPr').value; an.preview_text = g('anPv').value;
   if (g('anLk')) an.link = g('anLk').value.trim();
   an.anon = g('anAn').checked; if (g('anSf')) an.showFac = g('anSf').checked; if (g('anOk')) an.declared = g('anOk').checked;
 }
@@ -1295,7 +1303,7 @@ function drawAn() {
     <label class="fld">Matéria (opcional)<input id="anSu" type="text" maxlength="40" placeholder="Ex.: Fisiologia" value="${esc(an.subject)}"></label>
     <label class="fld">Semestre (opcional)<select id="anSe">${semOpts(an.semester, 'Não informar')}</select><small class="mut">Ajuda quem procura material do próprio semestre.</small></label>
     <label class="fld">Descrição<textarea id="anDe" maxlength="2000" placeholder="${sv ? 'Como funciona a aula, por onde será e quais assuntos você cobre.' : 'O que tem no material, quantas páginas e para qual prova serve.'}">${esc(an.description)}</textarea></label>
-    <label class="fld">Preço em guaranis<span class="money"><i>Gs.</i><input id="anPr" type="text" inputmode="numeric" autocomplete="off" placeholder="35.000" value="${dots(an.price)}"></span><small class="mut" id="anFee">${feeH()}</small></label>
+    <label class="fld">Preço em reais<span class="money"><i>R$</i><input id="anPr" data-money type="text" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="25,00" value="${esc(an.price)}"></span><small class="mut" id="anFee">${feeH()}</small></label>
     <div><div class="lbl">Prévia (todos veem antes de comprar)</div>
       <label class="drop">${an.coverUrl ? `<img src="${esc(an.coverUrl)}" alt="Capa escolhida">` : ic('image', 30)}<span>${an.coverUrl ? 'Toque para trocar a capa' : 'Foto de capa (opcional)'}</span><input type="file" id="anCv" accept="image/jpeg,image/png,image/webp"></label>
       <label class="fld" style="margin-top:12px">Trecho de amostra (opcional)<textarea id="anPv" maxlength="1500" style="min-height:84px" placeholder="Um pedaço do sumário ou um exemplo do conteúdo.">${esc(an.preview_text)}</textarea></label></div>
@@ -1317,7 +1325,7 @@ async function rAnunciar(id) {
     try {
       const l = await api('GET', '/shop/' + id);
       if (!l.mine) throw new Error('Este anúncio não é seu.');
-      an = Object.assign(an0(), { id: l.id, category: l.category, title: l.title, description: l.description, subject: l.subject, semester: l.semester || '', price: String(l.price), preview_text: l.preview_text, coverUrl: l.cover_url || '', anon: l.anon, declared: true,
+      an = Object.assign(an0(), { id: l.id, category: l.category, title: l.title, description: l.description, subject: l.subject, semester: l.semester || '', price: reais(l.price), preview_text: l.preview_text, coverUrl: l.cover_url || '', anon: l.anon, declared: true,
         mode: l.access && l.access.link ? 'link' : 'file', link: l.access && l.access.link || '', fileInfo: l.file_info });
     } catch (e) { $('#anF').innerHTML = empty('Não foi possível abrir o anúncio', esc(e.message), 'bag'); return; }
   } else if (!id && an.id) an = an0();
@@ -1328,8 +1336,8 @@ async function rAnunciar(id) {
 let PAYCFG = null;
 function feeH() {
   if (!PAYCFG || !PAYCFG.on) return 'O pagamento é combinado direto com o comprador, pelo chat.';
-  const p = +digits(an.price || ''), net = Math.round(p * (100 - PAYCFG.fee) / 100);
-  return `O comprador paga pelo app. Você recebe ${100 - PAYCFG.fee}%${p ? ` (${gs(net)})` : ''}; o app fica com ${PAYCFG.fee}%.`;
+  const p = cents(an.price) || 0, net = Math.round(p * (100 - PAYCFG.fee) / 100);
+  return `O comprador paga pelo app. Você recebe ${100 - PAYCFG.fee}%${p ? ` (${brl(net)})` : ''}; o app fica com ${PAYCFG.fee}%.`;
 }
 async function anPub() {
   anSync();
@@ -1338,12 +1346,12 @@ async function anPub() {
   const bad = m => { er.textContent = m; er.hidden = false; er.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   if (an.title.trim().length < 3) return bad('Escreva um título para o anúncio.');
   if (an.description.trim().length < 10) return bad('Descreva o material em pelo menos uma frase.');
-  if (!(+an.price >= 1000)) return bad('Informe o preço em guaranis (mínimo Gs. 1.000).');
+  if (!(cents(an.price) >= 100)) return bad('Informe o preço em reais (mínimo R$ 1,00).');
   if (!sv && an.mode === 'file' && !an.file && !an.fileInfo) return bad('Envie o arquivo do material ou escolha “Link”.');
   if (!sv && an.mode === 'link' && !/^https:\/\/\S+$/i.test(an.link)) return bad('O link precisa começar com https://');
   if (!ed && !an.declared) return bad('Marque a declaração de que o material foi feito por você.');
   er.hidden = true;
-  const p = { title: an.title, description: an.description, subject: an.subject, semester: an.semester, price: +an.price, preview_text: an.preview_text };
+  const p = { title: an.title, description: an.description, subject: an.subject, semester: an.semester, price: cents(an.price), preview_text: an.preview_text };
   if (!ed) Object.assign(p, { category: an.category, anon: an.anon, show_faculty: an.showFac, declared: true });
   if (!sv && an.mode === 'link') p.link = an.link;
   const fd = new FormData(); fd.append('data', JSON.stringify(p));
@@ -1594,7 +1602,7 @@ document.addEventListener('click', e => {
   case 'shClr': shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = ''; shLoaded = false; rLoja(); break;
   case 'shSort': shSort = shSort === 'top' ? 'new' : 'top'; shLoaded = false; rLoja(); break;
   case 'shMore': shMoreLoad(b); break;
-  case 'buy': if (!mt) break; if (mt.pay_online) { paySheet(); break; } sheet(`<h3>${mt.service ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${gs(mt.price)}</small></div></div>
+  case 'buy': if (!mt) break; if (mt.pay_online) { paySheet(); break; } sheet(`<h3>${mt.service ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${brl(mt.price)}</small></div></div>
     <ol class="steps"><li><i>1</i><div><b>Você faz o pedido</b><span>Abrimos uma conversa entre você e o vendedor.</span></div></li><li><i>2</i><div><b>Vocês combinam o pagamento</b><span>Direto entre vocês, pelo chat. Nesta versão o app não recebe nem repassa dinheiro.</span></div></li><li><i>3</i><div><b>${mt.service ? 'O vendedor confirma a monitoria' : 'O vendedor libera o acesso'}</b><span>${mt.service ? 'Depois da aula você pode avaliar.' : 'O material aparece em Materiais > Compras e você pode avaliar.'}</span></div></li></ol>
     <p class="hint">${ic('lock', 14)} Sua compra é privada: só o vendedor fica sabendo.</p><button class="btn w" data-a="buyOk">Fazer pedido</button><button class="btn gh w" data-a="closeSheet">Agora não</button>`); break;
   case 'payGo': act(payGo, b); break;
@@ -1703,8 +1711,11 @@ document.addEventListener('input', e => {
   if (t.id === 'auq') { clearTimeout(bqT); bqT = setTimeout(() => admUsers(t.value), 250); }
   if (t.id === 'mq') { clearTimeout(bqT); bqT = setTimeout(() => admUsers(t.value, '#mL', true), 250); }
   if (t.id === 'shq') { clearTimeout(shqT); shqT = setTimeout(() => { shQ = t.value.trim(); shLoaded = false; if (CUR === 'loja' && shTab === 'x') shExplore(); }, 300); }
-  if (t.id === 'anPr') { t.value = dots(t.value); an.price = digits(t.value); const f = $('#anFee'); if (f) f.textContent = feeH(); }
+  if ('money' in t.dataset) { const v = t.value.replace(/[^\d.,]/g, ''); if (v !== t.value) t.value = v; }
+  if (t.id === 'anPr') { an.price = t.value; const f = $('#anFee'); if (f) f.textContent = feeH(); }
 });
+// Ao sair do campo, "25" vira "25,00".
+document.addEventListener('focusout', e => { const t = e.target; if (t.dataset && 'money' in t.dataset) { const c = cents(t.value); if (c != null) t.value = reais(c); } });
 $('#cbar').addEventListener('submit', e => { e.preventDefault(); const i = $('#cin'), v = i.value.trim(); if (!v) return; i.value = ''; i.focus(); sendMsg(v); });
 $('#lgForm').addEventListener('submit', submitLogin);
 $('#edF').addEventListener('submit', e => { e.preventDefault(); saveProf(); });

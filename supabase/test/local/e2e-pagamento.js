@@ -25,6 +25,7 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   fs.mkdirSync(OUT, { recursive: true });
   const db = new Client({ connectionString: process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mdev' }); await db.connect();
   await db.query("update profiles set role = 'admin' where email = 'camila@exemplo.com'");
+  await db.query("insert into settings values ('pay_currency_ready', 'on') on conflict (key) do update set value = 'on'");
   const browser = await chromium.launch();
   const adm = await open(browser, 'camila@exemplo.com'), buyer = await open(browser, 'matias@exemplo.com'), seller = await open(browser, 'lucas@exemplo.com');
 
@@ -60,19 +61,19 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
 
   S('anunciar mostra a comissão');
   await seller.evaluate(() => { location.hash = 'anunciar'; }); await seller.waitForSelector('#anPr');
-  await seller.fill('#anPr', '40000'); await seller.dispatchEvent('#anPr', 'input');
-  await seller.waitForFunction(() => /Você recebe 80% \(Gs\. 32\.000\)/.test(document.querySelector('#anFee').textContent));
+  await seller.fill('#anPr', '40'); await seller.dispatchEvent('#anPr', 'input');
+  await seller.waitForFunction(() => /Você recebe 80% \(R\$ 32,00\)/.test(document.querySelector('#anFee').textContent));
   await shot(seller, '7b-anunciar-comissao');
   await seller.evaluate(() => { location.hash = 'feed'; }); await seller.waitForSelector('#s-feed:not([hidden])');
   S('vendedor vê saldo a liberar');
   await seller.evaluate(() => { location.hash = 'loja/vendas'; }); await seller.waitForSelector('#shL .wlr');
-  assert.ok(/Gs\. 20\.000 a liberar/.test(await seller.textContent('#shL .wlr')), 'venda de 25.000 com 20% de comissão');
-  assert.ok(/você recebe Gs\. 20\.000/.test(await seller.textContent('#shL')));
+  assert.ok(/R\$ 18,40 a liberar/.test(await seller.textContent('#shL .wlr')), 'venda de R$ 23,00 com 20% de comissão');
+  assert.ok(/você recebe R\$ 18,40/.test(await seller.textContent('#shL')));
   await shot(seller, '8-vendas-saldo');
   await db.query("update wallet_entries set available_at = available_at - 30 * 86400000::bigint");
   S('vendedor pede saque');
   await seller.click('#shL .wlr'); await seller.waitForSelector('#wlC .wlb');
-  await db.query("update settings set value = '10000' where key = 'shop_min_payout'");
+  await db.query("update settings set value = '1000' where key = 'shop_min_payout'");
   await seller.evaluate(() => { location.hash = 'loja'; }); await seller.waitForSelector('#s-loja:not([hidden])');
   await seller.evaluate(() => { location.hash = 'carteira'; }); await seller.waitForSelector('#wlC [data-a="wlOut"]:not([disabled])');
   await shot(seller, '9-saldo');

@@ -1,9 +1,11 @@
 # Ligar o pagamento pelo app (Pagopar)
 
+> **Parado por enquanto.** A loja está em reais e o Pagopar cobra em guaranis. O banco não deixa ligar o pagamento pelo app até a função `pagamento` converter o valor (ou até trocar o Pagopar por um serviço que cobre em reais). Quando isso estiver pronto, grave `pay_currency_ready` = `on` na tabela `settings`.
+
 Como funciona:
 1. **O aluno paga ao app** pelo Pagopar (cartão, transferência, Tigo Money e outras opções). O dinheiro cai na sua conta Pagopar.
 2. **O app separa a comissão** (20% por padrão) e coloca o resto como **saldo do vendedor**. Cada venda fica 7 dias "a liberar", para cobrir estornos.
-3. **O vendedor pede o saque** (mínimo Gs. 50.000) por Pix, conta bancária ou carteira. Você vê o pedido em **Painel > Pagamentos**, transfere e toca em **Já transferi**.
+3. **O vendedor pede o saque** (mínimo R$ 40,00) por Pix, conta bancária ou carteira. Você vê o pedido em **Painel > Pagamentos**, transfere e toca em **Já transferi**.
 
 Comissão, dias e saque mínimo mudam no próprio painel. Enquanto o botão **Pagamento pelo app** estiver desligado, tudo continua como hoje (combinado pelo chat).
 

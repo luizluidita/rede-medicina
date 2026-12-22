@@ -98,6 +98,25 @@ test('reações, fofoca, enquete, salvar', async () => {
   await rejects(as(ana, 'create_post', { type: 'poll', text: 'x', options: ['só uma'] }), /2 a 6/);
 });
 
+test('quiz: listas de abertos, encerrados e meus quizzes', async () => {
+  const mk = u => as(u, 'create_post', { type: 'quiz', text: 'Lista?', options: ['Certa', 'Errada'], quiz: { kind: 'abcd', answer: 0, explain: 'Porque sim.' } });
+  const a = await mk(ana), b = await mk(ana), c = await mk(ana), ids = async (u, k) => (await as(u, 'quiz_list', k, null)).posts.map(p => p.id);
+  assert.deepStrictEqual(await ids(bia, 'open'), [c.id, b.id, a.id]); assert.deepStrictEqual(await ids(ana, 'open'), []); // o próprio não entra em abertos
+  assert.deepStrictEqual(await ids(ana, 'mine'), [c.id, b.id, a.id]); assert.deepStrictEqual(await ids(bia, 'mine'), []);
+  await as(bia, 'vote', a.id, a.quiz.options[0].id); await as(bia, 'vote', b.id, b.quiz.options[1].id);
+  assert.deepStrictEqual(await ids(bia, 'open'), [c.id]); assert.deepStrictEqual(await ids(bia, 'ended'), []);
+  let m = await as(bia, 'quiz_list', 'mine', null);
+  assert.deepStrictEqual(m.posts.map(p => p.id), [b.id, a.id]); assert.deepStrictEqual([m.answered, m.hits], [0, 0]); // o placar não entrega o resultado antes da hora
+  assert.ok(m.posts.every(p => !p.quiz.done && p.quiz.options.every(o => !('correct' in o))));
+  await db.query('update posts set quiz_ends_at = _now() - 1 where id in ($1, $2)', [a.id, b.id]);
+  m = await as(bia, 'quiz_list', 'mine', null); assert.deepStrictEqual([m.answered, m.hits], [2, 1]);
+  assert.deepStrictEqual(await ids(bia, 'ended'), [b.id, a.id]); assert.deepStrictEqual((await as(bia, 'quiz_list', 'ended', b.id)).posts.map(p => p.id), [a.id]);
+  await db.query('update posts set hidden = true where id = $1', [a.id]); assert.deepStrictEqual(await ids(bia, 'ended'), [b.id]);
+  assert.strictEqual((await as(bia, 'quiz_list', 'mine', null)).answered, 1);
+  await rejects(as(bia, 'quiz_list', 'tudo', null), /inválida/); await assert.rejects(as('', 'quiz_list', 'open', null));
+  await db.query('update posts set removed = true where id in ($1, $2, $3)', [a.id, b.id, c.id]); assert.deepStrictEqual(await ids(bia, 'mine'), []);
+});
+
 test('quiz: resposta escondida até responder, uma tentativa só', async () => {
   const mk = (o = {}, z = {}) => as(ana, 'create_post', { type: 'quiz', text: 'Marca-passo do coração?', options: ['Nó AV', 'Nó sinoatrial', 'Purkinje'], quiz: { kind: 'abcd', answer: 1, explain: 'Dispara mais rápido.', level: 'facil', ref: 'abcd-01', ...z }, ...o });
   const p = await mk();

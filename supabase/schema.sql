@@ -82,12 +82,14 @@ alter table public.posts add column if not exists quiz_ref text not null default
 alter table public.posts add column if not exists quiz_ends_at bigint;                  -- fim do tempo: mostra a resposta e abre os comentários
 alter table public.poll_options add column if not exists correct boolean not null default false;
 create index if not exists posts_quiz_ref on public.posts(created_at) where quiz_ref <> '';
+create index if not exists posts_quiz on public.posts(id desc) where type = 'quiz';
 create table if not exists public.poll_votes (
   post_id bigint not null references public.posts(id),
   user_id uuid not null references public.profiles(id),
   option_id bigint not null references public.poll_options(id),
   primary key (post_id, user_id)
 );
+create index if not exists poll_votes_user on public.poll_votes(user_id);
 create table if not exists public.reactions (
   post_id bigint not null references public.posts(id),
   user_id uuid not null references public.profiles(id),
@@ -674,6 +676,30 @@ create or replace function public.quiz_used() returns jsonb language plpgsql sec
 declare me profiles := _me();
 begin
   return coalesce((select jsonb_agg(r) from (select distinct quiz_ref as r from posts where quiz_ref <> '' and not removed and created_at > _now() - 30*86400000::bigint limit 1000) x), '[]');
+end $$;
+
+-- Listas de quizzes: 'open' (ainda dá tempo e a pessoa não respondeu), 'ended' (encerrados)
+-- e 'mine' (os que ela respondeu ou publicou, com o placar dos que já terminaram).
+create or replace function public.quiz_list(p_which text, p_before bigint default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); arr jsonb; res jsonb; v_all int; v_hits int;
+begin
+  perform _need_terms(me);
+  if p_which is null or p_which not in ('open','ended','mine') then perform _fail('Lista de quizzes inválida.'); end if;
+  select coalesce(jsonb_agg(_post(p, me) order by p.id desc), '[]') into arr
+  from (select * from posts x where x.type = 'quiz' and not x.removed and not x.hidden and x.id < coalesce(p_before, 9223372036854775807)
+      and case p_which
+        when 'open' then _quiz_running(x) and x.user_id <> me.id and not exists (select 1 from poll_votes v where v.post_id = x.id and v.user_id = me.id)
+        when 'ended' then not _quiz_running(x)
+        else x.user_id = me.id or exists (select 1 from poll_votes v where v.post_id = x.id and v.user_id = me.id) end
+    order by x.id desc limit 20) p;
+  res := jsonb_build_object('posts', arr, 'more', jsonb_array_length(arr) = 20);
+  if p_which = 'mine' and p_before is null then
+    select count(*), count(*) filter (where o.correct) into v_all, v_hits
+    from poll_votes v join posts x on x.id = v.post_id join poll_options o on o.id = v.option_id
+    where v.user_id = me.id and x.type = 'quiz' and not x.removed and not x.hidden and not _quiz_running(x);
+    res := res || jsonb_build_object('answered', v_all, 'hits', v_hits);
+  end if;
+  return res;
 end $$;
 
 create or replace function public.toggle_save(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$

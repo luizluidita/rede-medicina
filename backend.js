@@ -209,6 +209,7 @@ const routes = [
       comments_open: bool('comments_open'), options: JSON.parse(fd.get('options') || '[]'), quiz: JSON.parse(fd.get('quiz') || '{}'), file: f } }));
   }],
   ['GET', /^\/quiz-used$/, () => rpc('quiz_used')],
+  ['GET', /^\/quizzes\/(open|ended|mine)$/, async ([, k], b, q) => { const d = await rpc('quiz_list', { p_which: k, p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   ['DELETE', /^\/posts\/(\d+)$/, ([, id]) => rpc('delete_post', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],
   ['POST', /^\/posts\/(\d+)\/fofoca$/, async ([, id]) => fixPost(await rpc('toggle_fofoca', { p_id: +id }))],

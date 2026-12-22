@@ -385,12 +385,13 @@ language sql security definer set search_path = public as
 $$ insert into audit_log(actor_id, action, target, created_at) values (actor, action, target, _now()) $$;
 
 -- Status online respeitando a privacidade (quem esconde também não vê).
+-- O horário sai arredondado no minuto: exato, ele coincidia com o da publicação e revelava o autor anônimo.
 create or replace function public._presence(u public.profiles, viewer public.profiles) returns jsonb language sql stable as $$
   select case
     when viewer.id is null or not viewer.show_online or not u.show_online then null
-    when _now() - u.last_seen < 120000 then jsonb_build_object('state','online','last_seen',u.last_seen)
-    when _now() - u.last_seen < 3*86400000::bigint then jsonb_build_object('state','recent','last_seen',u.last_seen)
-    else jsonb_build_object('state','off','last_seen',u.last_seen) end
+    when _now() - u.last_seen < 120000 then jsonb_build_object('state','online','last_seen',u.last_seen / 60000 * 60000)
+    when _now() - u.last_seen < 3*86400000::bigint then jsonb_build_object('state','recent','last_seen',u.last_seen / 60000 * 60000)
+    else jsonb_build_object('state','off','last_seen',u.last_seen / 60000 * 60000) end
 $$;
 
 create or replace function public._user(u public.profiles, viewer public.profiles) returns jsonb language sql stable as $$
@@ -876,10 +877,10 @@ begin
   end if;
   if p_filter in ('online','recent') then
     if not me.show_online then return jsonb_build_object('users', '[]'::jsonb, 'hidden_self', true); end if;
-    return jsonb_build_object('hidden_self', false, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', _likes(u.id, wk), 'me', u.id = me.id) order by u.last_seen desc)
+    return jsonb_build_object('hidden_self', false, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', _likes(u.id, wk), 'me', u.id = me.id) order by u.last_seen / 60000 desc, u.name, u.id)
       from (select * from profiles where not banned and show_online and
         case when p_filter = 'online' then last_seen > t - 120000 else last_seen <= t - 120000 and last_seen > t - 3*86400000::bigint end
-        order by last_seen desc limit 100) u), '[]'));
+        order by last_seen / 60000 desc, name, id limit 100) u), '[]')); -- pelo minuto, para a ordem não mostrar quem acabou de publicar
   end if;
   if p_filter = 'top' then
     return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', x.n, 'me', u.id = me.id) order by x.n desc, x.user_id)
@@ -887,8 +888,8 @@ begin
             where not p.anon and not p.removed and not p.hidden and r.value = 1 and r.created_at >= wk group by p.user_id order by n desc, p.user_id limit 20) x
       join profiles u on u.id = x.user_id), '[]'));
   end if;
-  return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', _likes(u.id, wk), 'me', u.id = me.id))
-    from (select * from profiles where not banned order by last_seen desc limit 100) u), '[]'));
+  return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', _likes(u.id, wk), 'me', u.id = me.id) order by u.name, u.id)
+    from (select * from profiles where not banned order by name, id limit 100) u), '[]'));
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -1109,11 +1110,11 @@ begin
 end $$;
 
 create or replace function public.admin_users(p_q text default '', p_role text default '') returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _admin(); q text := '%' || lower(replace(replace(btrim(coalesce(p_q, '')), '%', ''), '_', '')) || '%';
+declare me profiles := _admin(); q text[] := regexp_split_to_array(ltrim(btrim(_plain(p_q)), '@'), '\s+');
 begin
   return coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('email', u.email, 'banned', u.banned) order by u.name)
     from (select * from profiles where case when coalesce(p_role, '') <> '' then role = p_role
-      else lower(name) like q or username like q or lower(email) like q end order by name limit 50) u), '[]');
+      else not exists (select 1 from unnest(q) w where strpos(_plain(name || ' ' || username || ' ' || email), w) = 0) end order by name limit 50) u), '[]');
 end $$;
 
 create or replace function public.admin_set_role(p_user uuid, p_role text) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -1227,9 +1228,9 @@ declare l listings;
 begin
   select * into l from listings where id = p_id;
   if l.id is null then perform _fail('Anúncio não encontrado.'); end if;
-  -- Removido, pausado ou oculto: só o dono e quem já comprou continuam vendo.
+  -- Removido, pausado ou oculto: só o dono e quem já comprou ou tem pedido em aberto (para poder cancelar) continuam vendo.
   if not _listing_open(l) and l.user_id <> me.id and not _is_mod(me)
-     and not exists(select 1 from orders where listing_id = l.id and buyer_id = me.id and status = 'released') then
+     and not exists(select 1 from orders where listing_id = l.id and buyer_id = me.id and status in ('pending','released')) then
     perform _fail('Este anúncio não está mais disponível.');
   end if;
   return l;
@@ -1237,7 +1238,7 @@ end $$;
 
 create or replace function public.shop_list(p jsonb default '{}') returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); arr jsonb; cat text := coalesce(p->>'category', '');
-  q text := '%' || lower(replace(replace(btrim(coalesce(p->>'q', '')), '%', ''), '_', '')) || '%';
+  q text[] := regexp_split_to_array(btrim(_plain(p->>'q')), '\s+'); -- cada palavra precisa aparecer, com ou sem acento
   before bigint := coalesce((p->>'before')::bigint, 9223372036854775807);
   sem int := nullif(p->>'semester', '')::int; fac text := coalesce(p->>'faculty', ''); sub text := lower(btrim(coalesce(p->>'subject', '')));
   subs jsonb;
@@ -1254,14 +1255,14 @@ begin
         (select count(*) from listing_reviews r where r.listing_id = l.id) n
       from listings l where _listing_open(l) and (cat = '' or l.category = cat)
         and (sem is null or l.semester = sem) and (fac = '' or _listing_faculty(l) = fac) and (sub = '' or lower(btrim(l.subject)) = sub)
-        and (lower(l.title) like q or lower(l.subject) like q or lower(l.description) like q)
+        and not exists (select 1 from unnest(q) w where strpos(_plain(l.title || ' ' || l.subject || ' ' || l.description), w) = 0)
       order by av desc, n desc, l.id desc limit 40) x;
     return jsonb_build_object('items', arr, 'more', false, 'subjects', subs);
   end if;
   select coalesce(jsonb_agg(_listing(l, me) order by l.id desc), '[]') into arr from (
     select * from listings l where _listing_open(l) and l.id < before and (cat = '' or l.category = cat)
         and (sem is null or l.semester = sem) and (fac = '' or _listing_faculty(l) = fac) and (sub = '' or lower(btrim(l.subject)) = sub)
-      and (lower(l.title) like q or lower(l.subject) like q or lower(l.description) like q)
+      and not exists (select 1 from unnest(q) w where strpos(_plain(l.title || ' ' || l.subject || ' ' || l.description), w) = 0)
     order by l.id desc limit 20) l;
   return jsonb_build_object('items', arr, 'more', jsonb_array_length(arr) = 20, 'subjects', subs);
 end $$;

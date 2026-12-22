@@ -305,6 +305,30 @@ test('status online: quem esconde não vê o dos outros', async () => {
   assert.ok(!v.users.some(u => u.name === 'Bia Teste'));
 });
 
+// O horário exato do "visto por último" coincidia com o da publicação anônima e revelava o autor.
+test('status online: horário e ordem não revelam quem acabou de publicar', async () => {
+  const at = Date.now(), min = Math.floor(at / 60000) * 60000;
+  await db.query("update profiles set last_seen = $1 where id = $2", [at - 400000, ana]); // vai ser regravado ao publicar
+  const p = await as(ana, 'create_post', { type: 'text', text: 'segredo', anon: true });
+  const exact = +(await db.query('select last_seen from profiles where id = $1', [ana])).rows[0].last_seen;
+  assert.ok(Math.abs(exact - p.created_at) < 1000, 'o banco continua guardando o horário exato');
+  const on = (await as(admin, 'list_users', 'online', '')).users;
+  const seen = on.find(u => u.id === ana).presence;
+  assert.strictEqual(seen.state, 'online'); assert.strictEqual(seen.last_seen, Math.floor(exact / 60000) * 60000);
+  assert.ok((await as(admin, 'get_profile', ana)).user.presence.last_seen % 60000 === 0);
+  // No mesmo minuto a ordem é pelo nome, não por quem apareceu por último.
+  await db.query('update profiles set last_seen = $1 where id = $2', [min - 5 * 60000 + 100, admin]);
+  await db.query('update profiles set last_seen = $1, show_online = true where id = $2', [min - 5 * 60000 + 900, bia]);
+  await db.query('update profiles set last_seen = $1 where id = $2', [min - 5 * 60000 + 500, ana]);
+  const viewer = await signup('ordem@t.com', 'Zeca Ordem');
+  assert.deepStrictEqual((await as(viewer, 'list_users', 'recent', '')).users.map(u => u.name).filter(n => /Admin|Ana|Bia/.test(n)), ['Admin Teste', 'Ana Benítez', 'Bia Teste']);
+  // Sem filtro também não mostra, pela ordem, quem se escondeu e acabou de entrar.
+  await db.query('update profiles set last_seen = $1, show_online = false where id = $2', [Date.now(), bia]);
+  const all = (await as(viewer, 'list_users', '', '')).users.map(u => u.name);
+  assert.ok(all.indexOf('Admin Teste') < all.indexOf('Ana Benítez') && all.indexOf('Ana Benítez') < all.indexOf('Bia Teste'));
+  await as(ana, 'delete_post', p.id);
+});
+
 test('perfil: editar e nome de usuário único', async () => {
   const me = await as(ana, 'update_me', { name: 'Ana B.', bio: 'Oi', semester: '5º', username: 'ana_b' });
   assert.strictEqual(me.username, 'ana_b');
@@ -865,4 +889,35 @@ test('Edge Function pagamento: começa, recebe aviso do Pagopar, confere token e
   assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + outro)).body.status, 'none', 'outra pessoa não vê');
   assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'paid');
   await as(admin, 'admin_pay_settings', { pay_online: false });
+});
+
+test('buscas: sem acento, palavras em qualquer ordem e @usuário', async () => {
+  const l = await as(vend, 'shop_save', { ...base, title: '120 questões de Antibióticos', subject: 'Farmacología', description: 'Lista comentada para o exame final.' });
+  for (const sort of ['new', 'top']) {
+    const find = async q => (await as(comp, 'shop_list', { q, sort })).items.map(x => x.id);
+    for (const q of ['questoes antibi', 'QUESTÕES 120', 'antibioticos', 'antibióticos questões', 'farmacologia exame']) assert.deepStrictEqual(await find(q), [l.id], `${sort}: ${q}`);
+    for (const q of ['questoes zzz', '%', '50%_']) assert.deepStrictEqual(await find(q), [], `${sort}: ${q}`);
+    assert.deepStrictEqual(await find('  '), await find(''), 'só espaços: lista inteira');
+    assert.ok((await find('')).length >= 2);
+  }
+  await as(vend, 'shop_remove', l.id);
+  const joao = await signup('joao_perez@t.com', 'João Pérez');
+  await as(joao, 'update_me', { username: 'maria_luz' });
+  for (const q of ['joao', 'João Pérez', 'perez joao', '@maria_luz', 'maria_luz', 'joao_perez@t.com']) assert.deepStrictEqual((await as(admin, 'admin_users', q)).map(u => u.id), [joao], q);
+  assert.ok((await as(admin, 'admin_users', '')).length > 3);
+  assert.strictEqual((await as(admin, 'admin_users', 'zzzz')).length, 0);
+  await rejects(as(joao, 'admin_users', 'joao'), /Apenas/);
+});
+
+test('loja: anúncio pausado continua abrindo para quem tem pedido em aberto, sem liberar o arquivo', async () => {
+  const path2 = '99999999-2222-3333-4444-555555555555/pausado.pdf', l = await as(vend, 'shop_save', { ...base, title: 'Vai pausar', file: { ...FILE, path: path2 } });
+  const o = await as(comp, 'shop_order', l.id);
+  await as(vend, 'shop_save', { status: 'paused' }, l.id);
+  const g = await as(comp, 'shop_get', l.id);
+  assert.strictEqual(g.my_order.id, o.id); assert.strictEqual(g.my_order.status, 'pending');
+  assert.strictEqual(g.access, null); assert.ok(!JSON.stringify(g).includes(path2)); assert.strictEqual(await as(comp, 'shop_can_read', path2), false);
+  await rejects(as(outro, 'shop_get', l.id), /não está mais disponível/);
+  await as(comp, 'shop_order_action', o.id, 'cancel');
+  await rejects(as(comp, 'shop_get', l.id), /não está mais disponível/);
+  await as(vend, 'shop_remove', l.id);
 });

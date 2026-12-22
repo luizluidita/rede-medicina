@@ -61,6 +61,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 Precisa de um PostgreSQL local e `npm install`.
 - Banco: `TEST_DB=postgres://usuario:senha@localhost/banco npm test` (usa `supabase/test/stubs.sql`, que simula o mínimo do Supabase).
 - Comunidade (filtros, busca, comentários e quizzes com internet lenta): `node supabase/test/local/e2e-comunidade.js`, com o servidor local no ar.
+- Falhas já corrigidas que não podem voltar (chat, fotos, sessão, troca de conta): `TEST_DB=... node supabase/test/local/e2e-falhas.js`, com o servidor local no ar.
 - Aba Veteranos: `node supabase/test/local/e2e-veteranos.js`, com o servidor local no ar.
 - App inteiro no navegador: num banco com `stubs.sql` + `schema.sql` + `demo.sql`, rode `TEST_DB=... npm run dev` (abre em http://localhost:8787 com as funções reais do banco) e depois `npm run e2e` e `node supabase/test/local/e2e-extra.js` (precisam do Playwright). Atualização automática: `node supabase/test/local/e2e-atualizar.js`, com o mesmo servidor no ar.
 

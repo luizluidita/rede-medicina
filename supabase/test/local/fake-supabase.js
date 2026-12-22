@@ -10,15 +10,21 @@
   };
   const fileUrl = (b, p, o) => '/__file/' + b + '/' + p + '?u=' + uid() + (o && o.download ? '&download=' + encodeURIComponent(o.download) : '');
   const keep = r => { localStorage.setItem(KEY, JSON.stringify(r)); return r; };
+  // Avisos de sessão, como na biblioteca oficial: nesta aba e nas outras. fakeAuth.emit permite simular os demais.
+  const subs = new Set(), bc = 'BroadcastChannel' in window ? new BroadcastChannel(KEY) : null;
+  const tell = async (ev, s) => { for (const f of subs) await f(ev, s); };
+  const emit = async (ev, s = sess()) => { if (bc) bc.postMessage({ ev, s }); await tell(ev, s); };
+  if (bc) bc.onmessage = e => tell(e.data.ev, e.data.s);
+  window.fakeAuth = { emit };
   window.supabase = { createClient: () => ({
     rpc: (fn, args) => call('/__rpc/' + fn, args),
     auth: {
       getSession: async () => ({ data: { session: sess() } }),
       getUser: async () => ({ data: { user: sess() && sess().user } }),
-      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-      signInWithPassword: async c => { const r = await call('/__login', c); return r.error ? { error: r.error } : { data: keep(r), error: null }; },
-      signUp: async c => { const r = await call('/__signup', { email: c.email, meta: c.options.data }); return r.error ? { data: {}, error: r.error } : { data: { user: r.user, session: keep(r) }, error: null }; },
-      signOut: async () => { localStorage.removeItem(KEY); return { error: null }; },
+      onAuthStateChange: f => { subs.add(f); setTimeout(() => f('INITIAL_SESSION', sess()), 0); return ({ data: { subscription: { unsubscribe() { subs.delete(f); } } } }); },
+      signInWithPassword: async c => { const r = await call('/__login', c); if (r.error) return { error: r.error }; keep(r); await emit('SIGNED_IN'); return { data: r, error: null }; },
+      signUp: async c => { const r = await call('/__signup', { email: c.email, meta: c.options.data }); if (r.error) return { data: {}, error: r.error }; keep(r); await emit('SIGNED_IN'); return { data: { user: r.user, session: r }, error: null }; },
+      signOut: async () => { localStorage.removeItem(KEY); await emit('SIGNED_OUT'); return { error: null }; },
       signInWithOAuth: async () => ({ error: { message: 'Unsupported provider' } }),
       resetPasswordForEmail: async () => ({ error: null }),
       updateUser: async () => ({ error: null }),

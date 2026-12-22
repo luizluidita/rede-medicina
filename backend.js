@@ -31,6 +31,9 @@ async function rpc(fn, args) {
   if (!sb) throw new ApiError('O app ainda não foi ligado ao Supabase (veja o arquivo config.js).', 503);
   const { data, error } = await sb.rpc(fn, args || {});
   if (error) {
+    // Sem sessão a biblioteca chama o banco como visitante e ele recusa (42501). Pode ser só a internet:
+    // se a sessão acabou mesmo, quem avisa é o SIGNED_OUT (app.js).
+    if (error.code === '42501') throw new ApiError(pt('Failed to fetch'), 0);
     const status = error.code === '28000' || /Entre na sua conta|JWT/i.test(error.message) ? 401 : 400;
     throw new ApiError(pt(error), status);
   }
@@ -45,11 +48,41 @@ const EXT_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp
 const extOf = n => (String(n).split('.').pop() || '').toLowerCase();
 const rid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
+// Fotos são redesenhadas antes de enviar: some a localização, o modelo do celular e o nome original,
+// a rotação é mantida e fica mais leve. PDF e Word seguem como estão.
+const IMG_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+async function cleanPhoto(file, mime, side, limit) {
+  if (mime === 'image/gif' && await file.slice(0, 4).text() === 'GIF8') return new File([file], 'foto.gif', { type: mime }); // redesenhar pararia a animação
+  const bad = () => new ApiError('Não foi possível ler esta foto. Envie em JPG ou PNG.'), url = URL.createObjectURL(file), c = document.createElement('canvas');
+  try {
+    const im = new Image();
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = url; }).catch(() => { throw bad(); });
+    const w = im.naturalWidth, h = im.naturalHeight, long = Math.max(w, h), short = Math.min(w, h);
+    if (!w || !h) throw bad();
+    // Print comprido (conversa, página rolada) não encolhe até ficar ilegível: vale também o lado menor.
+    const k = Math.min(1, Math.max(side / long, side * .5625 / short), Math.sqrt(16e6 / (w * h)), 16000 / long);
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const g = c.getContext('2d'); if (!g) throw bad();
+    const white = () => { g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); };
+    g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height);
+    const save = t => new Promise(ok => c.toBlob(ok, t, .92));
+    if (mime === 'image/jpeg' || mime === 'image/gif') { mime = 'image/jpeg'; white(); }
+    let b = await save(mime);
+    if (b && b.size > limit) { white(); b = await save('image/jpeg'); }
+    if (!b || !IMG_EXT[b.type]) throw bad(); // nunca envia o original no lugar
+    return new File([b], 'foto.' + IMG_EXT[b.type], { type: b.type });
+  } finally { URL.revokeObjectURL(url); c.width = c.height = 0; }
+}
+
 async function upload(bucket, folder, file, imagesOnly) {
-  const ext = extOf(file.name);
-  const mime = EXT_MIME[ext];
+  let ext = extOf(file.name);
+  let mime = EXT_MIME[ext];
   if (!mime || (imagesOnly && !mime.startsWith('image/'))) throw new ApiError(imagesOnly ? 'Envie uma foto (JPG, PNG, WEBP ou GIF).' : 'Tipo de arquivo não aceito. Use foto, PDF, Word, PowerPoint ou Excel.');
   if (file.size > (C.maxFileMb || 20) * 1048576) throw new ApiError(`Arquivo grande demais. O limite é ${C.maxFileMb || 20} MB.`);
+  if (mime.startsWith('image/')) {
+    file = await cleanPhoto(file, mime, bucket === 'avatars' ? 1024 : bucket === 'shop' ? 4096 : 2560, (bucket === 'avatars' ? 5 : C.maxFileMb || 20) * 1048576);
+    ext = extOf(file.name); mime = file.type;
+  }
   const path = (folder ? folder + '/' : '') + rid() + '.' + ext;
   const { error } = await sb.storage.from(bucket).upload(path, file, { contentType: mime, upsert: false, cacheControl: '31536000' });
   if (error) throw new ApiError(pt(error));
@@ -122,6 +155,19 @@ async function payFn(body) {
   }
   return data;
 }
+// Sessão guardada no aparelho. Sem internet a biblioteca devolve "sem sessão" (e pode levar uns 25 s),
+// mas a sessão continua guardada: isso é falta de conexão, não conta desconectada.
+window.M_SESSION = async () => {
+  const off = () => new ApiError(pt('Failed to fetch'), 0);
+  let t;
+  const late = new Promise((ok, no) => { t = setTimeout(() => no(off()), navigator.onLine === false ? 600 : 8000); });
+  try {
+    const { data, error } = await Promise.race([sb.auth.getSession().catch(() => { throw off(); }), late]);
+    const s = data && data.session;
+    if (!s && error && /Retryable|Discarded/.test(error.name)) throw off();
+    return s || null;
+  } finally { clearTimeout(t); }
+};
 const num = v => (v === undefined || v === null || v === '' ? null : Number(v));
 const routes = [
   ['GET', /^\/config$/, () => ({ appName: C.appName || 'M', googleEnabled: !!C.googleLogin && !!sb, maxFileMb: C.maxFileMb || 20, faculties: C.faculties || [], verifyEmail: C.verifyEmail || '', configured: !!sb })],
@@ -159,8 +205,11 @@ const routes = [
   ['POST', /^\/auth\/logout$/, async () => { if (sb) await sb.auth.signOut(); return { ok: true }; }],
   ['POST', /^\/auth\/password$/, async (m, b) => {
     if (String(b.next || '').length < 8) throw new ApiError('A nova senha precisa ter pelo menos 8 caracteres.');
-    const { data: { user } } = await sb.auth.getUser();
-    if (b.current !== undefined && b.current !== null && b.current !== '' && !window.M_RECOVERY) {
+    const { data: { user }, error: gone } = await sb.auth.getUser();
+    if (!user) throw new ApiError(pt(gone || 'Failed to fetch'));
+    // Quem entrou só pelo Google não tem senha para conferir.
+    if (!b.current && !window.M_RECOVERY && (user.identities || []).some(i => i.provider === 'email')) throw new ApiError('Digite a senha atual.');
+    if (b.current && !window.M_RECOVERY) {
       const { error } = await sb.auth.signInWithPassword({ email: user.email, password: b.current });
       if (error) throw new ApiError('Senha atual incorreta.');
     }
@@ -174,7 +223,7 @@ const routes = [
   // Eu
   ['GET', /^\/me$/, async () => {
     if (!sb) throw new ApiError('Sem sessão', 401);
-    const { data: { session } } = await sb.auth.getSession();
+    const session = await window.M_SESSION();
     if (!session) throw new ApiError('Sem sessão', 401);
     const me = await rpc('get_me');
     me.has_password = (session.user.identities || []).some(i => i.provider === 'email');

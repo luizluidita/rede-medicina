@@ -29,7 +29,7 @@
       resetPasswordForEmail: async () => ({ error: null }),
       updateUser: async () => ({ error: null }),
     },
-    // Edge Functions: o servidor local roda a função "pagamento" de verdade, com um Pagopar simulado.
+    // Edge Functions: o servidor local roda a função "pagamento" de verdade, com um Mercado Pago simulado.
     functions: { invoke: async (name, o) => {
       const r = await fetch('/__fn/' + name, { method: 'POST', headers: { 'content-type': 'application/json', authorization: uid() ? 'Bearer tok-' + uid() : '' }, body: JSON.stringify(o.body || {}) });
       const t = await r.clone().json().catch(() => null);

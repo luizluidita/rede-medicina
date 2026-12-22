@@ -98,6 +98,60 @@ test('reações, fofoca, enquete, salvar', async () => {
   await rejects(as(ana, 'create_post', { type: 'poll', text: 'x', options: ['só uma'] }), /2 a 6/);
 });
 
+test('quiz: resposta escondida até responder, uma tentativa só', async () => {
+  const mk = (o = {}, z = {}) => as(ana, 'create_post', { type: 'quiz', text: 'Marca-passo do coração?', options: ['Nó AV', 'Nó sinoatrial', 'Purkinje'], quiz: { kind: 'abcd', answer: 1, explain: 'Dispara mais rápido.', level: 'facil', ref: 'abcd-01', ...z }, ...o });
+  const p = await mk();
+  assert.strictEqual(p.quiz.done, true); assert.strictEqual(p.quiz.options[1].correct, true); // autor vê
+  let v = await as(bia, 'get_post', p.id);
+  const closed = x => { assert.strictEqual(x.quiz.done, false); assert.strictEqual(x.quiz.explain, ''); assert.strictEqual(x.quiz.hits, null); assert.strictEqual(x.comments_open, false);
+    assert.ok(x.quiz.options.every(o => !('correct' in o) && !('votes' in o))); };
+  closed(v); assert.ok(Math.abs(v.quiz.left - 24 * 3600e3) < 60e3);
+  assert.ok(!JSON.stringify(await as(bia, 'feed', null)).includes('Dispara mais'));
+  await rejects(as(ana, 'vote', p.id, p.quiz.options[1].id), /já sabe/);
+  v = await as(bia, 'vote', p.id, p.quiz.options[0].id);
+  closed(v); assert.deepStrictEqual([v.quiz.my_vote, v.quiz.total], [p.quiz.options[0].id, 1]); // respondeu, mas só vê o resultado no fim
+  v = await as(bia, 'vote', p.id, p.quiz.options[1].id); // não dá para trocar
+  assert.strictEqual(v.quiz.my_vote, p.quiz.options[0].id);
+  for (const u of [ana, bia]) await rejects(as(u, 'add_comment', p.id, 'é o sinoatrial'), /quando o quiz terminar/);
+  await rejects(as(ana, 'set_comments_open', p.id, true), /quando o quiz terminar/);
+  // o tempo acaba: resposta para todos, comentários abertos e voto encerrado
+  await db.query('update posts set quiz_ends_at = _now() - 1 where id = $1', [p.id]);
+  v = await as(admin, 'vote', p.id, p.quiz.options[1].id);
+  assert.deepStrictEqual([v.quiz.ended, v.quiz.done, v.quiz.my_vote, v.quiz.total, v.quiz.hits, v.quiz.explain, v.comments_open], [true, true, null, 1, 0, 'Dispara mais rápido.', true]);
+  await as(bia, 'add_comment', p.id, 'agora sim');
+  const h1 = await mk({ comments_open: false }, { hours: 1 }); assert.ok(Math.abs(h1.quiz.left - 3600e3) < 60e3);
+  await db.query('update posts set quiz_ends_at = _now() - 1, removed = false where id = $1', [h1.id]);
+  assert.strictEqual((await as(bia, 'get_post', h1.id)).comments_open, false); // o autor preferiu sem comentários
+  await db.query('update posts set removed = true where id = $1', [h1.id]);
+  assert.deepStrictEqual(await as(bia, 'quiz_used'), ['abcd-01']);
+  await rejects(mk({}, { answer: null }), /resposta certa/);
+  await rejects(mk({}, { answer: 3 }), /resposta certa/);
+  await rejects(mk({}, { kind: 'x' }), /Modelo/);
+  await rejects(mk({ options: ['a', ' '] }), /preenchidas/);
+  await rejects(mk({ options: ['a', 'A'] }), /repetidas/);
+  await rejects(mk({ text: ' ' }), /pergunta/);
+  await rejects(mk({}, { kind: 'foto' }), /foto/);
+  const f = await mk({ file: { path: 'x.webp', name: 'baço.webp', size: 9, mime: 'image/webp' } }, { kind: 'foto' });
+  assert.strictEqual(f.file.path, 'x.webp'); assert.strictEqual(f.file.name, 'quiz.webp');
+  await rejects(mk({ options: ['a', '\u200b'] }), /preenchidas/); await rejects(mk({ text: '\n' }, { kind: 'pistas' }), /pistas/);
+  const vf = await mk({ options: [], anon: true }, { kind: 'vf', answer: 0 });
+  assert.deepStrictEqual(vf.quiz.options.map(o => o.label), ['Verdadeiro', 'Falso']);
+  assert.strictEqual((await as(bia, 'get_post', vf.id)).author, null);
+  await db.query('update posts set removed = true where id = any($1)', [[p.id, f.id, vf.id]]);
+});
+
+test('perguntas prontas: todas aceitas pelo banco', async () => {
+  const dir = path.join(__dirname, '..', '..'), l = JSON.parse(fs.readFileSync(path.join(dir, 'quiz/prontos.json'), 'utf8'));
+  assert.strictEqual(new Set(l.map(x => x.id)).size, l.length);
+  const ids = [];
+  for (const x of l) {
+    if (x.kind === 'foto') assert.ok(fs.existsSync(path.join(dir, x.img)), x.img);
+    const p = await as(ana, 'create_post', { type: 'quiz', text: x.q, options: x.options, quiz: { ...x, ref: x.id }, file: x.img ? { path: x.img, name: 'q.webp', size: 1, mime: 'image/webp' } : null });
+    assert.strictEqual(p.quiz.options.findIndex(o => o.correct), x.answer, x.id); assert.strictEqual(p.quiz.options.length, x.options.length); ids.push(p.id);
+  }
+  await db.query('update posts set removed = true where id = any($1)', [ids]);
+});
+
 test('comentários travados pelo autor', async () => {
   const p = await as(ana, 'create_post', { type: 'text', text: 'post' });
   await as(bia, 'add_comment', p.id, 'oi');

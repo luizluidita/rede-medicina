@@ -89,7 +89,11 @@ async function listingBody(fd) {
   if (file && file.size) p.file = await upload('shop', rid(), file, false);
   return p;
 }
-const fixPost = p => { if (p && p.file) publicFile(p.file, 'posts'); return p; };
+const fixPost = p => {
+  if (p && p.file) publicFile(p.file, 'posts');
+  if (p && p.quiz && !p.quiz.ended) p.quiz.until = Date.now() + p.quiz.left; // pelo relógio do aparelho, sem depender de ele estar certo
+  return p;
+};
 const fixPosts = l => (l || []).map(fixPost);
 async function fixMessages(list) {
   const fs = list.filter(m => m.file && m.file.path);
@@ -198,11 +202,13 @@ const routes = [
   ['POST', /^\/posts$/, async (m, fd) => {
     const type = fd.get('type'), file = fd.get('file');
     let f = null;
-    if ((type === 'photo' || type === 'file') && file && file.size) f = await upload('posts', '', file, type === 'photo');
+    if (type === 'quiz') await rpc('quiz_used'); // banco sem o quiz: avisa em vez de publicar só a pergunta
+    if ((type === 'photo' || type === 'file' || type === 'quiz') && file && file.size) f = await upload('posts', '', file, type !== 'file');
     const bool = k => fd.get(k) === '1';
     return fixPost(await rpc('create_post', { p: { type, text: fd.get('text') || '', anon: bool('anon'), show_faculty: bool('show_faculty'),
-      comments_open: bool('comments_open'), options: JSON.parse(fd.get('options') || '[]'), file: f } }));
+      comments_open: bool('comments_open'), options: JSON.parse(fd.get('options') || '[]'), quiz: JSON.parse(fd.get('quiz') || '{}'), file: f } }));
   }],
+  ['GET', /^\/quiz-used$/, () => rpc('quiz_used')],
   ['DELETE', /^\/posts\/(\d+)$/, ([, id]) => rpc('delete_post', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],
   ['POST', /^\/posts\/(\d+)\/fofoca$/, async ([, id]) => fixPost(await rpc('toggle_fofoca', { p_id: +id }))],

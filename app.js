@@ -167,7 +167,8 @@ function paintNews() {
   const pill = $('#newPill'); pill.hidden = !(d.feed_new > 0);
   if (d.feed_new > 0) pill.innerHTML = ic('up', 16) + (d.feed_new === 1 ? '1 publicação nova' : `${d.feed_new > 98 ? '99+' : d.feed_new} publicações novas`);
   document.title = (un ? `(${un}) ` : '') + 'M · Rede de estudantes de medicina';
-  try { if (navigator.setAppBadge) un ? navigator.setAppBadge(un) : navigator.clearAppBadge(); } catch { /* sem selo no ícone */ }
+  const nn = d.notices || 0, bn = $('#bellN'), tot = un + nn; bn.hidden = !nn; bn.textContent = nn > 9 ? '9+' : nn || ''; $('#bell').setAttribute('aria-label', nn ? `Notificações, ${nn} ${nn === 1 ? 'nova' : 'novas'}` : 'Notificações');
+  try { if (navigator.setAppBadge) tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge(); } catch { /* sem selo no ícone */ }
   if (CUR === 'loja') paintShopTabs();
 }
 
@@ -190,7 +191,7 @@ const picks = new Map(); // alternativa marcada e ainda não enviada, por quiz
 const ltr = i => 'ABCDEF'[i];
 const qzTag = (k, lv) => `<div class="qz-t"><span>${ic('help', 15)}${k === 'pistas' ? 'Quem sou eu?' : 'Quiz'}</span>${LV[lv] ? `<em>Dificuldade ${LV[lv].toLowerCase()}</em>` : ''}</div>`;
 const clueH = (l, n) => `<ol class="qz-p">${l.slice(0, n).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
-const brief = q => q.quiz && q.quiz.kind === 'pistas' ? 'Quem sou eu? ' + (lines(q.text)[0] || '') : q.text; // fora do post, só a primeira pista
+const brief = q => q.quiz && q.quiz.kind === 'pistas' ? 'Quem sou eu? ' + (lines(q.text)[0] || '') : String(q.text || '').trim().replace(/([.!?:;,…])?\s*\n\s*/g, (m, p) => p ? p + ' ' : ' · '); // fora do post, só a primeira pista
 const lines = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
 const leftT = Z => { const m = Math.max(1, Math.ceil((Z.until - Date.now()) / 60000)); return m < 60 ? `${m} min` : m < 1440 && m % 60 && m < 360 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 60)} h`; };
 function quizH(q) {
@@ -257,7 +258,7 @@ setInterval(qzTick, 5000);
 function whoH(q, s = 44) {
   if (q.anon) return { img: anonAv(s), name: '<b>Anônimo</b>', sub: q.anon_faculty ? esc(q.anon_faculty) : 'Faculdade oculta' };
   const u = q.author;
-  return { img: `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, s)}</a>`, name: `<a href="#perfil/${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified ? badge() : ''}`, sub: '@' + esc(u.username) + (u.faculty ? ' · ' + esc(u.faculty) : '') };
+  return { img: `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, s)}</a>`, name: `<a href="#perfil/${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified ? badge() : ''}`, sub: `<span class="us">@${esc(u.username)}</span>` + (u.faculty ? `<span class="fx"> · ${esc(u.faculty)}</span>` : '') };
 }
 function actsH(q) {
   const lock = !q.comments_open;
@@ -396,22 +397,33 @@ const goneH = e => empty('Publicação indisponível', esc(e.message), 'eyeoff',
 let poReq = 0;
 async function rPost(id) {
   const n = ++poReq, C = $('#postC'), c = PC.get(+id); C.innerHTML = c ? postH(c) : skel('post', 1);
-  try { const q = await api('GET', '/posts/' + id); if (n === poReq && ME) C.innerHTML = postH(keepQz(q)); }
+  try {
+    const q = keepQz(await api('GET', '/posts/' + id)); if (n !== poReq || !ME) return;
+    C.innerHTML = postH(q) + (q.hidden ? '' : `<div class="cms" id="poCm" data-id="${q.id}"></div>`);
+    if (q.hidden) return;
+    const l = await api('GET', `/posts/${id}/comments`).catch(() => null), po = $('#poCm'); // sem os comentários, a publicação continua na tela
+    if (l && po && !po.innerHTML && n === poReq && ME) { po.innerHTML = cmItems(q, l); seenAsk(q); }
+  }
   catch (e) { if (n !== poReq || !ME) return; if (/não encontrada/.test(e.message)) C.innerHTML = goneH(e); else if (c) fail(e); else C.innerHTML = errH(e); }
 }
 
 // ---------- Comentários ----------
-async function cmSheet(q, keep) {
+// del: mostra "apagar" a quem pode (na folha; na tela da publicação a lista é só para ler)
+const cmItems = (q, list, del) => list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : `<a href="#perfil/${c.author.id}">${esc(c.author.name)}</a>`}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${c.author && c.author.semester ? `<span class="sem">${esc(c.author.semester)}</span> · ` : ''}${rel(c.created_at)}</small>${del && (c.mine || q.mine || ME.role !== 'user') ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${esc(c.text)}</p></div></div>`).join('');
+const seenAsk = q => { // quem perguntou acabou de ver as respostas
+  if (!q.new_answers) return q;
+  NEWS.ask_new = Math.max(0, (NEWS.ask_new || 0) - q.new_answers); paintNews(); q = Object.assign({}, q, { new_answers: 0 }); PC.set(q.id, q); return q;
+};
+let cmKeep = null; // comentário que estava sendo escrito quando a pessoa tocou em "apagar" outro
+async function cmSheet(q) {
   const T = q.ask ? 'Respostas' : 'Comentários';
   if (!sh.querySelector('#cmF')) sheet(`<h3>${T}</h3><span class="ldr"></span>`);
   const n = ++cmReq; let list = [];
   try { list = await api('GET', `/posts/${q.id}/comments`); if (n !== cmReq || !ME) return; } catch (e) { if (n !== cmReq) return; sheet(`<h3>${T}</h3><p class="mut">${esc(e.message)}</p>`); return; }
-  if (q.new_answers) { // quem perguntou acabou de ver as respostas
-    NEWS.ask_new = Math.max(0, (NEWS.ask_new || 0) - q.new_answers); paintNews(); q = Object.assign({}, q, { new_answers: 0 }); PC.set(q.id, q);
-  }
-  const old = keep && $('#cmI') ? $('#cmI').value : ''; // apagar um comentário não descarta o que está sendo escrito
-  const canDel = c => c.mine || q.mine || (ME.role !== 'user');
-  const lh = list.length ? `<div class="cms" id="cmsL">${list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : `<a href="#perfil/${c.author.id}">${esc(c.author.name)}</a>`}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${c.author && c.author.semester ? `<span class="sem">${esc(c.author.semester)}</span> · ` : ''}${rel(c.created_at)}</small>${canDel(c) ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${esc(c.text)}</p></div></div>`).join('')}</div>` : `<p class="mut">${q.ask ? (q.mine ? 'Ninguém respondeu ainda. Quando alguém responder, aparece um número na aba Veteranos.' : 'Ninguém respondeu ainda. Já passou por isso? Conte como foi.') : q.comments_open ? 'Nenhum comentário ainda. Comece a conversa.' : 'Nenhum comentário.'}</p>`;
+  const old = cmKeep && cmKeep.id === q.id ? cmKeep.text : ''; cmKeep = null;
+  q = seenAsk(q);
+  const po = $('#poCm'); if (po && +po.dataset.id === q.id) po.innerHTML = cmItems(q, list); // a tela da publicação acompanha
+  const lh = list.length ? `<div class="cms" id="cmsL">${cmItems(q, list, true)}</div>` : `<p class="mut">${q.ask ? (q.mine ? 'Ninguém respondeu ainda. Quando alguém responder, aparece um número na aba Veteranos.' : 'Ninguém respondeu ainda. Já passou por isso? Conte como foi.') : q.comments_open ? 'Nenhum comentário ainda. Comece a conversa.' : 'Nenhum comentário.'}</p>`;
   const lockMsg = q.quiz && !q.quiz.ended ? (q.quiz.will_open ? `Para ninguém dar spoiler, os comentários abrem quando o quiz terminar, em <span class="qz-left">${leftT(q.quiz)}</span>.` : 'O autor travou os comentários desta publicação.') : q.anon && !q.comments_open ? 'Publicação anônima: comentários desativados.' : 'O autor travou os comentários desta publicação.';
   const ph = q.ask ? 'Escreva uma resposta' : 'Escreva um comentário';
   sheet(`<h3>${T}</h3>${!q.comments_open ? `<div class="lockd"${q.quiz && !q.quiz.ended ? ` data-cm="${q.id}"` : ''}>${ic('lockc', 20)}<span>${lockMsg}</span></div>` : ''}${lh}${q.comments_open ? `<form class="cmf" id="cmF"><input type="text" id="cmI" placeholder="${ph}" aria-label="${ph}" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>` : ''}`, '#cmI');
@@ -442,8 +454,8 @@ async function rRank() {
     const l = await api('GET', '/ranking?period=' + rk); if (n !== rkReq || !ME) return;
     L.innerHTML = l.length ? l.map((q, i) => {
       PC.set(q.id, q);
-      const w = whoH(q, 28), pc = Math.round(q.up / ((q.up + q.dn) || 1) * 100);
-      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(brief(q) || (q.type === 'photo' ? 'Foto' : q.file ? q.file.name : ''))}</p></a><div class="bar"><i style="width:${pc}%"></i></div><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei · ${pc}% acharam útil</small></div></li>`;
+      const w = whoH(q, 28);
+      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(brief(q) || (q.type === 'photo' ? 'Foto' : q.file ? q.file.name : ''))}</p></a><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei</small></div></li>`;
     }).join('') : `<li class="plain">${empty('Ainda sem ranking neste período', 'Os posts com mais Gostei (menos Não gostei) aparecem aqui.', 'up')}</li>`;
   } catch (e) { if (n === rkReq) L.innerHTML = `<li class="plain">${errH(e)}</li>`; }
 }
@@ -458,8 +470,8 @@ async function rTurma(quiet) { // quiet: atualiza sem piscar a tela
     const num = tu === 'top';
     const you = tu !== 'top' ? `<div class="you">${ic(ME.show_online ? 'users' : 'eyeoff', 20)}<div>${ME.show_online ? 'Você aparece como <b>online</b> para os outros estudantes.' : 'Seu status online está <b>oculto</b>. Você também não vê quando os outros foram vistos por último.'}</div><a href="#ajustes">Mudar</a></div>` : '';
     const l = d.users;
-    L.innerHTML = you + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
-      : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users'));
+    L.innerHTML = (ME.show_online ? '' : you) + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence && tu !== 'online' ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
+      : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users')) + (ME.show_online ? you : '');
   } catch (e) { if (n === tuReq && !quiet) L.innerHTML = errH(e); }
 }
 // Quem está online muda o tempo todo: confere de novo a cada minuto e quando a pessoa volta ao app.
@@ -501,7 +513,7 @@ async function qzlMore(b) {
 let vt = 'all', vtReq = 0, vtLast = '';
 const vtRow = q => {
   PC.set(q.id, q); const who = q.mine ? 'Sua pergunta' + (q.anon ? ' anônima' : '') : q.anon ? 'Anônimo' : [q.author.name.split(' ')[0], q.author.semester].filter(Boolean).map(esc).join(' · ');
-  return `<a class="mq" href="#post/${q.id}"><span class="mq-i ${q.answers ? 'ok' : ''}">${ic(q.answers ? 'chat' : 'help', 20)}</span><span><b>${esc(q.text)}</b><small>${who} · ${rel(q.created_at)} · ${q.answers ? ansN(q.answers) : 'sem resposta'}</small></span>${q.new_answers ? `<i class="un" aria-label="${q.new_answers} novas">${q.new_answers > 9 ? '9+' : q.new_answers}</i>` : ''}</a>`;
+  return `<a class="mq" href="#post/${q.id}"><span class="mq-i ${q.answers ? 'ok' : ''}">${ic(q.answers ? 'chat' : 'help', 20)}</span><span><b>${esc(brief(q))}</b><small>${who} · ${rel(q.created_at)} · ${q.answers ? ansN(q.answers) : 'sem resposta'}</small></span>${q.new_answers ? `<i class="un" aria-label="${q.new_answers} novas">${q.new_answers > 9 ? '9+' : q.new_answers}</i>` : ''}</a>`;
 };
 const vtUrl = b => `/asks?filter=${vt}&q=${encodeURIComponent($('#vq').value.trim())}${b ? '&before=' + b : ''}`;
 const vtMoreB = d => (d.more ? `<button class="btn gh sm more" data-a="vtMore" data-last="${d.posts[d.posts.length - 1].id}">Carregar mais</button>` : '');
@@ -700,7 +712,7 @@ async function rConv(id) {
   try {
     const c = await api('GET', '/conversations/' + id);
     if (n !== cvReq) return;
-    cv = c; drawConvHead();
+    cv = c; drawConvHead(); trayClear(t => t === 'c' + id);
     $('#msgs').innerHTML = ''; cvLast = 0; cvDay = '';
     await pollConv(true);
     if (n === cvReq) cvPoll = setInterval(() => pollConv(false), 3000);
@@ -851,7 +863,7 @@ function rEditar() {
     <label class="fld">Faculdade<select id="edF2">${facOpts(ME.faculty)}</select><small class="mut">Aparece nas suas publicações. Em post anônimo você escolhe se mostra.</small></label>
     <label class="fld">Semestre (opcional)<input id="edS" maxlength="30" value="${esc(ME.semester)}" placeholder="Ex.: 5º semestre"></label>
     <label class="fld">Bio<textarea id="edB" maxlength="300" style="min-height:90px">${esc(ME.bio)}</textarea></label>
-    <button class="btn w" type="submit">Salvar</button>`;
+    <button type="submit" hidden></button>`;
 }
 const facOpts = sel => `<option value="">Prefiro não informar</option>` + CFG.faculties.map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('') + (sel && !CFG.faculties.includes(sel) ? `<option selected>${esc(sel)}</option>` : '');
 let pfSave = false;
@@ -944,6 +956,69 @@ async function instStart() {
   INST.ready = true; instPaint();
 }
 
+// ---------- Notificações ----------
+// Sino no Início (dentro do app) e notificações do celular (Web Push, com o app fechado).
+const pushCan = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushWant = () => !!ME && lsGet('m_push') === String(ME.id); // a pessoa ativou neste aparelho
+const pushIs = () => pushCan() && Notification.permission === 'granted' && pushWant();
+const swReady = () => Promise.race([navigator.serviceWorker.ready, new Promise((r, no) => setTimeout(() => no(new Error('Não deu para ativar agora. Feche o app, abra de novo e tente outra vez.')), 10000))]);
+async function pushReg(hello) {
+  const reg = await swReady(), key = await api('GET', '/push/key'), raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  let s = await reg.pushManager.getSubscription();
+  const old = s && s.options && s.options.applicationServerKey;
+  if (old && String(new Uint8Array(old)) !== String(raw)) { await s.unsubscribe(); s = null; }
+  if (!s) { try { s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }); } catch { throw new Error('Este navegador não deixou ativar as notificações. Tente pelo app instalado ou pelo Chrome.'); } }
+  if (!ME) { await s.unsubscribe(); return; }
+  await api('POST', '/push', Object.assign(s.toJSON(), { hello }));
+}
+async function pushOn() {
+  if (!pushCan()) return;
+  if (await Notification.requestPermission() !== 'granted') { pushPaint(); toast(Notification.permission === 'denied' ? 'As notificações estão bloqueadas para este site' : 'Notificações não ativadas'); return; }
+  await pushReg(true); lsSet('m_push', String(ME.id)); pushPaint(); toast('Notificações ativadas');
+}
+// Ao sair da conta, este aparelho para de receber; se a mesma pessoa entrar de novo, volta sozinho.
+async function pushStop() {
+  if (!pushCan()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration(), s = reg && await reg.pushManager.getSubscription(); if (!s) return;
+    if (ME) await api('DELETE', '/push', { endpoint: s.endpoint }).catch(() => {});
+    await s.unsubscribe();
+  } catch { /* sem registro neste aparelho */ }
+}
+async function pushOff() { await pushStop(); lsSet('m_push', null); pushPaint(); toast('Notificações desativadas neste aparelho'); }
+const pushSync = () => { if (pushIs()) pushReg(false).catch(() => { /* tenta de novo ao reabrir */ }); };
+const pushIos = () => !pushCan() && /^ios/.test(device()) && !inApp();
+function pushCfg() {
+  const no = pushCan() && Notification.permission === 'denied', dis = no || !pushCan();
+  const t = no ? 'Bloqueadas neste aparelho. Libere nas permissões do site, no navegador, ou do app M, no celular.' : pushIos() ? 'No iPhone, instale o app primeiro e ative por ele.' : dis ? 'Este navegador não tem notificações.' : 'Mensagens, comentários nas suas publicações e pedidos, mesmo com o app fechado.';
+  return `<label class="cfgsw">${ic('bell')}<span>Notificações neste aparelho<small>${t}</small></span><span class="sw" style="flex:none"><input type="checkbox" id="puSw" ${pushIs() ? 'checked' : ''} ${dis ? 'disabled' : ''} aria-label="Notificações neste aparelho"><span></span></span></label>`;
+}
+function pushPaint() {
+  if ($('#puC')) $('#puC').innerHTML = pushCfg();
+  const ask = pushCan() ? !pushIs() && Notification.permission !== 'denied' : pushIos();
+  $('#avP').innerHTML = !ask ? '' : `<div class="pushc">${ic('bell')}<span><b>Receber no celular</b><small>${pushCan() ? 'Mesmo com o app fechado.' : 'No iPhone, instale o app primeiro.'}</small></span><button class="btn sm" data-a="${pushCan() ? 'pushOn' : 'instHow'}">${pushCan() ? 'Ativar' : 'Instalar'}</button></div>`;
+}
+// Tira da barra do celular o que a pessoa já abriu no app.
+async function trayClear(f) {
+  try { const reg = await navigator.serviceWorker.getRegistration(); (await reg.getNotifications()).forEach(n => { if (f(n.tag)) n.close(); }); } catch { /* sem notificações */ }
+}
+const noticeH = n => `<a class="mq nt ${n.new ? 'new' : ''}" href="#${esc(n.url)}">${n.user ? av(n.user, 38) : `<span class="mq-i">${ic(n.icon, 20)}</span>`}<span><p><b>${esc(n.who)}</b> ${esc(n.text)}</p><small>${n.sub ? esc(n.sub) : ago(n.at)}</small>${n.sub ? `<small>${ago(n.at)}</small>` : ''}</span></a>`;
+let avReq = 0;
+async function rAvisos() {
+  const n = ++avReq, L = $('#avL'); pushPaint();
+  if (!L.querySelector('.nt')) L.innerHTML = skel('row', 4);
+  try {
+    const l = await api('GET', '/notices'); if (n !== avReq || !ME) return;
+    L.innerHTML = l.length ? `<div class="mqs">${l.map(noticeH).join('')}</div>` : empty('Nenhuma notificação ainda', 'Quando alguém comentar, gostar de algo seu ou fizer um pedido, aparece aqui.', 'bell');
+    NEWS.notices = 0; paintNews(); trayClear(t => !/^c\d/.test(t));
+  } catch (e) { if (n === avReq && ME) L.innerHTML = errH(e); }
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  const d = e.data || {};
+  if (d.go && /^[a-z]+(\/[a-z0-9]+)?$/.test(d.go)) { if (ME) go(d.go); else location.hash = d.go; }
+  if (d.push) { ping(); if (CUR === 'conversa') pollConv(false); }
+});
+
 // ---------- Configurações ----------
 const TEMAS = [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']];
 function rCfg() {
@@ -956,7 +1031,7 @@ function rCfg() {
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
     ['Suporte', [['doc', 'Termos de uso e privacidade', '', 'termos.html']]],
   ];
-  $('#cfgL').innerHTML = `<div class="sec"><h4>Aplicativo</h4><div id="instC">${instCfg()}</div></div><div class="sec"><h4>Aparência</h4><div class="tema"><div class="seg" role="group" aria-label="Aparência">${TEMAS.map(([k, t]) => `<button type="button" data-a="tema" data-k="${k}" class="${M_TEMA.get() === k ? 'on' : ''}" aria-pressed="${M_TEMA.get() === k}">${t}</button>`).join('')}</div><small>Automático segue o tema do seu aparelho.</small></div></div><div class="sec"><h4>Privacidade</h4><label class="cfgsw">${ic('users')}<span>Mostrar quando estou online<small>Se desligar, ninguém vê seu status e você também não vê o dos outros.</small></span><span class="sw" style="flex:none"><input type="checkbox" id="onSw" ${ME.show_online ? 'checked' : ''} aria-label="Mostrar quando estou online"><span></span></span></label></div>`
+  $('#cfgL').innerHTML = `<div class="sec"><h4>Aplicativo</h4><div id="instC">${instCfg()}</div></div><div class="sec"><h4>Notificações</h4><div id="puC">${pushCfg()}</div></div><div class="sec"><h4>Aparência</h4><div class="tema"><div class="seg" role="group" aria-label="Aparência">${TEMAS.map(([k, t]) => `<button type="button" data-a="tema" data-k="${k}" class="${M_TEMA.get() === k ? 'on' : ''}" aria-pressed="${M_TEMA.get() === k}">${t}</button>`).join('')}</div><small>Automático segue o tema do seu aparelho.</small></div></div><div class="sec"><h4>Privacidade</h4><label class="cfgsw">${ic('users')}<span>Mostrar quando estou online<small>Se desligar, ninguém vê seu status e você também não vê o dos outros.</small></span><span class="sw" style="flex:none"><input type="checkbox" id="onSw" ${ME.show_online ? 'checked' : ''} aria-label="Mostrar quando estou online"><span></span></span></label></div>`
     + S.map(s => `<div class="sec"><h4>${s[0]}</h4>${s[1].map(r => /^#|\.html$/.test(r[3]) ? `<a class="lnk" href="${r[3]}">${ic(r[0])}<span>${r[1]}</span><small>${r[2]}</small>${ic('chev', 18)}</a>` : `<button class="lnk" data-a="${r[3]}">${ic(r[0])}<span>${r[1]}</span><small>${r[2]}</small>${ic('chev', 18)}</button>`).join('')}</div>`).join('')
     + `<div class="sec"><button class="lnk red" data-a="logout">${ic('logout')}<span>Sair</span></button><p class="hint" style="padding:6px">Conectado como ${esc(ME.email)}</p></div>`;
 }
@@ -967,7 +1042,7 @@ function rSelo() {
   const st = [['Faça o pedido aqui', v || p ? 'Pedido enviado.' : 'Um toque no botão abaixo.'], ['Envie seus documentos por e-mail', 'Carteirinha de estudante ou comprovante de matrícula, e um documento com foto.'], ['A administração analisa', 'Conferência manual, normalmente em poucos dias.'], ['Selo liberado', 'O selo aparece ao lado do seu nome em todo o app.']];
   const done = v ? 4 : p ? 1 : 0;
   $('#seloC').innerHTML = `<div class="seal">${badge(64)}<h3>${v ? 'Seu perfil é verificado' : 'Mostre que você é estudante de verdade'}</h3><p class="mut">Perfis verificados passam mais confiança nos resumos e provas que compartilham.</p></div>
-  <ol class="steps">${st.map((s, i) => `<li class="${i < done ? 'ok' : ''}"><i>${i < done ? ic('check', 16) : i + 1}</i><div><b>${s[0]}</b><span>${s[1]}</span></div></li>`).join('')}</ol>
+  ${v ? '' : `<ol class="steps">${st.map((s, i) => `<li class="${i < done ? 'ok' : ''}"><i>${i < done ? ic('check', 16) : i + 1}</i><div><b>${s[0]}</b><span>${s[1]}</span></div></li>`).join('')}</ol>`}
   ${v ? '' : p ? `<div class="box"><div class="row">${ic('mail')}<div><b>Envie para ${esc(CFG.verifyEmail)}</b><small>Use o e-mail da sua conta (${esc(ME.email)}) no assunto.</small></div></div></div><button class="btn gh w" data-a="selo0">Cancelar pedido</button>`
     : `${ME.verify_status === 'rejected' ? '<p class="err">Seu último pedido foi recusado. Você pode pedir de novo com outros documentos.</p>' : ''}<button class="btn w" data-a="selo1">Pedir selo de verificado</button>`}`;
 }
@@ -1482,7 +1557,7 @@ function route() {
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else if (h === 'veteranos') $('#fab').dataset.a = 'pubAsk'; else delete $('#fab').dataset.a; }
   document.body.classList.toggle('fabon', !!f);
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
@@ -1505,8 +1580,9 @@ async function ping() {
     if (SEEN.feed === null && d.feed_top !== undefined) SEEN.feed = d.feed_top;
     if (SEEN.shop === null && d.shop_top !== undefined) SEEN.shop = d.shop_top;
     saveSeen();
-    const before = NEWS.unread || 0, ask0 = NEWS.ask_new || 0; NEWS = d; paintNews();
+    const before = NEWS.unread || 0, ask0 = NEWS.ask_new || 0, nt0 = NEWS.notices || 0; NEWS = d; paintNews();
     if (CUR === 'chat' && d.unread !== before) rChats();
+    if (CUR === 'avisos' && d.notices > nt0) rAvisos();
     if (CUR === 'veteranos' && d.ask_new > ask0) rVet(); // chegou resposta com a lista na tela
   } catch { /* sem rede: tenta de novo no próximo ciclo */ }
 }
@@ -1520,7 +1596,7 @@ async function boot(goTo, err) {
   if (NOBOOT) bootScr(errH(bad)); else if (bad) { recOff(); banned(bad, goTo); }
   if (ME) {
     leaving = false; const rec = ssGet('m_rec'); if (rec && rec !== ME.id) recOff();
-    loadSeen(); paintMe(); clearInterval(pingT); pingT = setInterval(() => { if (!document.hidden) ping(); }, 20000); ping();
+    loadSeen(); paintMe(); clearInterval(pingT); pingT = setInterval(() => { if (!document.hidden) ping(); }, 20000); ping(); pushSync();
     let back = null; try { back = sessionStorage.getItem('m_pay_back'); sessionStorage.removeItem('m_pay_back'); } catch { /* ok */ }
     if (back && !ME.needs_terms) goTo = 'pagamento/' + back;
     else if (!ME.needs_terms && !window.M_RECOVERY) { // link que a pessoa abriu antes de entrar
@@ -1547,6 +1623,7 @@ const reboot = () => { if (navigator.onLine === false) boot(); else location.rel
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); vtReq++; vt = 'all'; vtLast = $('#vq').value = $('#vtL').innerHTML = ''; tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
+  avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; adReq++; auReq++; recOff(); ssSet('m_want', null);
   ['#wlC', '#mtC', '#mtB', '#msgs', '#cvH', '#cvO', '#admC'].forEach(x => { $(x).innerHTML = ''; });
@@ -1569,6 +1646,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.a, raw = b.dataset.id || '', id = /^\d+$/.test(raw) ? +raw : raw, q = PC.get(id); // posts: número; pessoas: código (uuid)
   switch (a) {
   case 'back': e.preventDefault(); back((b.getAttribute('href') || '#feed').slice(1)); break;
+  case 'pushOn': b.disabled = true; pushOn().catch(fail).finally(pushPaint); break;
   case 'retry': if (NOBOOT) { reboot(); break; } DIR = 'tab'; route(); break;
   case 'inst': install(); break;
   case 'instHow': instSheet(); break;
@@ -1589,7 +1667,8 @@ document.addEventListener('click', e => {
   case 'answer': if (q && q.quiz) answer(q, b); break;
   case 'qzClue': if (q) { clues.set(q.id, (clues.get(q.id) || 1) + 1); reActs(q); } break;
   case 'cmt': if (q) cmSheet(q); break;
-  case 'cmDel': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); await cmSheet(n, true); }, b); break;
+  case 'cmDel': cmKeep = $('#cmI') && $('#cmI').value ? { id: +b.dataset.p, text: $('#cmI').value } : null; sheet(`<h3>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-a="cmDelOk" data-id="${id}" data-p="${b.dataset.p}">Apagar</button><button class="btn gh w" data-a="cmt" data-id="${b.dataset.p}">Cancelar</button>`); break;
+  case 'cmDelOk': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); cmSheet(n); }, b); break;
   case 'msg': if (!q) break; if (q.anon) toast('Publicações anônimas não recebem mensagens'); else if (q.mine) toast('Esta publicação é sua'); else act(() => openChatWith(q.author.id), b); break;
   case 'chatWith': act(() => openChatWith(id), b); break;
   case 'more': if (!q) break; sheet(`<h3>Publicação</h3>${q.mine && !(q.quiz && !q.quiz.ended) ? `<button class="rad" data-a="lock" data-id="${id}">${ic('lockc')}${q.comments_open ? 'Travar comentários' : 'Abrir comentários'}</button>` : ''}<button class="rad" data-a="save" data-id="${id}">${ic('bookmark')}${q.saved ? 'Tirar dos salvos' : 'Salvar publicação'}</button><button class="rad" data-a="link" data-id="${id}">${ic('clip')}Copiar link</button>${q.mine ? `<button class="rad red" data-a="delPost" data-id="${id}">${ic('trash')}Apagar publicação</button>` : `<button class="rad red" data-a="rep" data-id="${id}">${ic('flag')}Denunciar</button>`}`); break;
@@ -1635,7 +1714,7 @@ document.addEventListener('click', e => {
   case 'selo0': act(async () => { ME = await api('DELETE', '/me/verify-request'); rSelo(); }, b); break;
   case 'google': act(async () => { await api('POST', '/auth/google'); }, b); break;
   case 'forgot': act(async () => { const em = $('#email').value.trim(); if (!em) { $('#lgErr').textContent = 'Escreva seu e-mail acima e toque de novo em “Esqueci minha senha”.'; $('#lgErr').hidden = false; return; } await api('POST', '/auth/forgot', { email: em }); $('#lgErr').hidden = true; okMsg('Se existir uma conta com esse e-mail, enviamos um link para criar uma nova senha.'); }, b); break;
-  case 'termsOut': case 'logout': act(async () => { leaving = true; await api('POST', '/auth/logout'); signedOut(); go('inicio'); }, b); break;
+  case 'termsOut': case 'logout': act(async () => { leaving = true; await pushStop(); await api('POST', '/auth/logout'); signedOut(); go('inicio'); }, b); break;
   case 'vt': vt = b.dataset.k; rVet(); break;
   case 'vtMore': vtMore(b); break;
   case 'pubAsk': e.preventDefault(); nv.type = 'ask'; nv.file = null; nv.preview = ''; askGo = true; go('novo'); break;
@@ -1743,6 +1822,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'anon') $('#cmOk').checked = !t.checked;
   if (['anon', 'showFac', 'cmOk'].includes(t.id)) rPrev();
+  if (t.id === 'puSw') { t.disabled = true; (t.checked ? pushOn() : pushOff()).catch(fail).finally(pushPaint); return; }
   if (t.id === 'onSw') act(async () => { try { ME = await api('PATCH', '/me', { show_online: t.checked }); } catch (er) { if (ME) t.checked = ME.show_online; throw er; } toast(ME.show_online ? 'Seu status online está visível' : 'Seu status online agora está oculto'); });
   const big = f => f && f.size > CFG.maxFileMb * 1048576 ? (toast(`Arquivo grande demais. O limite é ${CFG.maxFileMb} MB.`), true) : false;
   if (t.id === 'nvImg' && t.files[0] && !big(t.files[0])) { nv.file = t.files[0]; nv.preview = URL.createObjectURL(nv.file); rNovo(); }

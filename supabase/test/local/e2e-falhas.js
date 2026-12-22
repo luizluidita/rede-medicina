@@ -259,7 +259,8 @@ const dims = (pg, b, type) => pg.evaluate(async ([d, type]) => { const i = new I
   });
   await T('comentários: apagar um não descarta o que está sendo escrito', async () => {
     const p = await rpc('camila', 'create_post', { p: { type: 'text', text: 'para comentar', comments_open: true } }); await rpc('camila', 'add_comment', { p_id: p.id, p_text: 'apague' });
-    const s = await open('camila'); await go(s, 'post/' + p.id); await s.click('#postC [data-a="cmt"]'); await s.fill('#cmI', 'ainda escrevendo'); await s.click('[data-a="cmDel"]'); await s.waitForFunction(() => !document.querySelector('[data-a="cmDel"]')); assert.strictEqual(await s.inputValue('#cmI'), 'ainda escrevendo');
+    const s = await open('camila'); await go(s, 'post/' + p.id); await s.click('#postC [data-a="cmt"]'); await s.fill('#cmI', 'ainda escrevendo'); await s.click('[data-a="cmDel"]'); await s.click('#sheet [data-a="cmt"]'); await s.waitForSelector('#cmF'); assert.strictEqual(await s.inputValue('#cmI'), 'ainda escrevendo', 'cancelar também devolve o texto');
+    await s.click('[data-a="cmDel"]'); await s.click('#sheet [data-a="cmDelOk"]'); await s.waitForFunction(() => document.querySelector('#cmF') && !document.querySelector('[data-a="cmDel"]')); assert.strictEqual(await s.inputValue('#cmI'), 'ainda escrevendo');
   });
 
   await browser.close(); await db.end();

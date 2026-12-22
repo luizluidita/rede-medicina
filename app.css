@@ -2,7 +2,7 @@
 --bg:light-dark(#f4eefc,#140c1f);--bg2:light-dark(#e8dcf8,#0d0715);
 --card:light-dark(#ffffff,#21163a);--ink:light-dark(#24163c,#f4edff);
 --mut:light-dark(#6c6085,#b4a7cb);--line:light-dark(#ece4f8,#34274f);
---pink:light-dark(#e0127a,#ff52a6);--pur:light-dark(#7a3ff0,#a780ff);
+--pink:light-dark(#c90f6d,#ff52a6);--pur:light-dark(#7a3ff0,#a780ff);
 --soft:light-dark(#fde6f1,#3b1934);--lil:light-dark(#efe6fd,#2c1f47);
 --grad:linear-gradient(100deg,#7a3ff0,#e0127a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -116,8 +116,6 @@ p{margin:0}
 .rk li:first-child{background:linear-gradient(var(--card),var(--card)) padding-box,var(--grad) border-box;border:2px solid transparent}
 .pos{font:700 30px/1 Fraunces,serif;color:var(--pink);width:44px;flex:none}
 .rk p{margin:4px 0 8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.bar{height:8px;border-radius:9px;background:var(--lil);overflow:hidden;margin-bottom:6px}
-.bar i{display:block;height:100%;background:var(--grad);border-radius:9px}
 .rk small{font-size:13px;color:var(--mut)}
 .rk>li>div{flex:1}
 
@@ -147,7 +145,6 @@ p{margin:0}
 .cbar{position:sticky;bottom:0;display:flex;align-items:center;gap:4px;padding:8px 8px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
 .cbar input[type=text]{flex:1;min-height:44px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);padding:0 16px;font-size:16px}
 .send{width:44px;height:44px;border-radius:50%;border:0;background:var(--grad);color:#fff;display:grid;place-items:center;flex:none}
-.pv{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px;justify-content:center;padding:2px 12px 6px}
 #s-conversa{padding-bottom:0}
 
 /* quiz */
@@ -399,7 +396,7 @@ button.rad{border:0;width:100%;text-align:left;color:inherit;font-size:15px}
 .scr.in-fwd{animation:inF .26s cubic-bezier(.2,.8,.2,1)}
 .scr.in-back{animation:inB .26s cubic-bezier(.2,.8,.2,1)}
 .scr.in-tab{animation:inT .2s ease-out}
-#s-feed,#s-loja{padding-bottom:92px}
+#s-feed,#s-loja,#s-quizzes,#s-veteranos{padding-bottom:92px}
 
 /* folha, aviso, foto ampliada */
 @keyframes fadeI{from{opacity:0}}
@@ -697,3 +694,48 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .cm b a{color:inherit;text-decoration:none}
 .cm .sem{color:var(--pur);font-weight:600}
 .mq>.un{flex:none;margin-left:auto;font-style:normal}
+
+/* Notificações */
+.bell{position:relative;text-decoration:none}
+.bell .un{position:absolute;top:3px;right:1px;min-width:18px;height:18px;padding:0 5px;font:700 11px/1 Inter,sans-serif}
+.nt{align-items:flex-start}
+.nt b{display:inline;font-weight:700}
+.nt p{margin:0;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.nt p+small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nt .av{flex:none;border-radius:50%;object-fit:cover}
+.nt>span:nth-child(2){flex:1}
+.nt.new{box-shadow:inset 3px 0 0 var(--pink)}
+.pushc{display:flex;align-items:center;gap:12px;margin:4px 12px 12px;padding:12px 14px;border-radius:18px;background:var(--lil);font-size:15px}
+.pushc>span:nth-child(2){flex:1}
+.pushc small{display:block;font-size:13px;color:var(--mut)}
+
+/* Revisão de design (22/12) */
+/* topo: o símbolo só no Início; mesma altura em todas as telas */
+.top{min-height:calc(54px + max(10px,env(safe-area-inset-top)))}
+.top>h2:first-child{padding-left:4px}
+#s-feed .top .lg{margin-right:auto}
+/* anel redondo em "Online agora" (a regra do nome também pegava o anel) */
+.olst a span.rg{width:auto;overflow:visible}
+/* legibilidade */
+::placeholder{color:var(--mut);opacity:1}
+.un,.nav .bd.n,.nwt{background:#e0127a}
+.ib[data-a=more] .i,.ib[data-a=lMore] .i{stroke-width:3}
+.st .sta:not(.off){color:light-dark(#117a45,#2fbf6c)}
+/* chave desligada: contorno vazio; ligada: cheia */
+.sw span{box-shadow:inset 0 0 0 2px light-dark(#8a7ba6,#8573ab)}
+.sw span::after{background:light-dark(#8a7ba6,#fff);transform:scale(.8)}
+.sw input:checked+span{box-shadow:none}
+.sw input:checked+span::after{background:#fff;transform:translateX(20px)}
+/* áreas de toque maiores, sem mudar o visual */
+.cm .x{position:relative;font-size:13px}
+.cm .x::after{content:"";position:absolute;inset:-13px -10px}
+.olh a,.you a{padding:12px 0;margin:-12px 0}
+/* publicação: @usuário encurta, faculdade e horário ficam na mesma linha */
+.post .ps,.prev .ps{display:flex;white-space:pre}
+.ps .us{overflow:hidden;text-overflow:ellipsis}
+.ps .fx,.ps>a{flex:none}
+.post .ps>a{margin-left:.3em}
+.lc-b .rate b{font-size:inherit;display:inline}
+/* comentários na tela da publicação */
+#poCm{padding:4px 12px 12px}
+#poCm:empty{display:none}

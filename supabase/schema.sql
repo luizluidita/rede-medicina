@@ -1377,7 +1377,7 @@ begin
   if p_action = 'hide' then update listings set hidden = true, hidden_reason = 'moderacao' where id = l.id;
   elsif p_action = 'restore' then update listings set hidden = false, hidden_reason = '', reviewed = true where id = l.id; update listing_reports set status = 'closed' where listing_id = l.id;
   elsif p_action = 'remove' then
-    update listings set status = 'removed', updated_at = _now() where id = l.id; update listing_reports set status = 'closed' where listing_id = l.id;
+    update listings set status = 'removed', hidden_reason = 'moderacao_removido', updated_at = _now() where id = l.id; update listing_reports set status = 'closed' where listing_id = l.id;
     for o in select * from orders where listing_id = l.id and status = 'pending' for update loop
       update orders set status = 'cancelled', cancelled_by = 'moderation', cancelled_at = _now() where id = o.id and status = 'pending';
       perform _order_note(o, o.buyer_id, 'Pedido cancelado: o anúncio “' || l.title || '” foi removido pela moderação.');
@@ -1457,7 +1457,7 @@ end $$;
 -- Pode ser chamada várias vezes para o mesmo pagamento sem duplicar nada.
 create or replace function public._pay_update(p_hash text, p_paid boolean, p_cancelled boolean, p_amount bigint, p_method text, p_raw jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare pay payments; o orders; other orders; l listings; cid bigint; net bigint; v_avail bigint;
+declare pay payments; other_pay payments; o orders; other orders; l listings; cid bigint; net bigint; v_avail bigint;
 begin
   select * into pay from payments where hash = p_hash for update;
   if pay.id is null then
@@ -1475,8 +1475,8 @@ begin
       perform _log(o.buyer_id, 'pay_amount_mismatch', pay.id::text);
       return jsonb_build_object('ok', false, 'reason', 'amount');
     end if;
-    if o.status = 'cancelled' and (o.cancelled_by = 'moderation' or l.hidden) then
-      -- Anúncio tirado do ar pela moderação: não libera; fica para a administração devolver.
+    if o.status <> 'released' and (o.cancelled_by = 'moderation' or l.hidden or l.hidden_reason = 'moderacao_removido') then
+      -- Anúncio oculto ou removido pela moderação: não libera nem credita; fica para a administração devolver.
       update payments set status = 'duplicate', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
       perform _log(o.buyer_id, 'pay_refund_moderated', pay.id::text);
       return jsonb_build_object('ok', true, 'status', 'duplicate');
@@ -1516,11 +1516,18 @@ begin
     return jsonb_build_object('ok', true, 'status', 'reversed');
   end if;
   if p_paid is false and pay.status = 'paid' and exists(select 1 from payments where order_id = o.id and id <> pay.id and status = 'duplicate') then
-    -- Pagou duas vezes e o primeiro foi devolvido: o segundo passa a valer, acesso e saldo continuam.
+    -- Pagou duas vezes e o primeiro foi devolvido: o segundo passa a valer e o acesso continua.
+    -- Se os valores forem diferentes (preço mudou), a diferença entra no extrato do vendedor.
     update payments set status = 'reversed', raw = p_raw, updated_at = _now() where id = pay.id;
-    update payments set status = 'paid', updated_at = _now()
-      where id = (select id from payments where order_id = o.id and id <> pay.id and status = 'duplicate' order by id limit 1);
-    update orders set payment_ref = (select hash from payments where order_id = o.id and status = 'paid' order by id desc limit 1) where id = o.id;
+    select * into other_pay from payments where order_id = o.id and id <> pay.id and status = 'duplicate' order by id limit 1 for update;
+    update payments set status = 'paid', updated_at = _now() where id = other_pay.id;
+    update orders set payment_ref = other_pay.hash, price = other_pay.amount, fee_amount = other_pay.fee where id = o.id;
+    if (other_pay.amount - other_pay.fee) <> net then
+      select max(available_at) into v_avail from wallet_entries where order_id = o.id and kind = 'sale';
+      insert into wallet_entries(user_id, kind, amount, order_id, available_at, created_at)
+        values (o.seller_id, case when other_pay.amount - other_pay.fee > net then 'sale' else 'reversal' end,
+          (other_pay.amount - other_pay.fee) - net, o.id, greatest(_now(), coalesce(v_avail, 0)), _now());
+    end if;
     perform _log(o.buyer_id, 'pay_reversed_kept', pay.id::text);
     return jsonb_build_object('ok', true, 'status', 'reversed');
   end if;
@@ -1680,9 +1687,11 @@ begin
   if p_action = 'processing' and po.status <> 'requested' then perform _fail('Este saque não está mais aguardando.'); end if;
   if p_action = 'paid' and po.status <> 'processing' then perform _fail('Toque em "Vou transferir agora" antes de transferir.'); end if;
   if p_action = 'rejected' and po.status not in ('requested','processing') then perform _fail('Este saque já foi resolvido.'); end if;
-  if p_action = 'paid' then
+  -- A checagem fica antes de transferir: depois de "Vou transferir agora" o dinheiro pode já ter saído,
+  -- então "Já transferi" sempre registra o que aconteceu (e um saldo negativo fica como dívida do vendedor).
+  if p_action = 'processing' then
     bal := (_wallet(po.user_id)->>'available')::bigint;
-    if bal < 0 then perform _fail('O saldo deste vendedor ficou negativo (' || _gs(bal) || ') por um estorno. Recuse o saque ou ajuste o valor antes de transferir.'); end if;
+    if bal < 0 then perform _fail('O saldo deste vendedor ficou negativo (' || _gs(bal) || ') por um estorno. Não transfira: recuse o saque.'); end if;
   end if;
   if p_action = 'processing' then
     update payouts set status = 'processing' where id = po.id returning * into po;

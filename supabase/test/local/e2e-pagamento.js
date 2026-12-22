@@ -88,7 +88,8 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await adm.click('#admC [data-a="apProc"]'); await adm.waitForSelector('#admC [data-a="apPaid"]');
   assert.ok(/lucas@pix\.com/.test(await adm.textContent('#admC')));
   await seller.evaluate(() => { location.hash = 'loja'; }); await seller.waitForSelector('#s-loja:not([hidden])');
-  await seller.evaluate(() => { location.hash = 'carteira'; }); await seller.waitForSelector('#wlC .box');
+  await seller.evaluate(() => { location.hash = 'carteira'; });
+  await seller.waitForFunction(() => /sendo transferido/.test(document.querySelector('#wlC').textContent)); // espera a tela atualizar (antes mostra o que já tinha)
   assert.strictEqual(await seller.locator('#wlC [data-a="wlCancel"]').count(), 0, 'vendedor não cancela durante a transferência');
   await shot(adm, '12-admin-saque');
   await adm.click('#admC [data-a="apPaid"]'); await adm.fill('#apN', 'Pix enviado'); await adm.click('[data-a="apSet"]');

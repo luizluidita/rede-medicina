@@ -550,6 +550,17 @@ test('pagamento: código antigo pago, estorno com saque aberto, avisos para conf
   assert.strictEqual((await svc('_pay_update', 'hash_moderado_01', true, false, 20000, 'Tarjeta', {})).status, 'duplicate');
   assert.strictEqual((await as(cli, 'shop_mine', 'purchases')).some(o => o.listing.id === lm.id && o.status === 'released'), false);
   assert.strictEqual((await bal())[1], held1);
+  // ...também com o anúncio só ocultado (pedido em aberto) e com pedido cancelado pelo aluno antes da remoção
+  const lh = await mk('Material ocultado', 20000);
+  await pay(lh.id, 'hash_ocultado_01');
+  await as(admin, 'admin_shop_moderate', lh.id, 'hide');
+  assert.strictEqual((await svc('_pay_update', 'hash_ocultado_01', true, false, 20000, 'Tarjeta', {})).status, 'duplicate');
+  const lr = await mk('Material removido depois', 20000);
+  const pr = await pay(lr.id, 'hash_cancel_mod_1');
+  await as(cli, 'shop_order_action', pr.order_id, 'cancel');
+  await as(admin, 'admin_shop_moderate', lr.id, 'remove');
+  assert.strictEqual((await svc('_pay_update', 'hash_cancel_mod_1', true, false, 20000, 'Tarjeta', {})).status, 'duplicate');
+  assert.strictEqual((await bal())[1], held1, 'nada creditado');
   // cancelou o pedido e pagou depois, sem outro pedido: o pedido volta a valer
   const lb = await mk('Resumo de Imunologia', 25000);
   const p3 = await pay(lb.id, 'hash_cancel_pay3');
@@ -596,9 +607,32 @@ test('pagamento: código antigo pago, estorno com saque aberto, avisos para conf
   await svc('_pay_update', 'hash_old_code_1', false, false, 50000, 'Tarjeta', {});
   aw = await as(admin, 'admin_wallet');
   assert.strictEqual(Number(aw.payouts.find(x => x.id === po).balance), -40000, 'cartão do saque mostra o saldo');
-  await rejects(as(admin, 'admin_payout_set', po, 'paid', ''), /negativo/);
-  await as(admin, 'admin_payout_set', po, 'rejected', 'Estorno de uma venda');
-  assert.strictEqual((await bal())[0], avail0 - 40000);
+  // (A) estorno depois de "Vou transferir agora": o dinheiro pode já ter saído, então "Já transferi" continua valendo
+  await as(admin, 'admin_payout_set', po, 'paid', 'Pix enviado antes do estorno');
+  assert.strictEqual((await bal())[0], -40000, 'diferença fica como dívida do vendedor');
+  // ...mas com saldo negativo não dá para começar outra transferência
+  await db.query("insert into wallet_entries(user_id, kind, amount, available_at, created_at) values ($1, 'sale', 60000, 0, 0)", [sel]);
+  w = await as(sel, 'wallet_payout', { amount: 15000, method: 'pix', dest: { holder: 'Selma Vendedora', key: 'selma@pix.com' } });
+  await svc('_pay_update', 'hash_double_tap_a', false, false, 30000, 'Tarjeta', {});
+  assert.ok((await bal())[0] < 0);
+  await rejects(as(admin, 'admin_payout_set', w.open_payout.id, 'processing', ''), /negativo/);
+  await as(admin, 'admin_payout_set', w.open_payout.id, 'rejected', 'Estorno de uma venda');
+  // (B) repetido com valor diferente passa a valer: a diferença entra no extrato e o pedido é atualizado
+  const lz = await mk('Resumo de Pediatria', 20000);
+  await pay(lz.id, 'hash_diff_val_a1');
+  await as(sel, 'shop_save', { price: 30000 }, lz.id);
+  await pay(lz.id, 'hash_diff_val_b2');
+  await svc('_pay_update', 'hash_diff_val_a1', true, false, 20000, 'Tarjeta', {});
+  assert.strictEqual((await svc('_pay_update', 'hash_diff_val_b2', true, false, 30000, 'Tarjeta', {})).status, 'duplicate');
+  const before = (await as(sel, 'wallet_get'));
+  await svc('_pay_update', 'hash_diff_val_a1', false, false, 20000, 'Tarjeta', {});
+  const after = (await as(sel, 'wallet_get'));
+  assert.strictEqual(Number(after.held) - Number(before.held), 24000 - 16000, 'vendedor fica com a parte do pagamento que valeu');
+  const oz = (await db.query("select o.price, o.fee_amount, o.payment_ref, o.status from orders o join payments y on y.order_id = o.id where y.hash = 'hash_diff_val_b2'")).rows[0];
+  assert.deepStrictEqual([Number(oz.price), Number(oz.fee_amount), oz.payment_ref, oz.status], [30000, 6000, 'hash_diff_val_b2', 'released']);
+  // (C) devolver os dois: o saldo volta exatamente ao que era antes da compra
+  await svc('_pay_update', 'hash_diff_val_b2', false, false, 30000, 'Tarjeta', {});
+  assert.strictEqual(Number((await as(sel, 'wallet_get')).held), Number(before.held) - 16000, 'creditou 16.000 + 8.000 e descontou 24.000');
   await as(admin, 'admin_pay_settings', { pay_online: false, min_payout: 50000 });
 });
 

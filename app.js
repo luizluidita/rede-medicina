@@ -1190,7 +1190,7 @@ function matH(l) {
     ${full ? `<div><div class="lbl">Sobre o material</div><div class="pt" style="margin:0">${esc(l.description)}</div>${l.file_info ? `<p class="hint" style="margin-top:8px">${ic('file', 14)} ${esc((l.file_info.name.split('.').pop() || '').toUpperCase())} · ${size(l.file_info.size)}</p>` : l.has_link ? `<p class="hint" style="margin-top:8px">${ic('link', 14)} Entrega por link</p>` : ''}</div>
     ${l.preview_text ? `<div><div class="lbl">Prévia</div><div class="prevt">${esc(l.preview_text)}</div></div>` : ''}
     <div><div class="lbl">Avaliações de quem comprou</div>${l.reviews.length ? `<div class="rvl">${l.reviews.map(v => `<div class="rvw"><div>${stars(v.stars, 14)}<small>${rel(v.created_at)}</small></div>${v.text ? `<p>${esc(v.text)}</p>` : ''}</div>`).join('')}</div>` : '<p class="mut" style="font-size:14px">Ainda sem avaliações. Só quem compra pode avaliar.</p>'}</div>
-    <p class="hint">${ic('shield', 14)} ${l.pay_online ? 'Pagamento seguro pelo app (Pagopar). O vendedor só recebe depois que o pagamento é confirmado.' : 'O pagamento é combinado direto entre comprador e vendedor pelo chat.'} Problemas? Toque nos três pontinhos e denuncie o anúncio.</p>` : '<span class="ldr"></span>'}</div>`;
+    <p class="hint">${ic('shield', 14)} ${l.pay_online ? 'Pagamento seguro pelo app (Mercado Pago). O vendedor só recebe depois que o pagamento é confirmado.' : 'O pagamento é combinado direto entre comprador e vendedor pelo chat.'} Problemas? Toque nos três pontinhos e denuncie o anúncio.</p>` : '<span class="ldr"></span>'}</div>`;
 }
 function drawBuy() {
   const l = mt, B = $('#mtB'), o = l.my_order; let h;
@@ -1209,7 +1209,7 @@ async function rMaterial(id) {
     const l = await api('GET', '/shop/' + id);
     if (location.hash !== '#material/' + id) return;
     mt = l; drawMat();
-    // Pedido pago pelo app ainda em aberto: confere com o Pagopar (caso o aviso tenha atrasado).
+    // Pedido pago pelo app ainda em aberto: confere com o Mercado Pago (caso o aviso tenha atrasado).
     if (l.my_order && l.my_order.status === 'pending' && l.my_order.method !== 'direct') {
       api('POST', '/pay/check', { listing_id: l.id }).then(st => { if (st.status === 'paid' && location.hash === '#material/' + id) { toast('Pagamento confirmado. Acesso liberado!'); shLoaded = false; rMaterial(id); } }).catch(() => {});
     }
@@ -1223,32 +1223,20 @@ function revSheet() {
 }
 const SHOP_REASONS = ['Prova oficial ou material de terceiros', 'Não recebi o material', 'Material diferente do anunciado', 'Golpe ou cobrança indevida', 'Revenda de material comprado', 'Conteúdo impróprio', 'Outro motivo'];
 
-// ---------- Pagamento pelo app (Pagopar) ----------
-// Os dados pedidos pelo Pagopar (nome, documento, telefone) ficam só neste aparelho.
-const payKey = () => 'm_pay_' + ME.id;
-function payInfo() { try { return JSON.parse(localStorage.getItem(payKey()) || '{}'); } catch { return {}; } }
+// ---------- Pagamento pelo app (Mercado Pago) ----------
 function paySheet() {
-  const p = payInfo(), sv = mt.service;
+  const sv = mt.service;
   sheet(`<h3>${sv ? 'Agendar monitoria' : 'Comprar material'}</h3><div class="ob-t">${coverH(mt, 'sm')}<div><b>${esc(mt.title)}</b><small>${brl(mt.price)}</small></div></div>
-    <ol class="steps"><li><i>1</i><div><b>Você paga pelo app</b><span>Cartão, transferência, Tigo Money e outras opções, na página segura do Pagopar.</span></div></li><li><i>2</i><div><b>O app guarda o pagamento</b><span>O vendedor recebe o valor no saldo dele e não vê seus dados de pagamento.</span></div></li><li><i>3</i><div><b>${sv ? 'Conversa aberta na hora' : 'Acesso liberado na hora'}</b><span>${sv ? 'Combine o horário com o monitor pelo chat.' : 'O material aparece em Materiais > Compras.'}</span></div></li></ol>
-    <label class="fld">Nome completo<input id="pyN" maxlength="80" autocomplete="name" value="${esc(p.name || ME.name || '')}"></label>
-    <label class="fld">Documento (CI, RG ou passaporte)<input id="pyD" maxlength="20" autocomplete="off" value="${esc(p.document || '')}" placeholder="Só números"></label>
-    <label class="fld">Telefone<input id="pyP" type="tel" maxlength="20" autocomplete="tel" value="${esc(p.phone || '')}" placeholder="+595 981 123456"></label>
-    <p class="hint">${ic('lock', 14)} O Pagopar pede esses dados. Eles ficam guardados só neste aparelho. Sua compra é privada.</p>
-    <button class="btn w" data-a="payGo">${ic('card', 18)}Pagar ${brl(mt.price)}</button><button class="btn gh w" data-a="closeSheet">Agora não</button>`, p.document ? null : '#pyD');
+    <ol class="steps"><li><i>1</i><div><b>Você paga no Mercado Pago</b><span>Pix ou cartão, na página segura do Mercado Pago.</span></div></li><li><i>2</i><div><b>O app guarda o pagamento</b><span>O vendedor recebe o valor no saldo dele e não vê seus dados de pagamento.</span></div></li><li><i>3</i><div><b>${sv ? 'Conversa aberta na hora' : 'Acesso liberado na hora'}</b><span>${sv ? 'Combine o horário com o monitor pelo chat.' : 'O material aparece em Materiais > Compras.'}</span></div></li></ol>
+    <p class="hint">${ic('lock', 14)} Sua compra é privada: só você e o vendedor ficam sabendo.</p>
+    <button class="btn w" data-a="payGo">${ic('card', 18)}Pagar ${brl(mt.price)}</button><button class="btn gh w" data-a="closeSheet">Agora não</button>`);
 }
 async function payGo() {
-  const p = { name: $('#pyN').value.trim(), document: $('#pyD').value.trim(), phone: $('#pyP').value.trim() };
-  if (p.name.length < 3) throw new Error('Informe seu nome completo.');
-  if (p.document.replace(/\W/g, '').length < 4) throw new Error('Informe o número do seu documento.');
-  if (!/^\+?[0-9 ()-]{6,20}$/.test(p.phone)) throw new Error('Informe um telefone válido.');
-  try { localStorage.setItem(payKey(), JSON.stringify(p)); } catch { /* sem armazenamento */ }
-  const r = await api('POST', '/pay/start', Object.assign({ listing_id: mt.id }, p));
-  try { sessionStorage.setItem('m_pay_from', String(mt.id)); } catch { /* ok */ }
-  toast('Abrindo o Pagopar…');
+  const r = await api('POST', '/pay/start', { listing_id: mt.id });
+  toast('Abrindo o Mercado Pago…');
   location.href = r.url;
 }
-// Volta do Pagopar: confirma a situação (tenta algumas vezes enquanto o aviso chega).
+// Volta do Mercado Pago: confirma a situação (tenta algumas vezes enquanto o aviso chega).
 let pyT;
 function rPay(hash) {
   clearTimeout(pyT);
@@ -1263,15 +1251,22 @@ async function pyCheck(hash, n) {
   catch (e) { if (CUR === 'pagamento') $('#pyC').innerHTML = empty('Não foi possível confirmar', esc(e.message), 'card', `<button class="btn gh sm" data-a="payChk" data-k="${esc(hash)}">Tentar de novo</button>`); return; }
   if (CUR !== 'pagamento') return;
   const go = `<a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Ver o material</a>`;
+  const open = st.status === 'waiting' || st.status === 'cancelled'; // link cancelado aqui ainda pode ter sido pago lá
   if (st.status === 'paid') {
     shLoaded = false; convsLoaded = false; ping(); buzz();
     $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${brl(st.amount)} pagos. Seu acesso já está liberado e fica guardado em Materiais > Compras.</p></div>${go}`;
-  } else if (st.status === 'waiting' && n < 5) {
+  } else if (st.status === 'waiting' && n < (st.state === 'none' || st.state === 'rejected' ? 2 : 5)) {
     pyT = setTimeout(() => pyCheck(hash, n + 1), 4000);
-  } else if (st.status === 'waiting') {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (em transferência ou boca de cobrança, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#material/${st.listing_id}">Voltar ao material</a>`;
+  } else if (st.status === 'waiting' && (st.state === 'none' || st.state === 'rejected')) {
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>${st.state === 'none' ? 'Pagamento não concluído' : 'Pagamento não aprovado'}</h3><p class="mut">${st.state === 'none' ? 'O Mercado Pago ainda não recebeu nenhum pagamento. Se você acabou de pagar, verifique de novo em instantes.' : 'O Mercado Pago não aprovou o pagamento e nada foi cobrado. Tente de novo com Pix ou outro cartão.'}</p></div><a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Voltar ao material</a><button class="btn gh w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button>`;
+  } else if (open && (st.state === 'paid' || st.state === 'dispute')) {
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento em conferência</h3><p class="mut">O Mercado Pago recebeu um pagamento, mas ele não pôde ser liberado sozinho. A administração vai conferir.</p></div>${go}`;
+  } else if (st.status === 'reversed' || (open && st.state === 'refunded')) {
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('refresh', 32)}</span><h3>Pagamento devolvido</h3><p class="mut">O valor foi devolvido pelo Mercado Pago. Para ter acesso, é só comprar de novo.</p></div>${go}`;
+  } else if (st.status === 'waiting' || (open && st.state === 'pending')) {
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (no cartão em análise, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#material/${st.listing_id}">Voltar ao material</a>`;
   } else if (st.status === 'duplicate') {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento recebido, mas não liberado</h3><p class="mut">Este material já estava pago por você ou saiu do ar. A administração vai devolver o valor pelo Pagopar.</p></div>${go}`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento recebido, mas não liberado</h3><p class="mut">Este material já estava pago por você ou saiu do ar. A administração vai devolver o valor pelo Mercado Pago.</p></div>${go}`;
   } else {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>Pagamento não concluído</h3><p class="mut">Nada foi cobrado. Você pode tentar de novo quando quiser.</p></div>${go}`;
   }
@@ -1291,7 +1286,7 @@ function entryH(e) {
   const later = e.kind === 'sale' && e.available_at > Date.now();
   const t = { sale: 'Venda', reversal: 'Estorno', payout: 'Saque', payout_back: 'Saque devolvido' }[e.kind];
   const days = Math.max(1, Math.ceil((e.available_at - Date.now()) / 86400000));
-  return `<li class="wle"><span class="wli ${e.amount < 0 ? 'neg' : ''}">${ic(e.kind === 'sale' ? 'bag' : e.kind === 'reversal' ? 'refresh' : 'wallet', 18)}</span><div><b>${t}${e.title ? ': ' + esc(e.title) : ''}</b><small>${rel(e.created_at)}${later ? ` · libera em ${days} ${days === 1 ? 'dia' : 'dias'}` : ''}</small></div><strong class="${e.amount < 0 ? 'neg' : ''}">${e.amount > 0 ? '+ ' : e.amount < 0 ? '− ' : ''}${brl(Math.abs(e.amount))}</strong></li>`;
+  return `<li class="wle"><span class="wli ${e.amount < 0 ? 'neg' : ''}">${ic(e.kind === 'sale' ? 'bag' : e.kind === 'reversal' ? 'refresh' : 'wallet', 18)}</span><div><b>${t}${e.title ? ': ' + esc(e.title) : ''}</b><small>${rel(e.created_at)}${later ? (days > 365 ? ' · segurado: o comprador contestou o pagamento' : ` · libera em ${days} ${days === 1 ? 'dia' : 'dias'}`) : ''}</small></div><strong class="${e.amount < 0 ? 'neg' : ''}">${e.amount > 0 ? '+ ' : e.amount < 0 ? '− ' : ''}${brl(Math.abs(e.amount))}</strong></li>`;
 }
 function drawWallet() {
   const w = WL, op = w.open_payout, can = !op && w.available >= w.min_payout;
@@ -1335,13 +1330,13 @@ function destH(p) {
 }
 function admPayH(d) {
   const s = d.settings, t = d.totals, open = d.payouts.filter(p => p.status === 'requested' || p.status === 'processing'), done = d.payouts.filter(p => p.status !== 'requested' && p.status !== 'processing');
-  const ISS = { unknown: 'Aviso de um pedido que o app não reconhece', amount: 'Valor pago menor que o do pedido' };
-  return `<div class="ad"><label class="cfgsw" style="padding:0">${ic('card')}<span>Pagamento pelo app<small>${s.pay_online ? 'Ligado: as compras passam pelo Pagopar.' : 'Desligado: as compras são combinadas pelo chat. Ligue só depois de configurar o Pagopar.'}</small></span><span class="sw" style="flex:none"><input type="checkbox" id="apOn" ${s.pay_online ? 'checked' : ''} aria-label="Pagamento pelo app"><span></span></span></label>
+  const ISS = { unknown: 'Aviso de um pedido que o app não reconhece', amount: 'Valor pago menor que o do pedido', twice: 'Pago duas vezes no mesmo link: devolva um dos pagamentos', partial: 'Parte do valor foi devolvida ao comprador (o saldo do vendedor não mudou)', dispute: 'O comprador contestou o pagamento: responda no Mercado Pago (o valor do vendedor fica segurado até a decisão)' };
+  return `<div class="ad"><label class="cfgsw" style="padding:0">${ic('card')}<span>Pagamento pelo app<small>${s.pay_online ? 'Ligado: as compras passam pelo Mercado Pago.' : 'Desligado: as compras são combinadas pelo chat. Ligue só depois de configurar o Mercado Pago.'}</small></span><span class="sw" style="flex:none"><input type="checkbox" id="apOn" ${s.pay_online ? 'checked' : ''} aria-label="Pagamento pelo app"><span></span></span></label>
       <div class="apg"><label class="fld">Comissão do app (%)<input id="apFee" inputmode="numeric" value="${s.fee_percent}"></label><label class="fld">Dias a liberar<input id="apHold" inputmode="numeric" value="${s.hold_days}"></label><label class="fld">Saque mínimo (R$)<input id="apMin" data-money inputmode="decimal" autocomplete="off" value="${reais(s.min_payout)}"></label></div>
       <button class="btn sm" data-a="apSave">Salvar</button></div>
     <div class="sstat apst"><div><b>${brl(t.gross)}</b><span>vendido pelo app (${t.sales})</span></div><div><b>${brl(t.fees)}</b><span>comissão do app</span></div><div><b>${brl(t.balances)}</b><span>saldo dos vendedores</span></div><div><b>${brl(t.paid_out)}</b><span>já transferido</span></div></div>
-    ${t.duplicates ? `<p class="err" style="margin:0 16px 10px">${t.duplicates} ${t.duplicates === 1 ? 'pagamento precisa' : 'pagamentos precisam'} ser devolvido${t.duplicates === 1 ? '' : 's'} pelo painel do Pagopar (pago duas vezes ou material tirado do ar; veja "para devolver" abaixo).</p>` : ''}
-    ${d.issues.length ? `<h4 class="sh4">Conferir no Pagopar (${d.issues.length})</h4>${d.issues.map(i => `<div class="ad"><b>${ISS[i.reason] || esc(i.reason)}</b><small class="mut" style="display:block">Pedido ${esc(i.hash)} · ${rel(i.created_at)}${i.amount != null ? ` · pago ${brl(i.amount)}` : ''}${i.expected != null ? ` · esperado ${brl(i.expected)}` : ''}</small><div class="ad-b"><button class="btn gh sm" data-a="apCopy" data-v="${esc(i.hash)}">${ic('clip', 16)}Copiar código</button><button class="btn sm" data-a="apIssue" data-id="${i.id}">Já conferi</button></div></div>`).join('')}` : ''}
+    ${t.duplicates ? `<p class="err" style="margin:0 16px 10px">${t.duplicates} ${t.duplicates === 1 ? 'pagamento precisa' : 'pagamentos precisam'} ser devolvido${t.duplicates === 1 ? '' : 's'} pelo painel do Mercado Pago (pago duas vezes ou material tirado do ar; veja "para devolver" abaixo).</p>` : ''}
+    ${d.issues.length ? `<h4 class="sh4">Conferir no Mercado Pago (${d.issues.length})</h4>${d.issues.map(i => `<div class="ad"><b>${ISS[i.reason] || esc(i.reason)}</b><small class="mut" style="display:block">Pedido ${esc(i.hash)} · ${rel(i.created_at)}${i.amount != null ? ` · pago ${brl(i.amount)}` : ''}${i.expected != null ? ` · esperado ${brl(i.expected)}` : ''}</small><div class="ad-b"><button class="btn gh sm" data-a="apCopy" data-v="${esc(i.hash)}">${ic('clip', 16)}Copiar código</button><button class="btn sm" data-a="apIssue" data-id="${i.id}" ${i.reason === 'dispute' ? `data-h="${esc(i.hash)}">Ver se já foi decidida` : '>Já conferi'}</button></div></div>`).join('')}` : ''}
     <h4 class="sh4">Saques para transferir${open.length ? ` (${open.length} · ${brl(t.requested)})` : ''}</h4>
     ${open.length ? open.map(p => `<div class="ad"><div class="who">${av(p.user, 44)}<div><b>${esc(p.user.name)} · ${brl(p.amount)}</b><small>@${esc(p.user.username)} · ${esc(p.user.email)}</small><small>${PO_M[p.method]} · pedido ${rel(p.created_at)} · saldo agora: <b style="color:${p.balance < 0 ? 'var(--pink)' : 'inherit'}">${brl(p.balance)}</b></small></div></div>
       ${p.balance < 0 ? `<p class="err">${p.status === 'processing' ? 'Um estorno deixou o saldo negativo depois que você começou a transferir. Se já transferiu, marque "Já transferi" (a diferença fica descontada das próximas vendas); se não, recuse.' : 'O saldo ficou negativo por um estorno. Não transfira: recuse o saque.'}</p>` : ''}
@@ -1356,6 +1351,8 @@ async function apSave() {
   if (!/^\d{1,2}$/.test(hv)) throw new Error('Os dias a liberar precisam ser um número inteiro de 0 a 30.');
   if (!cents(mv)) throw new Error('Informe o saque mínimo.');
   const fee = +fv, hold = +hv, min = cents(mv);
+  const on = $('#apOn');
+  if (on.checked && !on.defaultChecked) await api('POST', '/pay/ready'); // só liga se a chave do Mercado Pago estiver instalada e funcionando
   await api('POST', '/admin/pay-settings', { pay_online: $('#apOn').checked, fee_percent: fee, hold_days: hold, min_payout: min });
   toast('Configuração salva'); rAdmin();
 }
@@ -1693,8 +1690,8 @@ document.addEventListener('click', e => {
   case 'apPaid': sheet(`<h3>Confirmar transferência</h3><p class="mut">Marque só depois de transferir ${esc(b.dataset.v)}. O vendedor recebe o aviso no app.</p><label class="fld">Observação (opcional)<input id="apN" maxlength="300" placeholder="Ex.: Pix enviado às 14h"></label><button class="btn w" data-a="apSet" data-k="paid" data-id="${id}">${ic('check', 18)}Já transferi</button><button class="btn gh w" data-a="closeSheet">Voltar</button>`); break;
   case 'apRej': sheet(`<h3>Recusar saque</h3><p class="mut">O valor volta para o saldo do vendedor. Diga o motivo para ele corrigir.</p><label class="fld">Motivo<input id="apN" maxlength="300" placeholder="Ex.: chave Pix não encontrada"></label><button class="btn w" data-a="apSet" data-k="rejected" data-id="${id}">Recusar saque</button><button class="btn gh w" data-a="closeSheet">Voltar</button>`); break;
   case 'apSet': act(async () => { await api('POST', `/admin/payouts/${id}/${b.dataset.k}`, { note: $('#apN').value }); close(); toast(b.dataset.k === 'paid' ? 'Saque marcado como pago' : 'Saque recusado'); rAdmin(); }, b); break;
-  case 'apProc': act(async () => { await api('POST', `/admin/payouts/${id}/processing`); toast('Pode transferir. O vendedor não consegue mais cancelar.'); rAdmin(); }, b); break;
-  case 'apIssue': act(async () => { await api('POST', `/admin/pay-issues/${id}/done`); toast('Marcado como conferido'); rAdmin(); }, b); break;
+  case 'apProc': act(async () => { await api('POST', '/pay/recheck', { payout_id: +id }); await api('POST', `/admin/payouts/${id}/processing`); toast('Pode transferir. O vendedor não consegue mais cancelar.'); rAdmin(); }, b); break;
+  case 'apIssue': act(async () => { if (b.dataset.h) await api('POST', '/pay/recheck', { hash: b.dataset.h }); await api('POST', `/admin/pay-issues/${id}/done`); toast('Marcado como conferido'); rAdmin(); }, b); break;
   case 'apCopy': copy(b.dataset.v, 'Copiado'); break;
   case 'buyOk': act(async () => { const o = await api('POST', `/shop/${mt.id}/order`); close(); convsLoaded = false; toast('Pedido enviado ao vendedor'); go('conversa/' + o.conv_id); }, b); break;
   case 'oRel': sheet(`<h3>${b.dataset.sv ? 'Confirmar a monitoria?' : 'Liberar o acesso?'}</h3><p class="mut">${b.dataset.sv ? 'Confirme depois de combinar o horário e receber o pagamento.' : 'Confirme só depois de receber o pagamento. O comprador recebe o material na hora e isso não pode ser desfeito.'}</p><button class="btn w" data-a="oAct" data-k="release" data-id="${id}">${ic('check', 18)}${b.dataset.sv ? 'Confirmar monitoria' : 'Já recebi, liberar acesso'}</button><button class="btn gh w" data-a="closeSheet">Ainda não</button>`); break;
@@ -1820,8 +1817,8 @@ api('GET', '/config').then(c => { CFG = c; $('#facSel').innerHTML = facOpts('');
     try { await window.M_SB.auth.getSession(); } catch { /* segue sem sessão */ }
     const q = new URLSearchParams(location.search);
     if (q.has('error_description')) toast(q.get('error_description'));
-    // Volta do Pagopar: ?pagopar=<código do pedido>
-    if (/^[A-Za-z0-9_-]{8,200}$/.test(q.get('pagopar') || '')) { try { sessionStorage.setItem('m_pay_back', q.get('pagopar')); } catch { location.hash = 'pagamento/' + q.get('pagopar'); } }
+    // Volta do Mercado Pago: ?pagamento=<código do pedido>
+    if (/^[A-Za-z0-9_-]{8,200}$/.test(q.get('pagamento') || '')) { try { sessionStorage.setItem('m_pay_back', q.get('pagamento')); } catch { location.hash = 'pagamento/' + q.get('pagamento'); } }
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
   }
   boot();

@@ -1,5 +1,5 @@
 'use strict';
-// Pagamento pelo app no navegador: comprar pelo Pagopar (simulado no server.js),
+// Pagamento pelo app no navegador: comprar pelo Mercado Pago (simulado no server.js),
 // voltar ao app, saldo do vendedor, pedido de saque e transferência pela administração.
 // Antes: banco com stubs.sql + schema.sql + demo.sql, e o servidor local no ar.
 // Uso: TEST_DB=... node supabase/test/local/e2e-pagamento.js [pasta-para-prints]
@@ -25,7 +25,6 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   fs.mkdirSync(OUT, { recursive: true });
   const db = new Client({ connectionString: process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mdev' }); await db.connect();
   await db.query("update profiles set role = 'admin' where email = 'camila@exemplo.com'");
-  await db.query("insert into settings values ('pay_currency_ready', 'on') on conflict (key) do update set value = 'on'");
   const browser = await chromium.launch();
   const adm = await open(browser, 'camila@exemplo.com'), buyer = await open(browser, 'matias@exemplo.com'), seller = await open(browser, 'lucas@exemplo.com');
 
@@ -38,11 +37,10 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   S('comprador abre o material e paga');
   await buyer.evaluate(() => { location.hash = 'material/2'; }); await buyer.waitForSelector('#mtB [data-a="buy"]');
   assert.ok(/Pagamento seguro pelo app/.test(await buyer.textContent('#mtC')));
-  await buyer.click('#mtB [data-a="buy"]'); await buyer.waitForSelector('#pyD');
-  await buyer.fill('#pyD', '4567890'); await buyer.fill('#pyP', '+595 981 123456');
+  await buyer.click('#mtB [data-a="buy"]'); await buyer.waitForSelector('[data-a="payGo"]');
   await shot(buyer, '2-comprar-pelo-app');
   await buyer.click('[data-a="payGo"]'); await buyer.waitForSelector('#ppPay');
-  await shot(buyer, '3-pagopar-simulado');
+  await shot(buyer, '3-mercado-pago-simulado');
   await buyer.click('#ppPay');
   await buyer.waitForSelector('#s-pagamento:not([hidden]) .okc', { timeout: 15000 });
   await shot(buyer, '4-pagamento-confirmado');
@@ -51,11 +49,15 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
 
   S('voltar sem pagar e pagar depois');
   await buyer.evaluate(() => { location.hash = 'material/4'; }); await buyer.waitForSelector('#mtB [data-a="buy"]');
-  await buyer.click('#mtB [data-a="buy"]'); await buyer.waitForSelector('#pyD');
-  assert.strictEqual(await buyer.inputValue('#pyD'), '4567890', 'dados lembrados no aparelho');
+  await buyer.click('#mtB [data-a="buy"]'); await buyer.waitForSelector('[data-a="payGo"]');
   await buyer.click('[data-a="payGo"]'); await buyer.waitForSelector('#ppBack'); await buyer.click('#ppBack');
-  await buyer.waitForSelector('#pyC [data-a="payChk"]', { timeout: 40000 });
+  await buyer.waitForSelector('#pyC [data-a="payChk"]', { timeout: 40000 }); assert.ok(/Pagamento não concluído/.test(await buyer.textContent('#pyC')));
   await shot(buyer, '6-aguardando-confirmacao');
+  await buyer.evaluate(() => { location.hash = 'material/4'; }); await buyer.waitForSelector('#mtB [data-a="payCancel"]');
+  S('cartão recusado');
+  await buyer.click('#mtB [data-a="buy"]'); await buyer.click('[data-a="payGo"]'); await buyer.waitForSelector('#ppNo'); await buyer.click('#ppNo');
+  await buyer.waitForFunction(() => /Pagamento não aprovado/.test((document.querySelector('#pyC') || {}).textContent), null, { timeout: 30000 });
+  await shot(buyer, '6b-recusado');
   await buyer.evaluate(() => { location.hash = 'material/4'; }); await buyer.waitForSelector('#mtB [data-a="payCancel"]');
   await shot(buyer, '7-pagamento-pendente');
 

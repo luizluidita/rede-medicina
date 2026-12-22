@@ -188,7 +188,7 @@ create index if not exists listings_user on public.listings(user_id);
 -- Semestre do curso para o qual o material serve (vazio = não informado).
 alter table public.listings add column if not exists semester smallint check (semester between 1 and 12);
 -- Pedido de compra. payment_method 'direct' = combinado pelo chat (v1).
--- Para pagamento dentro do app: payment_method 'pagopar'/'bancard', payment_ref
+-- Para pagamento dentro do app: payment_method 'mercadopago', payment_ref
 -- (código da transação) e fee_amount (comissão do app, ver settings.shop_fee_percent).
 create table if not exists public.orders (
   id bigint generated always as identity primary key,
@@ -233,12 +233,12 @@ create table if not exists public.listing_reports (
   created_at bigint not null,
   unique (listing_id, user_id)
 );
--- Pagamento pelo app (Pagopar). Cada tentativa de pagamento de um pedido é uma
--- linha em payments; o "hash" é o código do pedido no Pagopar.
+-- Pagamento pelo app (Mercado Pago). Cada tentativa de pagamento de um pedido é uma
+-- linha em payments; o "hash" é o nosso código, enviado como external_reference.
 create table if not exists public.payments (
   id bigint generated always as identity primary key,
   order_id bigint not null references public.orders(id),
-  provider text not null default 'pagopar',
+  provider text not null default 'mercadopago',
   hash text unique,
   amount bigint not null,
   fee bigint not null default 0,
@@ -267,7 +267,14 @@ create table if not exists public.payouts (
 create index if not exists payouts_user on public.payouts(user_id, id);
 alter table public.payouts drop constraint if exists payouts_status_check;
 alter table public.payouts add constraint payouts_status_check check (status in ('requested','processing','paid','rejected','cancelled'));
--- Avisos do Pagopar que precisam ser conferidos à mão (código desconhecido, valor menor).
+alter table public.payments alter column provider set default 'mercadopago';
+-- mp_id: número do pagamento que valeu. refunded_ids: números já devolvidos (um aviso
+-- atrasado dizendo "aprovado" não vale mais). disputed: valor segurado por contestação.
+alter table public.payments add column if not exists mp_id text;
+alter table public.payments add column if not exists refunded_ids text[] not null default '{}';
+alter table public.payments add column if not exists disputed boolean not null default false;
+-- Pagamentos que precisam ser conferidos à mão (código desconhecido, valor menor,
+-- pago duas vezes no mesmo link, devolvido só em parte).
 create table if not exists public.pay_issues (
   id bigint generated always as identity primary key,
   hash text not null,
@@ -1383,16 +1390,12 @@ begin
   return cid;
 end $$;
 
--- Trava: o Pagopar cobra em guaranis e a loja está em reais (centavos). A função
--- "pagamento" ainda manda o valor sem converter, então o pagamento pelo app só
--- pode ser ligado depois de resolver isso e gravar settings.pay_currency_ready = 'on'.
-create or replace function public._pay_ready() returns boolean language sql stable security definer set search_path = public as
-$$ select coalesce((select value from settings where key = 'pay_currency_ready'), 'off') = 'on' $$;
 create or replace function public._pay_online() returns boolean language sql stable security definer set search_path = public as
-$$ select coalesce((select value from settings where key = 'pay_online'), 'off') = 'on' and _pay_ready() $$;
+$$ select coalesce((select value from settings where key = 'pay_online'), 'off') = 'on' $$;
+drop function if exists public._pay_ready();  -- trava do tempo do Pagopar, que cobrava em guaranis
 
 -- Pedido de compra: abre a conversa com o vendedor para combinar o pagamento.
--- Com o pagamento pelo app ligado, a compra passa pelo Pagopar (ver _pay_begin).
+-- Com o pagamento pelo app ligado, a compra passa pelo Mercado Pago (ver _pay_begin).
 create or replace function public.shop_order(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); l listings := _get_listing(p_id, me); o orders; cid bigint;
 begin
@@ -1419,7 +1422,7 @@ begin
 end $$;
 
 -- Libera o acesso do comprador. Hoje é chamada pelo vendedor (pagamento direto);
--- no futuro, a confirmação do gateway (Pagopar/Bancard) chama esta mesma função.
+-- no futuro, a confirmação do Mercado Pago chama esta mesma função.
 create or replace function public._release_order(o public.orders, p_method text, p_ref text) returns public.orders
 language plpgsql security definer set search_path = public as $$
 declare l listings;
@@ -1559,7 +1562,7 @@ end $$;
 
 -- ---------------------------------------------------------------------
 -- Pagamento pelo app, comissão, saldo e saque
---  1. O comprador paga ao app (Pagopar). O dinheiro cai na conta do app.
+--  1. O comprador paga ao app (Mercado Pago). O dinheiro cai na conta do app.
 --  2. Confirmado o pagamento, o acesso é liberado e o valor da venda, já sem a
 --     comissão (settings.shop_fee_percent), entra no saldo do vendedor. Ele
 --     fica "a liberar" por settings.shop_hold_days dias, para cobrir estornos.
@@ -1572,7 +1575,7 @@ create or replace function public._setting_int(k text, def bigint) returns bigin
 $$ select coalesce((select nullif(value, '')::bigint from settings where key = k), def) $$;
 
 -- Começa (ou recomeça) o pagamento de um anúncio. Devolve os dados que a Edge
--- Function manda ao Pagopar. Cada tentativa vira uma linha nova em payments.
+-- Function manda ao Mercado Pago. Cada tentativa vira uma linha nova em payments.
 create or replace function public._pay_begin(p_listing bigint, p_buyer uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles; l listings; o orders; pay payments; v_fee bigint;
 begin
@@ -1589,11 +1592,11 @@ begin
   v_fee := _shop_fee(l.price);
   if o.id is null then
     insert into orders(listing_id, buyer_id, seller_id, price, currency, status, payment_method, payment_status, fee_amount, conv_id, created_at)
-    values (l.id, me.id, l.user_id, l.price, l.currency, 'pending', 'pagopar', 'awaiting', v_fee, null, _now())
+    values (l.id, me.id, l.user_id, l.price, l.currency, 'pending', 'mercadopago', 'awaiting', v_fee, null, _now())
     returning * into o;
   else
     -- Pedido antigo combinado pelo chat também pode ser pago pelo app.
-    update orders set price = l.price, fee_amount = v_fee, payment_method = 'pagopar', payment_status = 'awaiting' where id = o.id returning * into o;
+    update orders set price = l.price, fee_amount = v_fee, payment_method = 'mercadopago', payment_status = 'awaiting' where id = o.id returning * into o;
   end if;
   update payments set status = 'cancelled', updated_at = _now() where order_id = o.id and status = 'created';
   insert into payments(order_id, amount, fee, status, created_at) values (o.id, l.price, v_fee, 'created', _now()) returning * into pay;
@@ -1613,31 +1616,84 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
--- Recebe a situação do pagamento vinda do Pagopar (aviso automático ou consulta).
+-- Aviso para a administração conferir. Volta a aparecer depois de "Já conferi" se o valor
+-- aumentar ou se for outro pagamento.
+create or replace function public._pay_issue(p_hash text, p_reason text, p_amount bigint, p_key text, p_raw jsonb) returns void language sql security definer set search_path = public as $$
+  insert into pay_issues(hash, reason, amount, raw, created_at) values (left(p_hash, 200), p_reason, p_amount, coalesce(p_raw, '{}') || jsonb_build_object('key', coalesce(p_key, '')), _now())
+  on conflict (hash, reason) do update set amount = excluded.amount, raw = excluded.raw, resolved = false, created_at = excluded.created_at
+    where coalesce(excluded.amount, 0) > coalesce(pay_issues.amount, 0)
+      or (excluded.raw->>'key' is distinct from pay_issues.raw->>'key' and coalesce(excluded.amount, 0) = coalesce(pay_issues.amount, 0))
+$$;
+
+-- O que a administração reconfere no Mercado Pago: um pagamento (p_hash) ou, antes de transferir
+-- um saque, as vendas pagas dos últimos 180 dias daquele vendedor.
+create or replace function public._pay_recheck_list(p_payout bigint, p_admin uuid, p_hash text) returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not exists(select 1 from profiles where id = p_admin and role = 'admin' and not banned) then perform _fail('Apenas a administração pode fazer isso.'); end if;
+  if p_hash is not null then return coalesce((select jsonb_agg(hash) from payments where hash = p_hash and provider = 'mercadopago'), '[]'); end if;
+  return coalesce((select jsonb_agg(y.hash order by y.id desc) from payments y join orders o on o.id = y.order_id
+    where o.seller_id = (select user_id from payouts where id = p_payout) and y.status = 'paid' and y.provider = 'mercadopago'
+      and y.hash is not null and y.paid_at > _now() - 180 * 86400000::bigint), '[]');
+end $$;
+
+-- Recebe a situação do pagamento vinda do Mercado Pago (aviso automático ou consulta).
 -- Pode ser chamada várias vezes para o mesmo pagamento sem duplicar nada.
 create or replace function public._pay_update(p_hash text, p_paid boolean, p_cancelled boolean, p_amount bigint, p_method text, p_raw jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare pay payments; other_pay payments; o orders; other orders; l listings; cid bigint; net bigint; v_avail bigint;
+  mid text := nullif(p_raw->>'mp_id', ''); won boolean := coalesce((p_raw->>'won')::boolean, false);
 begin
   select * into pay from payments where hash = p_hash for update;
   if pay.id is null then
-    insert into pay_issues(hash, reason, amount, raw, created_at) values (left(p_hash, 200), 'unknown', p_amount, p_raw, _now()) on conflict (hash, reason) do nothing;
+    perform _pay_issue(p_hash, 'unknown', p_amount, mid, p_raw);
     return jsonb_build_object('ok', false, 'reason', 'unknown');
   end if;
   select * into o from orders where id = pay.order_id for update;
   select * into l from listings where id = o.listing_id;
   net := pay.amount - pay.fee;
+  -- Guarda os números já devolvidos (contestação ganha sai da lista: o dinheiro voltou).
+  update payments set refunded_ids = array(
+      select x from (select unnest(refunded_ids) x union select jsonb_array_elements_text(coalesce(p_raw->'refunded_ids', '[]'))) t
+      where not (won and x = mid) order by x)
+    where id = pay.id returning * into pay;
+  -- Pago duas vezes no mesmo link, devolvido em parte ou contestado: a administração confere.
+  if coalesce((p_raw->>'extra')::bigint, 0) > 0 then perform _pay_issue(p_hash, 'twice', (p_raw->>'extra')::bigint, p_raw->>'extra_ids', p_raw); end if;
+  if pay.status = 'paid' and coalesce((p_raw->>'partial')::bigint, 0) > 0 then perform _pay_issue(p_hash, 'partial', (p_raw->>'partial')::bigint, p_raw->>'partial_ids', p_raw); end if;
+  if coalesce((p_raw->>'dispute')::bigint, 0) > 0 then
+    perform _pay_issue(p_hash, 'dispute', (p_raw->>'dispute')::bigint, p_raw->>'dispute_ids', p_raw);
+    -- Só há dinheiro contestado neste link: segura a venda até a decisão do Mercado Pago.
+    if p_paid is null and pay.status = 'paid' and not pay.disputed then
+      update wallet_entries set available_at = available_at + 3650 * 86400000::bigint where order_id = o.id and kind in ('sale','reversal');
+      update payments set disputed = true, updated_at = _now() where id = pay.id returning * into pay;
+    end if;
+  end if;
+  if pay.disputed and p_paid is not null then -- decidido: a venda volta ao prazo normal (ou é estornada abaixo)
+    update wallet_entries set available_at = available_at - 3650 * 86400000::bigint where order_id = o.id and kind in ('sale','reversal');
+    delete from pay_issues where hash = p_hash and reason = 'dispute';  -- decidida: o aviso sai sozinho (e volta se houver outra)
+    update payments set disputed = false, updated_at = _now() where id = pay.id returning * into pay;
+  end if;
+  -- Avisos podem chegar fora de ordem. "Aprovado" de um pagamento já devolvido e "devolvido"
+  -- que não é do pagamento que valeu não mudam nada.
+  if p_paid and mid = any(pay.refunded_ids) then return jsonb_build_object('ok', true, 'status', pay.status); end if;
+  if p_paid is false and pay.mp_id is not null and not (pay.mp_id = any(pay.refunded_ids)) then return jsonb_build_object('ok', true, 'status', pay.status); end if;
   if p_paid then
-    if pay.status in ('paid','duplicate') then return jsonb_build_object('ok', true, 'status', pay.status); end if;
+    if pay.status in ('paid','duplicate') then
+      -- O pagamento que valia foi devolvido, mas há outro no mesmo link: ele passa a valer.
+      if mid is not null and pay.mp_id = any(pay.refunded_ids) then
+        if coalesce(p_amount, 0) >= pay.amount then update payments set mp_id = mid, raw = p_raw, updated_at = _now() where id = pay.id;
+        else perform _pay_issue(p_hash, 'amount', p_amount, mid, p_raw); end if;
+      end if;
+      return jsonb_build_object('ok', true, 'status', pay.status);
+    end if;
     if coalesce(p_amount, 0) < pay.amount then
       update payments set raw = p_raw, updated_at = _now() where id = pay.id;
-      insert into pay_issues(hash, reason, amount, raw, created_at) values (p_hash, 'amount', p_amount, p_raw, _now()) on conflict (hash, reason) do nothing;
+      perform _pay_issue(p_hash, 'amount', p_amount, mid, p_raw);
       perform _log(o.buyer_id, 'pay_amount_mismatch', pay.id::text);
       return jsonb_build_object('ok', false, 'reason', 'amount');
     end if;
     if o.status <> 'released' and (o.cancelled_by = 'moderation' or l.hidden or l.hidden_reason = 'moderacao_removido') then
       -- Anúncio oculto ou removido pela moderação: não libera nem credita; fica para a administração devolver.
-      update payments set status = 'duplicate', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+      update payments set status = 'duplicate', mp_id = mid, paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
       perform _log(o.buyer_id, 'pay_refund_moderated', pay.id::text);
       return jsonb_build_object('ok', true, 'status', 'duplicate');
     end if;
@@ -1656,15 +1712,15 @@ begin
     end if;
     if o.status <> 'pending' then
       -- Já tinha acesso (pagou duas vezes): fica para a administração devolver.
-      update payments set status = 'duplicate', order_id = o.id, paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+      update payments set status = 'duplicate', mp_id = mid, order_id = o.id, paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
       perform _log(o.buyer_id, 'pay_duplicate', pay.id::text);
       return jsonb_build_object('ok', true, 'status', 'duplicate');
     end if;
     cid := coalesce(o.conv_id, _order_conv(l, o.buyer_id));
     update orders set conv_id = cid, price = pay.amount, fee_amount = pay.fee where id = o.id returning * into o;
     perform _order_note(o, o.buyer_id, 'Pagamento de ' || _brl(pay.amount) || ' confirmado pelo app.');
-    o := _release_order(o, 'pagopar', p_hash);
-    update payments set status = 'paid', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+    o := _release_order(o, 'mercadopago', p_hash);
+    update payments set status = 'paid', mp_id = mid, paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
     update payments set status = 'cancelled', updated_at = _now() where order_id = o.id and id <> pay.id and status in ('created','waiting');
     insert into wallet_entries(user_id, kind, amount, order_id, available_at, created_at)
     values (o.seller_id, 'sale', net, o.id, _now() + _setting_int('shop_hold_days', 7) * 86400000, _now());
@@ -1710,7 +1766,7 @@ begin
   return jsonb_build_object('ok', true, 'status', pay.status);
 end $$;
 
--- Situação do pagamento para o comprador, na volta do Pagopar.
+-- Situação do pagamento para o comprador, na volta do Mercado Pago.
 create or replace function public._pay_status(p_hash text, p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare pay payments; o orders;
 begin
@@ -1720,11 +1776,14 @@ begin
   return jsonb_build_object('status', pay.status, 'listing_id', o.listing_id, 'amount', pay.amount, 'order_status', o.status);
 end $$;
 
--- Último pagamento em aberto de um anúncio (o app confere sozinho na página do material).
-create or replace function public._pay_last_hash(p_listing bigint, p_user uuid) returns text language sql stable security definer set search_path = public as $$
-  select y.hash from payments y join orders o on o.id = y.order_id
-  where o.listing_id = p_listing and o.buyer_id = p_user and o.status = 'pending' and y.status = 'waiting' and y.hash is not null
-  order by y.id desc limit 1
+-- Links de pagamento de um anúncio ainda não resolvidos (o comprador pode ter aberto mais de um).
+drop function if exists public._pay_last_hash(bigint, uuid);
+create or replace function public._pay_open_hashes(p_listing bigint, p_user uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(hash order by id desc), '[]') from (
+    select y.hash, y.id from payments y join orders o on o.id = y.order_id
+    where o.listing_id = p_listing and o.buyer_id = p_user and o.status <> 'released' and y.status in ('waiting','cancelled')
+      and y.hash is not null and y.created_at > _now() - 30 * 86400000::bigint
+    order by y.id desc limit 10) x
 $$;
 
 -- Carteira do vendedor
@@ -1868,6 +1927,10 @@ end $$;
 create or replace function public.admin_pay_issue_done(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _admin();
 begin
+  -- Contestação aberta segura o dinheiro do vendedor: o aviso só sai com a decisão do Mercado Pago.
+  if exists(select 1 from pay_issues i join payments y on y.hash = i.hash where i.id = p_id and i.reason = 'dispute' and y.disputed) then
+    perform _fail('A contestação ainda está aberta no Mercado Pago. Este aviso sai quando ela for decidida.');
+  end if;
   update pay_issues set resolved = true where id = p_id;
   perform _log(me.id, 'pay_issue_done', p_id::text);
   return admin_wallet();
@@ -1889,7 +1952,6 @@ begin
     insert into settings values ('shop_min_payout', v::text) on conflict (key) do update set value = excluded.value;
   end if;
   if p ? 'pay_online' then
-    if (p->>'pay_online')::boolean and not _pay_ready() then perform _fail('O pagamento pelo app ainda não pode ser ligado: o Pagopar cobra em guaranis e a loja está em reais.'); end if;
     insert into settings values ('pay_online', case when (p->>'pay_online')::boolean then 'on' else 'off' end) on conflict (key) do update set value = excluded.value;
   end if;
   perform _log(me.id, 'pay_settings', p::text);
@@ -2184,7 +2246,8 @@ end $$;
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     grant execute on function public._pay_begin(bigint, uuid), public._pay_set_hash(bigint, text),
-      public._pay_update(text, boolean, boolean, bigint, text, jsonb), public._pay_status(text, uuid), public._pay_last_hash(bigint, uuid) to service_role;
+      public._pay_update(text, boolean, boolean, bigint, text, jsonb), public._pay_status(text, uuid), public._pay_open_hashes(bigint, uuid),
+      public._pay_recheck_list(bigint, uuid, text) to service_role;
     grant execute on function public._push_config(text, text), public._push_take(), public._push_gone(bigint[]) to service_role; -- Edge Function "avisos"
   end if;
 end $$;

@@ -307,6 +307,7 @@ p{margin:0}
 .you{display:flex;gap:10px;align-items:center;background:var(--soft);color:var(--ink);margin:0 12px 12px;padding:10px 14px;border-radius:16px;font-size:14px}
 .you div{flex:1}
 .you a{color:var(--pink);font-weight:600;text-decoration:none}
+.tema{padding:8px 6px 4px;display:grid;gap:10px;font-size:15px}.tema .seg{grid-template-columns:repeat(3,1fr)}.tema .seg button{min-height:44px;font-size:14px;padding:0 6px}.tema small{color:var(--mut);font-size:13px}
 .cfgsw{display:flex;align-items:center;gap:14px;min-height:56px;padding:0 6px;font-size:15px}
 .cfgsw span{flex:1}
 .cfgsw small{display:block;color:var(--mut);font-size:13px}
@@ -652,13 +653,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* o celular não aume
   .shf{gap:6px}.shf select{padding:0 17px 0 7px;background-position:right 6px center}
 }
 /* modo escuro: aba escolhida mais clara que o fundo e capas menos fortes */
-@media(prefers-color-scheme:dark){
-  .seg button.on,.sg a.on,.sg button.on{background:#4a3673}
-  .cov:not(:has(img)),.tile:not(.ph){filter:brightness(.82)}
-}
+:root[data-theme=dark] :is(.seg button.on,.sg a.on,.sg button.on){background:#4a3673}
+:root[data-theme=dark] :is(.cov:not(:has(img)),.tile:not(.ph)){filter:brightness(.82)}
 
 /* ---------- Lista "Meus quizzes" no perfil ---------- */
-#fdC{padding-top:4px}
 .qz-a{border:0;background:none;padding:6px 0;margin:-6px 0;font:inherit;font-weight:600;color:var(--pink);text-decoration:underline;text-underline-offset:3px}
 .mqs{display:grid;gap:8px;padding:4px 12px 12px}
 .mq{display:flex;gap:12px;align-items:center;min-height:60px;padding:10px 14px;background:var(--card);border-radius:18px;color:var(--ink);text-decoration:none}

@@ -777,6 +777,7 @@ async function instStart() {
 }
 
 // ---------- Configurações ----------
+const TEMAS = [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']];
 function rCfg() {
   const isMod = ME.role === 'mod' || ME.role === 'admin';
   const S = [
@@ -787,7 +788,7 @@ function rCfg() {
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
     ['Suporte', [['doc', 'Termos de uso e privacidade', '', 'termos.html']]],
   ];
-  $('#cfgL').innerHTML = `<div class="sec"><h4>Aplicativo</h4><div id="instC">${instCfg()}</div></div><div class="sec"><h4>Privacidade</h4><label class="cfgsw">${ic('users')}<span>Mostrar quando estou online<small>Se desligar, ninguém vê seu status e você também não vê o dos outros.</small></span><span class="sw" style="flex:none"><input type="checkbox" id="onSw" ${ME.show_online ? 'checked' : ''} aria-label="Mostrar quando estou online"><span></span></span></label></div>`
+  $('#cfgL').innerHTML = `<div class="sec"><h4>Aplicativo</h4><div id="instC">${instCfg()}</div></div><div class="sec"><h4>Aparência</h4><div class="tema"><div class="seg" role="group" aria-label="Aparência">${TEMAS.map(([k, t]) => `<button type="button" data-a="tema" data-k="${k}" class="${M_TEMA.get() === k ? 'on' : ''}" aria-pressed="${M_TEMA.get() === k}">${t}</button>`).join('')}</div><small>Automático segue o tema do seu aparelho.</small></div></div><div class="sec"><h4>Privacidade</h4><label class="cfgsw">${ic('users')}<span>Mostrar quando estou online<small>Se desligar, ninguém vê seu status e você também não vê o dos outros.</small></span><span class="sw" style="flex:none"><input type="checkbox" id="onSw" ${ME.show_online ? 'checked' : ''} aria-label="Mostrar quando estou online"><span></span></span></label></div>`
     + S.map(s => `<div class="sec"><h4>${s[0]}</h4>${s[1].map(r => /^#|\.html$/.test(r[3]) ? `<a class="lnk" href="${r[3]}">${ic(r[0])}<span>${r[1]}</span><small>${r[2]}</small>${ic('chev', 18)}</a>` : `<button class="lnk" data-a="${r[3]}">${ic(r[0])}<span>${r[1]}</span><small>${r[2]}</small>${ic('chev', 18)}</button>`).join('')}</div>`).join('')
     + `<div class="sec"><button class="lnk red" data-a="logout">${ic('logout')}<span>Sair</span></button><p class="hint" style="padding:6px">Conectado como ${esc(ME.email)}</p></div>`;
 }
@@ -1400,6 +1401,7 @@ document.addEventListener('click', e => {
   case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;
   case 'feedMore': feedMoreLoad(b); break;
   case 'myQz': e.preventDefault(); pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil'); break;
+  case 'tema': M_TEMA.set(b.dataset.k); document.querySelectorAll('[data-a="tema"]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); break;
   case 'qzlMore': qzlMore(b); break;
   case 'qzMore': myQzMore(b); break;
   case 'feedNew': scrollTo({ top: 0, behavior: 'smooth' }); NEWS.feed_new = 0; paintNews(); rFeed(); break;

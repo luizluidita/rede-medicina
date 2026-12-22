@@ -37,9 +37,10 @@ const first = '#feedL .post:not(.sk) >> nth=0';
   await see(); assert.strictEqual(await diego.locator(first + ' >> .qz-r').count(), 0); await shot(diego, '2-antes-de-responder');
   await diego.locator(first).locator('.po').nth(it.answer).click(); await diego.waitForSelector(first + ' >> .qz-r:has-text("Resposta enviada")'); await shot(diego, '3-enviada');
   assert.strictEqual(await diego.locator(first + ' >> .po.ok').count(), 0);
-  await diego.locator(first).locator('[data-a="cmt"]').click(); await diego.waitForSelector('#sheet:has-text("ninguém dar spoiler")'); assert.strictEqual(await diego.locator('#cmF').count(), 0); await shot(diego, '3b-comentarios-fechados'); await diego.keyboard.press('Escape');
+  await diego.locator(first).locator('[data-a="cmt"]').click(); await diego.waitForSelector('#sheet:has-text("ninguém dar spoiler")'); assert.strictEqual(await diego.locator('#cmF').count(), 0); await shot(diego, '3b-comentarios-fechados'); await diego.keyboard.press('Escape'); await diego.waitForSelector('#shw', { state: 'hidden' });
   // o tempo acaba com o quiz na tela: resultado e comentários aparecem sozinhos
-  await endIn(4000); await see(); assert.strictEqual(await diego.locator(first + ' >> .po.ok').count(), 0);
+  await endIn(6000); await see(); assert.strictEqual(await diego.locator(first + ' >> .po.ok').count(), 0);
+  await diego.locator(first).locator('[data-a="cmt"]').click(); await diego.waitForSelector('#sheet [data-cm]'); await diego.waitForSelector('#cmF', { timeout: 20000 }); await diego.keyboard.press('Escape'); await diego.waitForSelector('#shw', { state: 'hidden' });
   await diego.waitForSelector(first + ' >> .qz-r.ok', { timeout: 15000 }); assert.strictEqual(await diego.locator(first + ' >> [data-a="cmt"].off').count(), 0); await shot(diego, '3c-acertou');
   await diego.locator(first).locator('[data-a="cmt"]').click(); await diego.fill('#cmI', 'Boa pergunta!'); await diego.click('#cmF .send'); await diego.waitForSelector('#cmsL:has-text("Boa pergunta!")'); await diego.keyboard.press('Escape');
 
@@ -67,7 +68,7 @@ const first = '#feedL .post:not(.sk) >> nth=0';
   await start(); await sofia.click('[data-a="qzK"][data-k="vf"]'); await sofia.waitForSelector('.qz-c .po:has-text("Verdadeiro")'); await shot(sofia, '9-vf', true); await sofia.locator('label.sw:has(#anon)').click(); await sofia.click('#pubB');
   await sofia.waitForSelector(first + ' >> .anav'); await see(); assert.strictEqual(await diego.locator(first).locator('.po').count(), 2); await shot(diego, '10-vf-anonimo');
   // Quiz respondido não volta atrás quando uma reação falha ou chega atrasada; ranking mostra só a primeira pista
-  await diego.locator(first).locator('.po').first().click(); await diego.waitForSelector(first + ' >> .qz-r'); await shot(diego, '13-vf-respondido'); await endIn(-1); await see(); await diego.waitForSelector(first + ' >> .po.ok');
+  await diego.locator(first).locator('.po').first().click(); await diego.waitForSelector(first + ' >> .qz-r'); await diego.setViewportSize({ width: 320, height: 640 }); await shot(diego, '13-vf-respondido'); await diego.setViewportSize({ width: 390, height: 844 }); await endIn(-1); await see(); await diego.waitForSelector(first + ' >> .po.ok');
   await diego.route(/__rpc\/toggle_fofoca/, async r => { await new Promise(x => setTimeout(x, 800)); await r.abort(); });
   const ph = '#feedL .post:has(.ph-img):has(.qz [data-a="answer"]) >> nth=0', pid = '#' + await diego.locator(ph).getAttribute('id');
   await diego.locator(pid + ' [data-a="fo"]').click(); await diego.locator(pid + ' .po').first().click(); await diego.waitForSelector(pid + ' .qz-r'); await diego.waitForTimeout(1200);

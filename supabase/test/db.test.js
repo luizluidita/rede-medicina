@@ -215,6 +215,27 @@ test('quiz: página cheia só diz que há mais quando há; comentário invisíve
   await db.query('update posts set removed = true where id = $1', [p.id]);
 });
 
+test('pergunte a um veterano: anônima aberta, busca, respostas novas e filtros', async () => {
+  const mk = (u, text, o = {}) => as(u, 'create_post', { type: 'text', ask: true, text, ...o }), ids = async (u, f = 'all', q = '', b = null) => (await as(u, 'ask_list', f, q, b)).posts.map(p => p.id);
+  await rejects(mk(ana, ' \u200b'), /Escreva a sua pergunta/);
+  const a = await mk(ana, 'Como estudar Anatomia?', { anon: true, comments_open: false }), b = await mk(bia, 'Vale a pena monitoria?');
+  assert.deepStrictEqual([a.ask, a.anon, a.comments_open, a.answers, a.new_answers], [true, true, true, 0, 0]);
+  assert.strictEqual((await as(ana, 'create_post', { type: 'poll', ask: true, text: 'x', options: ['a', 'b'] })).ask, undefined);
+  assert.deepStrictEqual(await ids(bia), [b.id, a.id]); assert.deepStrictEqual(await ids(bia, 'mine'), [b.id]);
+  await as(ana, 'add_comment', a.id, 'Sou do 1º'); assert.deepStrictEqual([(await as(ana, 'ping')).ask_new, (await as(ana, 'get_post', a.id)).answers], [0, 0]); // o próprio comentário não é resposta
+  await as(bia, 'add_comment', a.id, 'Use flashcards de osteologia'); await as(admin, 'add_comment', a.id, 'Faça desenhos');
+  assert.deepStrictEqual(await ids(bia, 'all', 'OSTEOLÓGIA flashcards'), [a.id]); assert.deepStrictEqual(await ids(bia, 'all', 'anatomia desenhos'), [a.id]); assert.deepStrictEqual(await ids(bia, 'all', 'nada disso'), []);
+  assert.strictEqual((await as(ana, 'ping')).ask_new, 2); assert.strictEqual((await as(bia, 'ping')).ask_new, 0);
+  const vb = (await as(bia, 'ask_list')).posts[1]; assert.deepStrictEqual([vb.author, vb.mine, vb.answers, vb.new_answers], [null, false, 2, 0]); // anônima não entrega quem perguntou
+  await as(bia, 'list_comments', a.id); assert.strictEqual((await as(ana, 'ping')).ask_new, 2); // outra pessoa lendo não zera
+  await as(ana, 'list_comments', a.id); assert.strictEqual((await as(ana, 'ping')).ask_new, 0); assert.strictEqual((await as(ana, 'get_post', a.id)).new_answers, 0);
+  assert.ok((await as(bia, 'feed', null)).posts.every(p => !p.ask)); const top = (await as(bia, 'ping', 0, 0)).feed_top; await mk(ana, 'Outra'); assert.deepStrictEqual([(await as(bia, 'ping', 0, 0)).feed_top, (await as(bia, 'ping', top, 0)).feed_new], [top, 0]); // fora do início
+  await db.query("update posts set removed = true where text = 'Outra'"); await db.query('update posts set hidden = true where id = $1', [a.id]); assert.deepStrictEqual(await ids(bia), [b.id]);
+  const l = []; for (let i = 0; i < 20; i++) l.push((await mk(ana, 'P' + i)).id);
+  const d = await as(bia, 'ask_list', 'all', '', null); assert.deepStrictEqual([d.posts.length, d.more], [20, true]); assert.deepStrictEqual(await ids(bia, 'all', '', d.posts[19].id), [b.id]);
+  await db.query('update posts set removed = true where ask'); await rejects(as(null, 'ask_list'), /Entre na sua conta/);
+});
+
 test('ranking e comunidade sem vazar anônimos', async () => {
   const r = await as(bia, 'ranking', 'week');
   assert.ok(Array.isArray(r));

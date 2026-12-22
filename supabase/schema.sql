@@ -80,6 +80,10 @@ alter table public.posts add column if not exists quiz_level text not null defau
 alter table public.posts add column if not exists quiz_explain text not null default ''; -- explicação que aparece depois de responder
 alter table public.posts add column if not exists quiz_ref text not null default '';     -- código da pergunta pronta (quiz/prontos.json)
 alter table public.posts add column if not exists quiz_ends_at bigint;                  -- fim do tempo: mostra a resposta e abre os comentários
+-- Pergunte a um veterano: post de texto marcado como pergunta; ask_seen é o último comentário que o autor já viu.
+alter table public.posts add column if not exists ask boolean not null default false;
+alter table public.posts add column if not exists ask_seen bigint not null default 0;
+create index if not exists posts_ask on public.posts(id) where ask;
 alter table public.poll_options add column if not exists correct boolean not null default false;
 create index if not exists posts_quiz_ref on public.posts(created_at) where quiz_ref <> '';
 create index if not exists posts_quiz on public.posts(id desc) where type = 'quiz';
@@ -389,6 +393,11 @@ $$;
 create or replace function public._quiz_running(p public.posts) returns boolean language sql volatile as
 $$ select p.type = 'quiz' and p.quiz_ends_at is not null and public._now() < p.quiz_ends_at $$;
 
+-- Respostas que quem perguntou ainda não viu.
+create or replace function public._ask_new(p public.posts) returns bigint language sql stable security definer set search_path = public as $$
+  select count(*) from comments c where c.post_id = p.id and not c.removed and c.user_id <> p.user_id and c.id > p.ask_seen
+$$;
+
 -- Monta a publicação como o usuário pode ver.
 create or replace function public._post(p public.posts, viewer public.profiles, moderation boolean default false) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -411,6 +420,12 @@ begin
     'saved', exists(select 1 from saved where post_id = p.id and user_id = viewer.id),
     'file', _file(p.file_path, p.file_name, p.file_size, p.file_mime),
     'hidden', p.hidden, 'hidden_reason', p.hidden_reason);
+  if p.ask then
+    -- Resposta é comentário de outra pessoa. Só quem perguntou recebe o número de novas.
+    out := out || jsonb_build_object('ask', true,
+      'answers', (select count(*) from comments c where c.post_id = p.id and not c.removed and c.user_id <> p.user_id),
+      'new_answers', case when p.user_id = viewer.id then _ask_new(p) else 0 end);
+  end if;
   if p.type = 'poll' then
     out := out || jsonb_build_object('poll', jsonb_build_object(
       'options', coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'label', o.label,
@@ -547,11 +562,12 @@ begin
   return jsonb_build_object('t', _now(),
     'unread', (select count(*) from messages m join conversations c on c.id = m.conv_id
       where (c.a_id = me.id or c.b_id = me.id) and m.sender_id <> me.id and m.kind = 'msg' and m.read_at is null and m.deleted_at is null),
-    'feed_top', coalesce((select max(id) from posts where not removed and type <> 'quiz'), 0),
+    'feed_top', coalesce((select max(id) from posts where not removed and type <> 'quiz' and not ask), 0),
     'feed_new', case when p_feed_seen is null then 0 else
-      (select count(*) from (select 1 from posts where id > p_feed_seen and type <> 'quiz' and not removed and not hidden and user_id <> me.id limit 99) x) end,
+      (select count(*) from (select 1 from posts where id > p_feed_seen and type <> 'quiz' and not ask and not removed and not hidden and user_id <> me.id limit 99) x) end,
     'quiz_open', (select count(*) from (select 1 from posts x where x.type = 'quiz' and not x.removed and not x.hidden and _quiz_running(x) and x.user_id <> me.id
       and not exists (select 1 from poll_votes v where v.post_id = x.id and v.user_id = me.id) limit 10) y),
+    'ask_new', (select coalesce(sum(_ask_new(x)), 0) from posts x where x.ask and x.user_id = me.id and not x.removed and not x.hidden),
     'shop_top', coalesce((select max(id) from listings), 0),
     'shop_new', case when p_shop_seen is null then 0 else
       (select count(*) from (select 1 from listings l where l.id > p_shop_seen and l.user_id <> me.id and _listing_open(l) limit 99) x) end,
@@ -569,7 +585,7 @@ declare me profiles := _me(); arr jsonb;
 begin
   perform _need_terms(me);
   select coalesce(jsonb_agg(_post(p, me) order by p.id desc), '[]') into arr
-  from (select * from posts where not removed and type <> 'quiz' and id < coalesce(p_before, 9223372036854775807) order by id desc limit 20) p; -- quizzes: quiz_list
+  from (select * from posts where not removed and type <> 'quiz' and not ask and id < coalesce(p_before, 9223372036854775807) order by id desc limit 20) p; -- quizzes: quiz_list; perguntas: ask_list
   return jsonb_build_object('posts', arr, 'more', jsonb_array_length(arr) = 20);
 end $$;
 
@@ -580,6 +596,7 @@ begin return _post(_get_post(p_id), me); end $$;
 create or replace function public.create_post(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); v_type text := coalesce(p->>'type', 'text'); v_text text; v_anon boolean := coalesce((p->>'anon')::boolean, false);
   v_opts text[]; v_id bigint; o text; i int := 0; f jsonb := p->'file';
+  v_ask boolean := v_type = 'text' and coalesce((p->>'ask')::boolean, false);
   z jsonb := coalesce(p->'quiz', '{}'); v_kind text := ''; v_ans int; v_exp text := '';
 begin
   perform _need_terms(me);
@@ -603,13 +620,14 @@ begin
     v_exp := _clip(z->>'explain', 500, 'A explicação');
     if v_kind = 'foto' and (f is null or f->>'path' is null or coalesce(f->>'mime', '') not like 'image/%') then perform _fail('Escolha uma foto para o quiz.'); end if;
   end if;
+  if v_ask and v_text !~ '[^[:space:]\u200b-\u200f\ufeff]' then perform _fail('Escreva a sua pergunta.'); end if;
   if v_type = 'text' and v_text = '' then perform _fail('Escreva alguma coisa.'); end if;
   if v_type in ('photo','file') and (f is null or f->>'path' is null) then perform _fail(case when v_type = 'photo' then 'Escolha uma foto.' else 'Escolha um arquivo.' end); end if;
   if v_type = 'photo' and coalesce(f->>'mime', '') not like 'image/%' then perform _fail('Envie uma foto (JPG, PNG, WEBP ou GIF).'); end if;
-  insert into posts(user_id, type, text, anon, anon_faculty, comments_open, file_path, file_name, file_size, file_mime, quiz_kind, quiz_level, quiz_explain, quiz_ref, quiz_ends_at, created_at)
+  insert into posts(user_id, type, text, anon, anon_faculty, comments_open, file_path, file_name, file_size, file_mime, quiz_kind, quiz_level, quiz_explain, quiz_ref, quiz_ends_at, ask, created_at)
   values (me.id, v_type, v_text, v_anon,
     case when v_anon and coalesce((p->>'show_faculty')::boolean, false) then me.faculty else '' end,
-    coalesce((p->>'comments_open')::boolean, not v_anon),
+    v_ask or coalesce((p->>'comments_open')::boolean, not v_anon),  -- pergunta sempre nasce aberta, mesmo anônima
     case when v_type in ('photo','file') or v_kind = 'foto' then left(f->>'path', 300) end,
     case when v_kind = 'foto' then 'quiz' || coalesce(substring(f->>'path' from '\.[A-Za-z0-9]{1,5}$'), '')  -- o nome original poderia entregar a resposta
       when v_type in ('photo','file') then left(f->>'name', 160) end,
@@ -620,7 +638,7 @@ begin
     v_exp,
     case when v_type = 'quiz' and z->>'ref' ~ '^(abcd|vf|foto|pistas)-[0-9]{1,4}$' then z->>'ref' else '' end,
     case when v_type = 'quiz' then _now() + (case when z->>'hours' in ('1','6','24') then (z->>'hours')::int else 24 end) * 3600000::bigint end,
-    _now())
+    v_ask, _now())
   returning id into v_id;
   if v_type in ('poll','quiz') then
     foreach o in array v_opts loop
@@ -705,6 +723,22 @@ begin
   return res;
 end $$;
 
+-- Pergunte a um veterano: 'all' (todas) e 'mine' (as que a pessoa fez).
+-- A busca olha a pergunta e as respostas, sem acento.
+create or replace function public.ask_list(p_filter text default 'all', p_q text default '', p_before bigint default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); q text[] := regexp_split_to_array(btrim(_plain(p_q)), '\s+'); ids bigint[];
+begin
+  perform _need_terms(me);
+  select array_agg(y.id order by y.id desc) into ids
+  from (select x.id from posts x where x.ask and not x.removed and not x.hidden and x.id < coalesce(p_before, 9223372036854775807)
+      and (p_filter is distinct from 'mine' or x.user_id = me.id)
+      and not exists (select 1 from unnest(q) w where w <> '' and strpos(_plain(x.text), w) = 0
+        and not exists (select 1 from comments c where c.post_id = x.id and not c.removed and strpos(_plain(c.text), w) > 0))
+    order by x.id desc limit 21) y;
+  return jsonb_build_object('posts', coalesce((select jsonb_agg(_post(p, me) order by p.id desc) from posts p where p.id = any(ids[1:20])), '[]'),
+    'more', coalesce(array_length(ids, 1), 0) > 20);
+end $$;
+
 create or replace function public.toggle_save(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); p posts := _get_post(p_id);
 begin
@@ -727,6 +761,9 @@ create or replace function public.list_comments(p_id bigint) returns jsonb langu
 declare me profiles := _me(); p posts := _get_post(p_id);
 begin
   if p.hidden then perform _fail('Publicação ocultada.'); end if;
+  if p.ask and p.user_id = me.id then -- quem perguntou abriu as respostas: deixam de ser novas
+    update posts set ask_seen = greatest(ask_seen, coalesce((select max(id) from comments where post_id = p.id), 0)) where id = p.id;
+  end if;
   return coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'text', c.text, 'created_at', c.created_at,
       'mine', c.user_id = me.id, 'anon_author', p.anon and c.user_id = p.user_id,
       'author', case when p.anon and c.user_id = p.user_id then null else _user(u, me) end) order by c.id)

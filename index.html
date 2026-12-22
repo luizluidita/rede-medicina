@@ -86,22 +86,30 @@
 
 <section class="scr" id="s-ranking" hidden>
   <div class="top"><span class="lg">M</span><h2>Comunidade</h2></div>
-  <div class="sg sg3"><a href="#turma">Estudantes</a><a href="#ranking" class="on" aria-current="page">Mais úteis</a><a href="#quizzes">Quizzes</a></div>
+  <div class="sg sg4"><a href="#turma">Estudantes</a><a href="#ranking" class="on" aria-current="page">Mais úteis</a><a href="#quizzes">Quizzes</a><a href="#veteranos">Veteranos<i class="un" data-askn hidden></i></a></div>
   <div class="chips" id="rkC"><button class="chip on" data-a="rk" data-k="week">Esta semana</button><button class="chip" data-a="rk" data-k="month">Este mês</button><button class="chip" data-a="rk" data-k="all">Sempre</button></div>
   <ol class="rk" id="rkL"></ol>
 </section>
 
 <section class="scr" id="s-turma" hidden>
   <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
-  <div class="sg sg3"><a href="#turma" class="on" aria-current="page">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes">Quizzes</a></div>
+  <div class="sg sg4"><a href="#turma" class="on" aria-current="page">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes">Quizzes</a><a href="#veteranos">Veteranos<i class="un" data-askn hidden></i></a></div>
   <div class="chips" id="tuC"><button class="chip on" data-a="tu" data-k="online">Online agora</button><button class="chip" data-a="tu" data-k="recent">Vistos recentemente</button><button class="chip" data-a="tu" data-k="top">Top da semana</button></div>
   <div id="tuL"></div>
 </section>
 
 <section class="scr" id="s-quizzes" hidden>
   <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
-  <div class="sg sg3"><a href="#turma">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes" class="on" aria-current="page">Quizzes</a></div>
+  <div class="sg sg4"><a href="#turma">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes" class="on" aria-current="page">Quizzes</a><a href="#veteranos">Veteranos<i class="un" data-askn hidden></i></a></div>
   <div id="qzL"></div>
+</section>
+
+<section class="scr" id="s-veteranos" hidden>
+  <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
+  <div class="sg sg4"><a href="#turma">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes">Quizzes</a><a href="#veteranos" class="on" aria-current="page">Veteranos</a></div>
+  <label class="srch"><span data-i="search"></span><input type="search" id="vq" placeholder="Buscar nas perguntas e respostas" aria-label="Buscar nas perguntas e respostas" autocomplete="off"></label>
+  <div class="chips" id="vtC"><button class="chip on" data-a="vt" data-k="all">Todas</button><button class="chip" data-a="vt" data-k="mine">Minhas</button></div>
+  <div id="vtL"></div>
 </section>
 
 <section class="scr" id="s-buscar" hidden>
@@ -111,7 +119,7 @@
 </section>
 
 <section class="scr" id="s-novo" hidden>
-  <div class="top"><a class="ib" href="#feed" data-a="back" aria-label="Cancelar" data-i="x"></a><h2>Nova publicação</h2><button class="btn sm" data-a="pub" id="pubB">Publicar</button></div>
+  <div class="top"><a class="ib" href="#feed" data-a="back" aria-label="Cancelar" data-i="x"></a><h2 id="nvH">Nova publicação</h2><button class="btn sm" data-a="pub" id="pubB">Publicar</button></div>
   <div class="nv">
     <div class="types" id="types"></div>
     <div class="qz-h" id="qzK" role="group" aria-label="Modelo do quiz" hidden></div>
@@ -121,7 +129,7 @@
       <div class="lbl">Identidade</div>
       <div class="box">
         <div class="row"><span data-i="eyeoff"></span><div><b>Publicar como anônimo</b><small>Seu nome e foto ficam ocultos para todos.</small></div><label class="sw"><input type="checkbox" id="anon" aria-label="Publicar como anônimo"><span></span></label></div>
-        <div class="row"><span data-i="chat"></span><div><b>Permitir comentários</b><small id="cmS">Comentários abertos. Você pode travar depois.</small></div><label class="sw"><input type="checkbox" id="cmOk" checked aria-label="Permitir comentários"><span></span></label></div>
+        <div class="row" id="cmRow"><span data-i="chat"></span><div><b>Permitir comentários</b><small id="cmS">Comentários abertos. Você pode travar depois.</small></div><label class="sw"><input type="checkbox" id="cmOk" checked aria-label="Permitir comentários"><span></span></label></div>
         <div class="row" id="facRow" hidden><span data-i="school"></span><div><b>Mostrar minha faculdade</b><small id="facS"></small></div><label class="sw"><input type="checkbox" id="showFac" checked aria-label="Mostrar minha faculdade"><span></span></label></div>
       </div>
     </div>

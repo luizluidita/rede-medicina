@@ -665,7 +665,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* o celular não aume
 .qz-a{border:0;background:none;padding:6px 0;margin:-6px 0;font:inherit;font-weight:600;color:var(--pink);text-decoration:underline;text-underline-offset:3px}
 .mqs{display:grid;gap:8px;padding:4px 12px 12px}
 .mq{display:flex;gap:12px;align-items:center;min-height:60px;padding:10px 14px;background:var(--card);border-radius:18px;color:var(--ink);text-decoration:none}
-.mq>span:last-child{min-width:0;display:grid;gap:3px}
+.mq-i+span{min-width:0;display:grid;gap:3px}
 .mq b{font-size:15px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .mq small{font-size:13px;color:var(--mut);overflow-wrap:anywhere}
 .mq small.ok{color:var(--ok)}.mq small.no{color:var(--no)}
@@ -687,3 +687,13 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .st .m,.cl div,.cm div,.rk li>div{min-width:0}
 .st b,.cl b,.cm b,.cm p,.rk p,.pf h3,.st small,.fac{overflow-wrap:anywhere}
 .st .nb{white-space:normal}
+
+/* Comunidade com quatro abas e Pergunte a um veterano */
+.sg4{grid-template-columns:repeat(4,auto)}
+.sg4 a{position:relative;font-size:13.5px;padding:0 4px;white-space:nowrap}
+.sg4 .un{position:absolute;top:-5px;right:0;min-width:18px;height:18px;font-size:11px;padding:0 5px}
+@media (max-width:359px){.sg4 a{font-size:12.5px;padding:0 1px}}
+.askb{margin-top:12px}
+.cm b a{color:inherit;text-decoration:none}
+.cm .sem{color:var(--pur);font-weight:600}
+.mq>.un{flex:none;margin-left:auto;font-style:normal}

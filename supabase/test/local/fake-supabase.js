@@ -23,6 +23,12 @@
       resetPasswordForEmail: async () => ({ error: null }),
       updateUser: async () => ({ error: null }),
     },
+    // Edge Functions: o servidor local roda a função "pagamento" de verdade, com um Pagopar simulado.
+    functions: { invoke: async (name, o) => {
+      const r = await fetch('/__fn/' + name, { method: 'POST', headers: { 'content-type': 'application/json', authorization: uid() ? 'Bearer tok-' + uid() : '' }, body: JSON.stringify(o.body || {}) });
+      const t = await r.clone().json().catch(() => null);
+      return r.ok ? { data: t, error: null } : { data: null, error: { message: 'Edge Function returned a non-2xx status code', context: r } };
+    } },
     storage: { from: b => ({
       upload: async (path, file, o) => {
         const r = await fetch('/__upload/' + b + '/' + path, { method: 'POST', headers: { 'content-type': o.contentType, 'x-user': uid() }, body: file });

@@ -28,6 +28,40 @@ const body = req => new Promise(res => { const ch = []; req.on('data', d => ch.p
 const json = (res, o, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const session = u => ({ access_token: 'x', user: { id: u.id, email: u.email, identities: [{ provider: 'email' }] } });
 
+// Pagopar simulado + Edge Function "pagamento" rodando aqui mesmo (mesmo código que vai para o Supabase).
+const PP = new Map();
+let payHandler = null;
+async function asService(sql, args) {
+  const c = await pool.connect();
+  try { await c.query('begin'); await c.query('set local role service_role'); const r = await c.query(sql, args); await c.query('commit'); return r.rows[0].r; }
+  catch (e) { await c.query('rollback'); throw e; } finally { c.release(); }
+}
+async function getPayHandler() {
+  if (payHandler) return payHandler;
+  const { makeHandler, sha1 } = await import(path.join(ROOT, 'supabase/functions/pagamento/index.ts'));
+  const PRIV = 'priv-local';
+  const res = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  const fakeFetch = async (url, init = {}) => {
+    const u = new URL(url), b = init.body ? JSON.parse(init.body) : null;
+    if (u.pathname === '/auth/v1/user') { const t = (init.headers.Authorization || '').replace('Bearer tok-', ''); return t ? res({ id: t }) : res({}, 401); }
+    if (u.pathname.startsWith('/rest/v1/rpc/')) {
+      const fn = u.pathname.slice(13), keys = Object.keys(b);
+      try { return res(await asService(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, keys.map(k => (b[k] !== null && typeof b[k] === 'object' ? JSON.stringify(b[k]) : b[k])))); }
+      catch (e) { return res({ message: e.message }, 400); }
+    }
+    if (u.pathname === '/api/comercios/2.0/iniciar-transaccion') {
+      if (b.token !== await sha1(PRIV + b.id_pedido_comercio + String(b.monto_total))) return res({ respuesta: false, resultado: 'Token no coincide.' });
+      const hash = 'pp' + Date.now().toString(36) + b.id_pedido_comercio.toLowerCase();
+      PP.set(hash, { hash_pedido: hash, pagado: false, cancelado: false, monto: b.monto_total + '.00', forma_pago: 'Tarjetas de crédito', numero_pedido: '1', title: b.descripcion_resumen });
+      return res({ respuesta: true, resultado: [{ data: hash, pedido: '1' }] });
+    }
+    if (u.pathname === '/api/pedidos/1.1/traer') { const r = PP.get(b.hash_pedido); return res(r ? { respuesta: true, resultado: [{ ...r, token: await sha1(PRIV + r.hash_pedido) }] } : { respuesta: false }); }
+    throw new Error('rota inesperada ' + url);
+  };
+  payHandler = { sha1, PRIV, h: makeHandler({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc', PAGOPAR_PUBLIC_KEY: 'pub-local', PAGOPAR_PRIVATE_KEY: PRIV, PAGOPAR_API: 'http://pp.local', PAGOPAR_CHECKOUT: '/__pagopar/pagos/' }, fakeFetch) };
+  return payHandler;
+}
+
 async function handle(req, res) {
   const u = new URL(req.url, 'http://x'), p = decodeURIComponent(u.pathname), uid = req.headers['x-user'] || '';
   if (p.startsWith('/__rpc/')) {
@@ -38,6 +72,24 @@ async function handle(req, res) {
       const data = await asUser(uid, sql, keys.map(k => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k])));
       return json(res, { data, error: null });
     } catch (e) { return json(res, { data: null, error: { message: e.code === '42883' ? 'Could not find the function public.' + fn : e.message, code: e.code } }); }
+  }
+  if (p === '/__fn/pagamento') {
+    const { h } = await getPayHandler();
+    const r = await h(new Request('http://fn/pagamento', { method: 'POST', headers: { authorization: req.headers.authorization || '' }, body: await body(req) }));
+    res.writeHead(r.status, { 'content-type': 'application/json' }); return res.end(await r.text());
+  }
+  if (p.startsWith('/__pagopar/pagos/')) {
+    const hash = p.slice(17), r = PP.get(hash);
+    res.writeHead(r ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end(r ? `<!doctype html><meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;padding:24px"><h2>Pagopar (simulado)</h2><p>${r.title}</p><p><b>Gs. ${r.monto}</b></p><form method="post" action="/__pagopar/pay/${hash}"><button id="ppPay" style="font-size:18px;padding:12px 24px">Pagar</button></form><a id="ppBack" href="/?pagopar=${hash}">Voltar sem pagar</a></body>` : 'não encontrado');
+  }
+  if (p.startsWith('/__pagopar/pay/')) {
+    const hash = p.slice(15), r = PP.get(hash), { h, sha1, PRIV } = await getPayHandler();
+    if (r) {
+      r.pagado = true;
+      await h(new Request('http://fn/pagamento', { method: 'POST', body: JSON.stringify({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: r.monto, token: await sha1(PRIV + hash) }] }) }));
+    }
+    res.writeHead(303, { location: '/?pagopar=' + hash }); return res.end();
   }
   if (p === '/__login') {
     const b = JSON.parse((await body(req)).toString());

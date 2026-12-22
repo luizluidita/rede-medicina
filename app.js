@@ -76,7 +76,7 @@ const ringAv = (u, s) => { const st = u.presence && u.presence.state; return `<s
 function seen(u) {
   if (!u.presence) return '';
   const p = u.presence; if (p.state === 'online') return 'Online agora';
-  const m = Math.round((Date.now() - p.last_seen) / 60000);
+  const m = Math.max(1, Math.round((Date.now() - p.last_seen) / 60000)); // relógio do aparelho atrasado nunca dá tempo negativo
   return m < 60 ? `Visto há ${m} min` : m < 1440 ? `Visto há ${Math.round(m / 60)} h` : m < 2880 ? 'Visto ontem' : `Visto há ${Math.round(m / 1440)} dias`;
 }
 
@@ -95,14 +95,14 @@ function watchBack(k, fn) {
   try { const w = watchers[k] = new CloseWatcher(); w.onclose = () => { delete watchers[k]; fn(); }; } catch { /* o voltar segue como antes */ }
 }
 function unwatchBack(k) { const w = watchers[k]; if (w) { delete watchers[k]; w.onclose = null; w.destroy(); } }
-let shT;
+let shT, cmReq = 0; // cmReq: só a última folha de comentários pedida pode abrir
 function sheet(h, focus) {
   watchBack('sheet', close);
   clearTimeout(shT); sh.innerHTML = h; shw.classList.remove('out'); shw.hidden = false; document.body.classList.add('lock');
   const f = focus ? sh.querySelector(focus) : null; if (f) f.focus(); else sh.scrollTop = 0;
 }
 function close() {
-  unwatchBack('sheet');
+  unwatchBack('sheet'); cmReq++;
   if (shw.hidden || shw.classList.contains('out')) return;
   shw.classList.add('out'); document.body.classList.remove('lock');
   shT = setTimeout(() => { shw.hidden = true; shw.classList.remove('out'); sh.innerHTML = ''; }, 190);
@@ -202,8 +202,11 @@ function quizH(q) {
 async function answer(q, b) {
   const box = b.closest('.qz'), o = picks.get(q.id); if (!o || box.classList.contains('busy')) return;
   box.classList.add('busy'); buzz();
-  try { const n = await api('POST', `/posts/${q.id}/vote`, { option_id: o }); picks.delete(q.id); reActs(keepQz(n)); if (n.quiz.my_vote === null) toast('O tempo deste quiz acabou.'); }
-  catch (e) { box.classList.remove('busy'); fail(e); }
+  try { const n = await api('POST', `/posts/${q.id}/vote`, { option_id: o }); picks.delete(q.id); reActs(keepQz(n)); if (n.quiz.my_vote === null) toast('O tempo deste quiz acabou.'); if (CUR === 'quizzes') rQuizzes(true); }
+  catch (e) {
+    box.classList.remove('busy'); fail(e);
+    if (/ocultada|não encontrada/.test(e.message) && CUR === 'post' && location.hash === '#post/' + q.id) rPost(q.id);
+  }
 }
 // Quando o tempo acaba com o quiz na tela, busca o resultado e abre os comentários sozinho.
 const qzAsk = new Set();
@@ -212,10 +215,11 @@ async function qzTick() {
   if (document.hidden || !ME) return;
   const W = $('#mqW'); // "Meus quizzes" na tela: quando o tempo de um acaba, busca o resultado e o placar
   if (W && !mqAsk && CUR === 'perfil' && [...W.querySelectorAll('[data-mq]')].some(x => { const q = PC.get(+x.dataset.mq); return q && q.quiz && !q.quiz.ended && q.quiz.until <= Date.now(); })) {
-    mqAsk = true; api('GET', '/quizzes/mine').then(d => { if (W.isConnected) W.innerHTML = myQzIn(d); }).catch(() => { /* tenta de novo no próximo ciclo */ }).finally(() => { mqAsk = false; });
+    mqAsk = true; qzPages('mine', W.querySelectorAll('[data-mq]').length).then(d => { if (W.isConnected) W.innerHTML = myQzIn(d); }).catch(() => { /* tenta de novo no próximo ciclo */ }).finally(() => { mqAsk = false; });
   }
-  if (CUR === 'quizzes' && !qzBusy && [...document.querySelectorAll('#qzL [data-end]')].some(x => +x.dataset.end <= Date.now())) rQuizzes(); // um quiz da lista acabou
+  if (CUR === 'quizzes' && !qzBusy && [...document.querySelectorAll('#qzL [data-end]')].some(x => +x.dataset.end <= Date.now())) rQuizzes(true); // um quiz da lista acabou
   const put = (x, t) => { if (x.textContent !== t) x.textContent = t; };
+  document.querySelectorAll('[data-until]').forEach(x => put(x, leftT({ until: +x.dataset.until }))); // contagem nas listas
   for (const el of document.querySelectorAll('.qz[data-q]')) {
     const id = +el.dataset.q, q = PC.get(id); if (!q || !q.quiz || q.quiz.ended) continue;
     if (q.quiz.until > Date.now()) { [...el.querySelectorAll('.qz-left'), ...sh.querySelectorAll(`[data-cm="${id}"] .qz-left`)].forEach(x => put(x, leftT(q.quiz))); continue; }
@@ -225,7 +229,9 @@ async function qzTick() {
       const n = await api('GET', '/posts/' + id); reActs(n);
       if (n.quiz && n.quiz.ended && !shw.hidden && !shw.classList.contains('out') && sh.querySelector(`[data-cm="${id}"]`)) cmSheet(n); // folha de comentários aberta: destrava
     } catch (e) {
-      if (/não encontrada/.test(e.message)) document.querySelectorAll('#p' + id).forEach(x => x.remove()); // apagado pelo autor; sem internet, tenta de novo
+      if (/não encontrada/.test(e.message)) { // apagado pelo autor; sem internet, tenta de novo
+        PC.delete(id); document.querySelectorAll('#p' + id).forEach(x => { if (x.parentElement.id === 'postC') x.outerHTML = goneH(e); else x.remove(); });
+      }
     } finally { qzAsk.delete(id); }
   }
 }
@@ -263,11 +269,16 @@ function reActs(q, pop) {
   PC.set(q.id, q);
   document.querySelectorAll('#p' + q.id).forEach(el => {
     const a = el.querySelector('.acts'), f = el.querySelector('.fofw'), pl = el.querySelector('.poll'), qz = el.querySelector('.qz');
-    if (!a) { el.outerHTML = postH(q); return; }
+    if (!a || q.hidden) { el.outerHTML = postH(q); return; }
+    const fe = document.activeElement, fk = el.contains(fe) && fe.dataset.a ? fe.dataset : null; // o teclado continua de onde estava
     a.innerHTML = actsH(q); if (f) f.innerHTML = fofH(q);
     if (pl && q.poll) pl.outerHTML = pollH(q);
     if (qz && q.quiz) qz.outerHTML = quizH(q);
     const b = pop && a.querySelector(`[data-a="${pop}"]`); if (b) b.classList.add('pop');
+    if (fk && !el.contains(document.activeElement)) {
+      const t = el.querySelector(`[data-a="${fk.a}"]${fk.o ? `[data-o="${fk.o}"]` : ''}`) || el.querySelector('.qz-r');
+      if (t) { if (t.matches('.qz-r')) t.tabIndex = -1; t.focus({ preventScroll: true }); }
+    }
   });
 }
 // Resposta na hora: muda a tela primeiro, confirma com o servidor depois e desfaz se der erro.
@@ -278,15 +289,19 @@ const keepQz = n => {
   return c.quiz.my_vote !== null && n.quiz.my_vote === null ? Object.assign({}, n, { quiz: c.quiz }) : n;
 };
 const qzKey = z => z ? [z.ended, z.my_vote, z.total].join() : '';
+// Toques seguidos no mesmo post vão um de cada vez, e só a resposta do último muda a tela.
+const OPT = new Map(); // id do post -> { n: toques, wait: envio em andamento, ok: último estado confirmado }
 async function optimistic(q, next, pop, call) {
-  const old = PC.get(q.id) || q;
+  const s = OPT.get(q.id) || { n: 0, wait: null, ok: PC.get(q.id) || q }, n = ++s.n; OPT.set(q.id, s);
   reActs(next, pop); buzz();
+  const p = s.wait = s.wait ? s.wait.then(call, call) : call();
   try {
-    const real = keepQz(await call()), cur = PC.get(q.id);
+    const real = keepQz(await p); s.ok = real; if (n !== s.n || !ME) return null;
+    const cur = PC.get(q.id) || real;
     const same = ['up', 'dn', 'my', 'fofoca', 'my_fofoca'].every(k => real[k] === cur[k]) && JSON.stringify(real.poll) === JSON.stringify(cur.poll) && qzKey(real.quiz) === qzKey(cur.quiz);
     if (same) PC.set(q.id, real); else reActs(real);
     return real;
-  } catch (e) { reActs(keepQz(old)); fail(e); }
+  } catch (e) { if (n === s.n && ME) { reActs(keepQz(s.ok)); fail(e); } } finally { if (n === s.n) OPT.delete(q.id); }
 }
 
 let feedMore = false, feedLast = 0, feedLoaded = false;
@@ -355,94 +370,112 @@ async function rOnlineStrip() {
   } catch { $('#olWrap').hidden = true; }
 }
 
+const goneH = e => empty('Publicação indisponível', esc(e.message), 'eyeoff', '<a class="btn gh sm" href="#feed">Ir para o início</a>');
+let poReq = 0;
 async function rPost(id) {
-  const C = $('#postC'), c = PC.get(+id); C.innerHTML = c ? postH(c) : skel('post', 1);
-  try { C.innerHTML = postH(await api('GET', '/posts/' + id)); } catch (e) { C.innerHTML = empty('Publicação indisponível', esc(e.message), 'eyeoff', '<a class="btn gh sm" href="#feed">Ir para o início</a>'); }
+  const n = ++poReq, C = $('#postC'), c = PC.get(+id); C.innerHTML = c ? postH(c) : skel('post', 1);
+  try { const q = await api('GET', '/posts/' + id); if (n === poReq && ME) C.innerHTML = postH(keepQz(q)); }
+  catch (e) { if (n !== poReq || !ME) return; if (/não encontrada/.test(e.message)) C.innerHTML = goneH(e); else if (c) fail(e); else C.innerHTML = errH(e); }
 }
 
 // ---------- Comentários ----------
 async function cmSheet(q) {
   if (!sh.querySelector('#cmF')) sheet('<h3>Comentários</h3><span class="ldr"></span>');
-  let list = [];
-  try { list = await api('GET', `/posts/${q.id}/comments`); } catch (e) { sheet(`<h3>Comentários</h3><p class="mut">${esc(e.message)}</p>`); return; }
+  const n = ++cmReq; let list = [];
+  try { list = await api('GET', `/posts/${q.id}/comments`); if (n !== cmReq || !ME) return; } catch (e) { if (n !== cmReq) return; sheet(`<h3>Comentários</h3><p class="mut">${esc(e.message)}</p>`); return; }
   const canDel = c => c.mine || q.mine || (ME.role !== 'user');
   const lh = list.length ? `<div class="cms" id="cmsL">${list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : esc(c.author.name)}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${rel(c.created_at)}</small>${canDel(c) ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${esc(c.text)}</p></div></div>`).join('')}</div>` : `<p class="mut">${q.comments_open ? 'Nenhum comentário ainda. Comece a conversa.' : 'Nenhum comentário.'}</p>`;
   const lockMsg = q.quiz && !q.quiz.ended ? (q.quiz.will_open ? `Para ninguém dar spoiler, os comentários abrem quando o quiz terminar, em <span class="qz-left">${leftT(q.quiz)}</span>.` : 'O autor travou os comentários desta publicação.') : q.anon && !q.comments_open ? 'Publicação anônima: comentários desativados.' : 'O autor travou os comentários desta publicação.';
   sheet(`<h3>Comentários</h3>${!q.comments_open ? `<div class="lockd"${q.quiz && !q.quiz.ended ? ` data-cm="${q.id}"` : ''}>${ic('lockc', 20)}<span>${lockMsg}</span></div>` : ''}${lh}${q.comments_open ? `<form class="cmf" id="cmF"><input type="text" id="cmI" placeholder="Escreva um comentário" aria-label="Escreva um comentário" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>` : ''}`, '#cmI');
   const f = $('#cmF'), cl = $('#cmsL');
-  if (cl) cl.scrollIntoView({ block: 'end' });
+  if (cl) sh.scrollTop = sh.scrollHeight; // últimas respostas e o campo de escrever à vista
   if (f) {
     let busy = false;
     f.addEventListener('submit', async e => {
       e.preventDefault(); const v = $('#cmI').value.trim(); if (!v || busy) return;
       busy = true; f.classList.add('busy');
-      try { await api('POST', `/posts/${q.id}/comments`, { text: v }); const nq = await api('GET', '/posts/' + q.id); reActs(nq); cmSheet(nq); } catch (er) { fail(er); busy = false; f.classList.remove('busy'); }
+      const n = cmReq, free = () => { busy = false; f.classList.remove('busy'); };
+      try { await api('POST', `/posts/${q.id}/comments`, { text: v }); } catch (er) { fail(er); free(); return; }
+      if (f.isConnected) $('#cmI').value = ''; // já foi salvo: se a atualização falhar, tocar de novo não repete o comentário
+      try { const nq = await api('GET', '/posts/' + q.id); reActs(nq); if (n === cmReq) cmSheet(nq); } catch { free(); toast('Comentário enviado. Abra de novo para ver.'); }
     });
   }
 }
 
 // ---------- Ranking ----------
-let rk = 'week';
+// Marca o filtro escolhido (na cor e para leitores de tela).
+const pickChip = (box, k) => document.querySelectorAll(box + ' .chip').forEach(c => { const on = c.dataset.k === k; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+let rk = 'week', rkReq = 0; // rkReq: só o último filtro tocado pode desenhar a lista
 async function rRank() {
-  document.querySelectorAll('#rkC .chip').forEach(c => c.classList.toggle('on', c.dataset.k === rk));
+  const n = ++rkReq; pickChip('#rkC', rk);
   const L = $('#rkL'); L.innerHTML = skel('row', 4);
   try {
-    const l = await api('GET', '/ranking?period=' + rk);
+    const l = await api('GET', '/ranking?period=' + rk); if (n !== rkReq || !ME) return;
     L.innerHTML = l.length ? l.map((q, i) => {
       PC.set(q.id, q);
       const w = whoH(q, 28), pc = Math.round(q.up / ((q.up + q.dn) || 1) * 100);
-      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(brief(q) || (q.file ? q.file.name : ''))}</p></a><div class="bar"><i style="width:${pc}%"></i></div><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei · ${pc}% acharam útil</small></div></li>`;
+      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(brief(q) || (q.type === 'photo' ? 'Foto' : q.file ? q.file.name : ''))}</p></a><div class="bar"><i style="width:${pc}%"></i></div><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei · ${pc}% acharam útil</small></div></li>`;
     }).join('') : `<li class="plain">${empty('Ainda sem ranking neste período', 'Os posts com mais Gostei (menos Não gostei) aparecem aqui.', 'up')}</li>`;
-  } catch (e) { L.innerHTML = `<li class="plain">${errH(e)}</li>`; }
+  } catch (e) { if (n === rkReq) L.innerHTML = `<li class="plain">${errH(e)}</li>`; }
 }
 
 // ---------- Comunidade ----------
-let tu = 'online';
-async function rTurma() {
-  document.querySelectorAll('#tuC .chip').forEach(c => c.classList.toggle('on', c.dataset.k === tu));
-  const L = $('#tuL'); L.innerHTML = skel('row', 5);
+let tu = 'online', tuReq = 0;
+async function rTurma(quiet) { // quiet: atualiza sem piscar a tela
+  const n = ++tuReq; pickChip('#tuC', tu);
+  const L = $('#tuL'); if (!quiet) L.innerHTML = skel('row', 5);
   try {
-    const d = await api('GET', '/users?filter=' + tu);
+    const d = await api('GET', '/users?filter=' + tu); if (n !== tuReq || !ME) return;
     const num = tu === 'top';
     const you = tu !== 'top' ? `<div class="you">${ic(ME.show_online ? 'users' : 'eyeoff', 20)}<div>${ME.show_online ? 'Você aparece como <b>online</b> para os outros estudantes.' : 'Seu status online está <b>oculto</b>. Você também não vê quando os outros foram vistos por último.'}</div><a href="#ajustes">Mudar</a></div>` : '';
     const l = d.users;
     L.innerHTML = you + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
       : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users'));
-  } catch (e) { L.innerHTML = errH(e); }
+  } catch (e) { if (n === tuReq && !quiet) L.innerHTML = errH(e); }
 }
+// Quem está online muda o tempo todo: confere de novo a cada minuto e quando a pessoa volta ao app.
+const tuLive = () => { if (ME && !document.hidden && CUR === 'turma' && tu !== 'top' && $('#tuL .st') && !$('#tuL').contains(document.activeElement)) rTurma(true); };
+setInterval(tuLive, 60000);
 
 // ---------- Quizzes ----------
 let qzBusy = false, qzReq = 0;
 const qzRow = q => {
   PC.set(q.id, keepQz(q)); const Z = q.quiz, ok = Z.options.find(o => o.correct), who = q.mine ? 'Seu quiz' : q.anon ? 'Anônimo' : esc(q.author.name.split(' ')[0]);
-  return `<a class="mq" href="#post/${q.id}" ${Z.ended ? '' : `data-end="${Z.until}"`}><span class="mq-i">${ic(Z.ended ? 'check' : 'help', 20)}</span><span><b>${esc(brief(q))}</b><small>${Z.ended ? `Resposta certa: ${esc(ok ? ok.label : '')}` : `${who} · termina em ${leftT(Z)}`}</small></span></a>`;
+  return `<a class="mq" href="#post/${q.id}" ${Z.ended ? '' : `data-end="${Z.until}"`}><span class="mq-i">${ic(Z.ended ? 'check' : 'help', 20)}</span><span><b>${esc(brief(q))}</b><small>${Z.ended ? `Resposta certa: ${esc(ok ? ok.label : '')}` : `${who} · termina em <span data-until="${Z.until}">${leftT(Z)}</span>`}</small></span></a>`;
 };
 const qzMoreB = (d, k) => (d.more ? `<button class="btn gh sm more" data-a="qzlMore" data-k="${k}" data-last="${d.posts[d.posts.length - 1].id}">Carregar mais</button>` : '');
-const qzSec = (t, d, k, none) => `<h3 class="qz-hd">${t}${d.posts.length ? `<em>${d.posts.length}${d.more ? '+' : ''}</em>` : ''}</h3>${d.posts.length ? `<div class="mqs">${d.posts.map(qzRow).join('')}${qzMoreB(d, k)}</div>` : none}`;
-async function rQuizzes() {
+const qzSec = (t, d, k, none) => `<h3 class="qz-hd">${t}${d.posts.length ? `<em>${d.posts.length}${d.more ? '+' : ''}</em>` : ''}</h3>${d.posts.length ? `<div class="mqs" data-qz="${k}">${d.posts.map(qzRow).join('')}${qzMoreB(d, k)}</div>` : none}`;
+// Busca de novo tantos quizzes quantos já estavam na tela, para a lista não encolher nem perder a posição.
+async function qzPages(k, min = 0) {
+  const d = await api('GET', '/quizzes/' + k);
+  while (d.more && d.posts.length < min) { const x = await api('GET', `/quizzes/${k}?before=${d.posts[d.posts.length - 1].id}`); d.posts.push(...x.posts); d.more = x.more; }
+  return d;
+}
+const qzShown = k => document.querySelectorAll(`#qzL [data-qz="${k}"] .mq`).length;
+async function rQuizzes(quiet) {
   const L = $('#qzL'), n = ++qzReq; if (!L.querySelector('.mq')) L.innerHTML = skel('row', 5);
   qzBusy = true;
   try {
-    const [o, e] = await Promise.all([api('GET', '/quizzes/open'), api('GET', '/quizzes/ended')]); if (n !== qzReq || !ME) return;
-    NEWS.quiz_open = o.posts.length; paintNews();
+    const [o, e] = await Promise.all(['open', 'ended'].map(k => qzPages(k, qzShown(k)))); if (n !== qzReq || !ME) return;
+    if (!o.more) { NEWS.quiz_open = o.posts.length; paintNews(); }
     L.innerHTML = qzSec('Para responder', o, 'open', empty('Nenhum quiz para responder agora', 'Quando alguém publicar um novo, ele aparece aqui.', 'help'))
       + `<div class="mqs"><a class="mq" href="#perfil" data-a="myQz"><span class="mq-i">${ic('lock', 20)}</span><span><b>Meus quizzes</b><small>O que você respondeu, com acertos e erros. Só você vê.</small></span></a></div>`
       + (e.posts.length ? qzSec('Encerrados', e, 'ended', '') : '');
-  } catch (e) { if (n === qzReq) { if (L.querySelector('.mq')) fail(e); else L.innerHTML = errH(e); } } finally { if (n === qzReq) qzBusy = false; }
+  } catch (e) { if (n === qzReq) { if (!L.querySelector('.mq')) L.innerHTML = errH(e); else if (!quiet) fail(e); } } finally { if (n === qzReq) qzBusy = false; }
 }
 async function qzlMore(b) {
   if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…'; const k = b.dataset.k;
-  try { const d = await api('GET', `/quizzes/${k}?before=${b.dataset.last}`); if (b.isConnected) b.outerHTML = d.posts.map(qzRow).join('') + qzMoreB(d, k); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
+  try { const d = await api('GET', `/quizzes/${k}?before=${b.dataset.last}`); if (b.isConnected) { const hd = b.parentElement.previousElementSibling.querySelector('em'); b.outerHTML = d.posts.map(qzRow).join('') + qzMoreB(d, k); hd.textContent = qzShown(k) + (d.more ? '+' : ''); } } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
 
-let bqT;
+let bqT, bqReq = 0;
 async function rBuscar() {
-  const q = $('#bq').value.trim(); const L = $('#bL');
+  const n = ++bqReq, q = $('#bq').value.trim(); const L = $('#bL');
   if (!q) { L.innerHTML = empty('Encontre estudantes', 'Busque pelo nome, @usuário ou faculdade para ver o perfil ou conversar.', 'search'); return; }
   try {
-    const d = await api('GET', '/users?q=' + encodeURIComponent(q));
+    const d = await api('GET', '/users?q=' + encodeURIComponent(q)); if (n !== bqReq || !ME) return;
     L.innerHTML = d.users.length ? `<ul class="cl">${d.users.map(u => `<li><a href="#perfil/${u.id}">${ringAv(u, 48)}<div><b>${esc(u.name)}${u.verified ? badge() : ''}</b><span>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''}</span></div></a></li>`).join('')}</ul>` : empty('Ninguém encontrado', 'Confira se o nome está certo.', 'search');
-  } catch (e) { L.innerHTML = errH(e); }
+  } catch (e) { if (n === bqReq) L.innerHTML = errH(e); }
 }
 
 // ---------- Nova publicação ----------
@@ -687,8 +720,8 @@ async function openChatWith(userId) {
 // Meus quizzes: os que a pessoa respondeu ou publicou, com o resultado de cada um.
 const myQzRow = q => {
   PC.set(q.id, keepQz(q)); const Z = q.quiz, ok = Z.options.find(o => o.correct), hit = ok && ok.id === Z.my_vote;
-  const st = q.mine ? ['', `Seu quiz${q.anon ? ' anônimo' : ''} · ${Z.ended ? 'encerrado' : 'termina em ' + leftT(Z)} · ${Z.total === 1 ? '1 resposta' : fmt(Z.total || 0) + ' respostas'}`]
-    : !Z.ended ? ['', `Respondido · resultado em ${leftT(Z)}`] : hit ? ['ok', 'Você acertou'] : ['no', `Você errou. A certa é ${esc(ok ? ok.label : '')}`];
+  const st = q.mine ? ['', `Seu quiz${q.anon ? ' anônimo' : ''} · ${Z.ended ? 'encerrado' : `termina em <span data-until="${Z.until}">${leftT(Z)}</span>`} · ${Z.total === 1 ? '1 resposta' : fmt(Z.total || 0) + ' respostas'}`]
+    : !Z.ended ? ['', `Respondido · resultado em <span data-until="${Z.until}">${leftT(Z)}</span>`] : hit ? ['ok', 'Você acertou'] : ['no', `Você errou. A certa é ${esc(ok ? ok.label : '')}`];
   return `<a class="mq" data-mq="${q.id}" href="#post/${q.id}"><span class="mq-i ${st[0]}">${ic(st[0] === 'ok' ? 'check' : st[0] === 'no' ? 'x' : q.mine ? 'help' : 'timer', 20)}</span><span><b>${esc(brief(q))}</b><small class="${st[0]}">${st[1]}</small></span></a>`;
 };
 let mqLast = 0;
@@ -720,7 +753,7 @@ async function rProf(id) {
     let list = d.posts;
     if (own && pfTab === 'a') list = await api('GET', '/me/anon-posts');
     if (own && pfTab === 's') list = await api('GET', '/me/saved');
-    const mq = own && pfTab === 'q' ? await api('GET', '/quizzes/mine') : null;
+    const mq = own && pfTab === 'q' ? await qzPages('mine', C.querySelectorAll('[data-mq]').length) : null;
     if (req !== pfReq || location.hash.slice(1).split('/')[0] !== 'perfil') return; // trocou de aba, de pessoa ou de tela
     const sr = d.seller_rating || { count: 0 }, mats = d.listings || [];
     const u = d.user;
@@ -738,7 +771,7 @@ async function rProf(id) {
       ${mq ? myQzH(mq) : pfTab === 'm' ? (mats.length ? `<div class="lgrid">${mats.map(l => cardH(l)).join('')}</div>` : empty('Nenhum material anunciado', own ? 'Anuncie um resumo, mapa mental ou monitoria.' : '', 'bag', own ? '<a class="btn sm" href="#anunciar">Anunciar material</a>' : ''))
         : list.length ? `<div class="grid">${tiles}</div>` : empty(pfTab === 's' ? 'Nada salvo ainda' : pfTab === 'a' ? 'Nenhuma publicação anônima' : 'Nenhuma publicação ainda', pfTab === 's' ? 'Toque nos três pontinhos de uma publicação para salvar.' : '', pfTab === 's' ? 'bookmark' : pfTab === 'a' ? 'eyeoff' : 'grid', own && pfTab === 'g' ? '<a class="btn sm" href="#novo">Criar publicação</a>' : '')}`;
     C.dataset.u = key;
-  } catch (e) { if (req !== pfReq) return; C.innerHTML = empty('Perfil indisponível', esc(e.message), 'user', '<a class="btn gh sm" href="#feed">Ir para o início</a>'); C.dataset.u = ''; }
+  } catch (e) { if (req !== pfReq) return; C.innerHTML = /não encontrado/.test(e.message) ? empty('Perfil indisponível', esc(e.message), 'user', '<a class="btn gh sm" href="#feed">Ir para o início</a>') : errH(e); C.dataset.u = ''; }
 }
 
 function rEditar() {
@@ -1375,7 +1408,8 @@ function route() {
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
-  if (h !== 'conversa') { if (y) { restore(); if (r && r.then) r.then(restore, () => {}); } else scrollTo(0, 0); }
+  // Se a pessoa já rolou enquanto carregava, não puxa a tela de volta.
+  if (h !== 'conversa') { if (y) { restore(); const at = scrollY; if (r && r.then) r.then(() => { if (scrollY === at || scrollY >= document.documentElement.scrollHeight - innerHeight - 2) restore(); }, () => {}); } else scrollTo(0, 0); }
   if (ME) paintNews();
 }
 
@@ -1409,7 +1443,7 @@ async function boot(goTo) {
 }
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
-  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; picks.clear(); $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
+  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* sem selo */ }
@@ -1487,7 +1521,7 @@ document.addEventListener('click', e => {
   case 'qzLv': nv.qz.level = nv.qz.level === b.dataset.k ? '' : b.dataset.k; rNovo(); break;
   case 'pub': publish(); break;
   case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;
-  case 'pubQz': e.preventDefault(); nv.type = 'quiz'; nv.file = null; nv.preview = ''; go('novo'); break;
+  case 'pubQz': e.preventDefault(); if (nv.type !== 'quiz') { nv.type = 'quiz'; nv.file = null; nv.preview = ''; } go('novo'); break;
   case 'goQz': SCRL.delete('#quizzes'); go('quizzes'); break;
   case 'saved': pfTab = 's'; $('#pfC').dataset.u = ''; go('perfil'); break;
   case 'share': { const u = BASE + '#perfil/' + (pfUser ? pfUser.id : ME.id); (navigator.share ? navigator.share({ url: u }) : copy(u, 'Link do perfil copiado')).catch(() => {}); break; }
@@ -1634,7 +1668,7 @@ $('#anF').addEventListener('submit', e => { e.preventDefault(); anPub(); });
 $('#pwF').addEventListener('submit', e => { e.preventDefault(); act(async () => { const rec = window.M_RECOVERY; await api('POST', '/auth/password', { current: $('#pw0').value, next: $('#pw1').value }); ME.has_password = true; toast('Senha alterada'); go(rec ? 'feed' : 'ajustes'); }, e.target); });
 $('#tF').addEventListener('submit', submitTerms);
 $('#lbx').addEventListener('click', lbxClose);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { ping(); qzTick(); if (CUR === 'conversa') pollConv(false); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { ping(); qzTick(); tuLive(); if (CUR === 'conversa') pollConv(false); } });
 const netState = () => { $('#offl').hidden = navigator.onLine !== false; if (navigator.onLine !== false && ME) ping(); };
 addEventListener('online', netState); addEventListener('offline', netState);
 

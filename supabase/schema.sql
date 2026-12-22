@@ -448,7 +448,7 @@ end $$;
 -- "Gostei" recebidos só em posts NÃO anônimos (para não revelar autores).
 create or replace function public._likes(uid uuid, since bigint default 0) returns int language sql stable security definer set search_path = public as $$
   select count(*)::int from reactions r join posts p on p.id = r.post_id
-  where p.user_id = uid and not p.anon and not p.removed and r.value = 1 and r.created_at >= since
+  where p.user_id = uid and not p.anon and not p.removed and not p.hidden and r.value = 1 and r.created_at >= since
 $$;
 
 -- Novo usuário: cria o perfil. A primeira conta vira administradora.
@@ -683,18 +683,19 @@ end $$;
 -- Listas de quizzes: 'open' (ainda dá tempo e a pessoa não respondeu), 'ended' (encerrados)
 -- e 'mine' (os que ela respondeu ou publicou, com o placar dos que já terminaram).
 create or replace function public.quiz_list(p_which text, p_before bigint default null) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _me(); arr jsonb; res jsonb; v_all int; v_hits int;
+declare me profiles := _me(); ids bigint[]; arr jsonb; res jsonb; v_all int; v_hits int;
 begin
   perform _need_terms(me);
   if p_which is null or p_which not in ('open','ended','mine') then perform _fail('Lista de quizzes inválida.'); end if;
-  select coalesce(jsonb_agg(_post(p, me) order by p.id desc), '[]') into arr
-  from (select * from posts x where x.type = 'quiz' and not x.removed and not x.hidden and x.id < coalesce(p_before, 9223372036854775807)
+  select array_agg(p.id order by p.id desc) into ids
+  from (select x.id from posts x where x.type = 'quiz' and not x.removed and not x.hidden and x.id < coalesce(p_before, 9223372036854775807)
       and case p_which
         when 'open' then _quiz_running(x) and x.user_id <> me.id and not exists (select 1 from poll_votes v where v.post_id = x.id and v.user_id = me.id)
         when 'ended' then not _quiz_running(x)
         else x.user_id = me.id or exists (select 1 from poll_votes v where v.post_id = x.id and v.user_id = me.id) end
-    order by x.id desc limit 20) p;
-  res := jsonb_build_object('posts', arr, 'more', jsonb_array_length(arr) = 20);
+    order by x.id desc limit 21) p; -- pede um a mais só para saber se há outra página
+  select coalesce(jsonb_agg(_post(p, me) order by p.id desc), '[]') into arr from posts p where p.id = any(ids[1:20]);
+  res := jsonb_build_object('posts', arr, 'more', coalesce(array_length(ids, 1), 0) > 20);
   if p_which = 'mine' and p_before is null then
     select count(*), count(*) filter (where o.correct) into v_all, v_hits
     from poll_votes v join posts x on x.id = v.post_id join poll_options o on o.id = v.option_id
@@ -738,7 +739,7 @@ begin
   perform _need_terms(me);
   if _quiz_running(p) then perform _fail('Os comentários abrem quando o quiz terminar.'); end if;
   if not p.comments_open or p.hidden then perform _fail('Os comentários desta publicação estão travados.'); end if;
-  if t = '' then perform _fail('Escreva o comentário.'); end if;
+  if t !~ '[^[:space:]\u200b-\u200f\ufeff]' then perform _fail('Escreva o comentário.'); end if;
   insert into comments(post_id, user_id, text, created_at) values (p.id, me.id, t, _now());
   return jsonb_build_object('ok', true);
 end $$;
@@ -788,9 +789,9 @@ declare me profiles := _me(); u profiles; rk int;
 begin
   select * into u from profiles where (id::text = p_key or username = p_key) and not banned;
   if u.id is null then perform _fail('Perfil não encontrado.'); end if;
-  select pos into rk from (select p.user_id, row_number() over (order by count(*) desc) pos
-    from reactions r join posts p on p.id = r.post_id
-    where not p.anon and not p.removed and r.value = 1 and r.created_at >= _now() - 7*86400000::bigint group by p.user_id) t where t.user_id = u.id;
+  select pos into rk from (select p.user_id, row_number() over (order by count(*) desc, p.user_id) pos
+    from reactions r join posts p on p.id = r.post_id join profiles a on a.id = p.user_id and not a.banned
+    where not p.anon and not p.removed and not p.hidden and r.value = 1 and r.created_at >= _now() - 7*86400000::bigint group by p.user_id) t where t.user_id = u.id;
   return jsonb_build_object(
     'user', _user(u, me) || jsonb_build_object('bio', u.bio),
     'stats', jsonb_build_object('posts', (select count(*) from posts where user_id = u.id and not anon and not removed), 'likes', _likes(u.id), 'rank', rk),
@@ -808,12 +809,18 @@ begin
   return coalesce((select jsonb_agg(_post(p, me) order by s.created_at desc) from saved s join posts p on p.id = s.post_id where s.user_id = me.id and not p.removed), '[]');
 end $$;
 
+-- Texto sem acento e em minúsculas, para a busca.
+create or replace function public._plain(t text) returns text language sql immutable set search_path = public as $$
+  select lower(translate(coalesce(t, ''), 'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ', 'aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN'))
+$$;
+
 create or replace function public.list_users(p_filter text default '', p_q text default '') returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _me(); q text := '%' || lower(replace(replace(btrim(coalesce(p_q, '')), '%', ''), '_', '')) || '%'; t bigint := _now(); wk bigint := _now() - 7*86400000::bigint;
+declare me profiles := _me(); q text[] := regexp_split_to_array(ltrim(btrim(_plain(p_q)), '@'), '\s+'); t bigint := _now(); wk bigint := _now() - 7*86400000::bigint;
 begin
   if btrim(coalesce(p_q, '')) <> '' then
     return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', _likes(u.id, wk), 'me', u.id = me.id) order by u.name)
-      from (select * from profiles where not banned and (lower(name) like q or username like q or lower(faculty) like q) order by name limit 30) u), '[]'));
+      from (select * from profiles s where not banned and q <> '{""}' -- cada palavra digitada precisa aparecer no nome, no @usuário ou na faculdade
+        and not exists (select 1 from unnest(q) w where strpos(_plain(s.name || ' ' || s.username || ' ' || coalesce(s.faculty, '')), w) = 0) order by name, id limit 30) u), '[]'));
   end if;
   if p_filter in ('online','recent') then
     if not me.show_online then return jsonb_build_object('users', '[]'::jsonb, 'hidden_self', true); end if;
@@ -823,10 +830,10 @@ begin
         order by last_seen desc limit 100) u), '[]'));
   end if;
   if p_filter = 'top' then
-    return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', x.n, 'me', u.id = me.id) order by x.n desc)
-      from (select p.user_id, count(*) n from reactions r join posts p on p.id = r.post_id
-            where not p.anon and not p.removed and r.value = 1 and r.created_at >= wk group by p.user_id order by n desc limit 20) x
-      join profiles u on u.id = x.user_id and not u.banned), '[]'));
+    return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', x.n, 'me', u.id = me.id) order by x.n desc, x.user_id)
+      from (select p.user_id, count(*) n from reactions r join posts p on p.id = r.post_id join profiles a on a.id = p.user_id and not a.banned
+            where not p.anon and not p.removed and not p.hidden and r.value = 1 and r.created_at >= wk group by p.user_id order by n desc, p.user_id limit 20) x
+      join profiles u on u.id = x.user_id), '[]'));
   end if;
   return jsonb_build_object('hidden_self', not me.show_online, 'users', coalesce((select jsonb_agg(_user(u, me) || jsonb_build_object('week_likes', _likes(u.id, wk), 'me', u.id = me.id))
     from (select * from profiles where not banned order by last_seen desc limit 100) u), '[]'));

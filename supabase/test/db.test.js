@@ -203,6 +203,18 @@ test('ocultação automática por denúncias e moderação', async () => {
   await rejects(as(bia, 'get_post', p.id), /removida/);
 });
 
+test('quiz: página cheia só diz que há mais quando há; comentário invisível não entra', async () => {
+  const l = []; for (let i = 0; i < 20; i++) l.push((await as(ana, 'create_post', { type: 'quiz', text: 'Q' + i, options: ['a', 'b'], quiz: { kind: 'abcd', answer: 0 } })).id);
+  let d = await as(bia, 'quiz_list', 'open', null); assert.deepStrictEqual([d.posts.length, d.more], [20, false]);
+  l.push((await as(ana, 'create_post', { type: 'quiz', text: 'Q21', options: ['a', 'b'], quiz: { kind: 'abcd', answer: 0 } })).id);
+  d = await as(bia, 'quiz_list', 'open', null); assert.deepStrictEqual([d.posts.length, d.more], [20, true]);
+  d = await as(bia, 'quiz_list', 'open', d.posts[19].id); assert.deepStrictEqual([d.posts.map(p => p.id), d.more], [[l[0]], false]);
+  await db.query('update posts set removed = true where id = any($1)', [l]);
+  const p = await as(ana, 'create_post', { type: 'text', text: 'Comentem', comments_open: true });
+  await rejects(as(bia, 'add_comment', p.id, '\u200b'), /Escreva o comentário/); await as(bia, 'add_comment', p.id, 'ok');
+  await db.query('update posts set removed = true where id = $1', [p.id]);
+});
+
 test('ranking e comunidade sem vazar anônimos', async () => {
   const r = await as(bia, 'ranking', 'week');
   assert.ok(Array.isArray(r));
@@ -211,6 +223,21 @@ test('ranking e comunidade sem vazar anônimos', async () => {
   const busca = await as(bia, 'list_users', '', 'ana');
   assert.strictEqual(busca.users[0].name, 'Ana Benítez');
   assert.strictEqual(busca.users[0].email, undefined, 'e-mail não aparece para usuários');
+  const names = async q => (await as(bia, 'list_users', '', q)).users.map(u => u.name);
+  for (const q of ['@ana.benitez', 'ana benitez', 'ANA  BENÍTEZ', 'benitez ana', ' ana ']) assert.deepStrictEqual(await names(q), ['Ana Benítez'], q);
+  await db.query("update profiles set username = 'ana_benitez' where id = $1", [ana]);
+  assert.deepStrictEqual(await names('ana_benitez'), ['Ana Benítez']); assert.deepStrictEqual(await names('_'), ['Ana Benítez']);
+  await db.query("update profiles set username = 'ana.benitez' where id = $1", [ana]);
+  for (const q of ['%', '@', '\\', "'"]) assert.deepStrictEqual(await names(q), [], q);
+  // suspensos e posts ocultados não contam, e a posição é a mesma da lista e do perfil
+  const p1 = await as(ana, 'create_post', { type: 'text', text: 'Top 1' }), p2 = await as(admin, 'create_post', { type: 'text', text: 'Top 2' });
+  await as(bia, 'react', p1.id, 1); await as(bia, 'react', p2.id, 1); await as(ana, 'react', p2.id, 1); await as(admin, 'react', p1.id, 1);
+  const pos = async () => { const l = (await as(bia, 'list_users', 'top', '')).users; for (const [i, u] of l.entries()) assert.strictEqual((await as(bia, 'get_profile', u.id)).stats.rank, i + 1); return l.map(u => u.id); };
+  assert.ok((await pos()).includes(ana)); await db.query('update profiles set banned = true where id = $1', [ana]); assert.ok(!(await pos()).includes(ana));
+  await db.query('update profiles set banned = false where id = $1', [ana]);
+  const likes = async () => (await as(bia, 'get_profile', ana)).stats.likes, n = await likes();
+  await db.query('update posts set hidden = true where id = $1', [p1.id]); assert.strictEqual(await likes(), n - 2);
+  await db.query('update posts set removed = true where id in ($1, $2)', [p1.id, p2.id]);
 });
 
 test('chat: criptografado, temporárias somem para usuários mas ficam no backup', async () => {

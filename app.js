@@ -187,7 +187,7 @@ function quizH(q) {
     const pc = tot ? Math.round(o.votes / tot * 100) : 0, c = o.correct ? 'ok' : Z.my_vote === o.id ? 'no' : '';
     return `<div class="po r ${c}"><i style="width:${pc}%"></i>${c ? `<b class="qz-l">${ic(c === 'ok' ? 'check' : 'x', 16)}</b>` : l}<span>${esc(o.label)}${c === 'ok' ? '<u class="sr"> (resposta certa)</u>' : c ? '<u class="sr"> (sua resposta)</u>' : ''}</span><b>${pc}%</b></div>`;
   }).join('')}</div>`;
-  if (!done && mine) h += `<div class="qz-r"><b role="status">Resposta enviada!</b><p>A resposta certa aparece em <span class="qz-left">${leftT(Z)}</span>.</p></div>`;
+  if (!done && mine) h += `<div class="qz-r"><b role="status">Resposta enviada!</b><p>A resposta certa aparece em <span class="qz-left">${leftT(Z)}</span>, aqui e em <button class="qz-a" data-a="myQz">Meus quizzes</button>.</p></div>`;
   if (done) {
     const hit = mine && ok && ok.id === Z.my_vote;
     const head = mine ? hit ? 'Você acertou!' : `Não foi dessa vez. A certa é ${esc(ok ? ok.label : '')}.` : !run && !q.mine ? `O tempo acabou. A certa é ${esc(ok ? ok.label : '')}.` : '';
@@ -281,20 +281,26 @@ async function optimistic(q, next, pop, call) {
 }
 
 let feedMore = false, feedLast = 0, feedLoaded = false;
+let fdK = ''; // filtro do início: '' (tudo), 'open' (quizzes para responder) ou 'ended' (encerrados)
+const fdUrl = () => fdK ? '/quizzes/' + fdK : '/posts';
+function setFd(k) { fdK = k; feedLoaded = false; document.querySelectorAll('#fdC .chip').forEach(x => { const on = x.dataset.k === k; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); }
+const fdEmpty = () => fdK === 'open' ? empty('Nenhum quiz para responder agora', 'Você já respondeu todos os que estão abertos, ou ninguém publicou um novo.', 'help', '<button class="btn sm" data-a="pubQz">Publicar um quiz</button><button class="btn gh sm" data-a="myQz">Ver meus quizzes</button>')
+  : fdK === 'ended' ? empty('Nenhum quiz encerrado ainda', 'Quando o tempo de um quiz acabar, ele aparece aqui com a resposta certa.', 'help')
+    : empty('Nada por aqui ainda', 'Seja a primeira pessoa a compartilhar um resumo, uma dúvida ou uma dica.', 'edit', '<a class="btn sm" href="#novo">Criar publicação</a>');
 async function rFeed() {
-  const L = $('#feedL'); if (!feedLoaded) L.innerHTML = skel('post');
+  const L = $('#feedL'), k = fdK; if (!feedLoaded) L.innerHTML = skel('post');
   rOnlineStrip();
   try {
-    const d = await api('GET', '/posts');
+    const d = await api('GET', fdUrl()); if (k !== fdK) return; // trocou de filtro enquanto carregava
     feedMore = d.more; feedLast = d.posts.length ? d.posts[d.posts.length - 1].id : 0;
-    L.innerHTML = d.posts.length ? d.posts.map(postH).join('') + moreBtn() : empty('Nada por aqui ainda', 'Seja a primeira pessoa a compartilhar um resumo, uma dúvida ou uma dica.', 'edit', '<a class="btn sm" href="#novo">Criar publicação</a>');
-    feedLoaded = true; markSeen('feed', d.posts.length ? d.posts[0].id : 0); autoMore();
-  } catch (e) { if (feedLoaded) fail(e); else L.innerHTML = errH(e); }
+    L.innerHTML = d.posts.length ? d.posts.map(postH).join('') + moreBtn() : fdEmpty();
+    feedLoaded = true; if (!k) markSeen('feed', d.posts.length ? d.posts[0].id : 0); autoMore();
+  } catch (e) { if (k !== fdK) return; if (feedLoaded) fail(e); else L.innerHTML = errH(e); }
 }
 const moreBtn = () => feedMore ? '<button class="btn gh sm more" data-a="feedMore">Carregar mais</button>' : '';
 async function feedMoreLoad(b) {
-  if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
-  try { const d = await api('GET', '/posts?before=' + feedLast); feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = d.posts.map(postH).join('') + moreBtn(); autoMore(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
+  if (b.disabled) return; const k = fdK; b.disabled = true; b.textContent = 'Carregando…';
+  try { const d = await api('GET', fdUrl() + '?before=' + feedLast); if (k !== fdK || !b.isConnected) return; feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = d.posts.map(postH).join('') + moreBtn(); autoMore(); } catch (e) { if (k !== fdK) return; fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
 async function rOnlineStrip() {
   try {
@@ -478,7 +484,7 @@ async function publish() {
     const an = $('#anon').checked;
     await api('POST', '/posts', fd);
     const keep = nv.type === 'quiz' && nv.qz.ready ? $('#txt').value : ''; // texto que a pessoa já tinha começado em outra aba
-    resetNovo(); $('#txt').value = keep; feedLoaded = false; SCRL.delete('#feed'); go('feed'); toast(an ? 'Publicado como anônimo' : 'Publicado');
+    resetNovo(); $('#txt').value = keep; setFd(''); SCRL.delete('#feed'); go('feed'); toast(an ? 'Publicado como anônimo' : 'Publicado');
   } catch (e) { fail(e); } finally { b.disabled = false; b.textContent = 'Publicar'; if (big) { big.disabled = nx.disabled = false; big.textContent = 'Publicar este quiz'; } }
 }
 
@@ -584,6 +590,21 @@ async function openChatWith(userId) {
 }
 
 // ---------- Perfil ----------
+// Meus quizzes: os que a pessoa respondeu ou publicou, com o resultado de cada um.
+const myQzRow = q => {
+  PC.set(q.id, keepQz(q)); const Z = q.quiz, ok = Z.options.find(o => o.correct), hit = ok && ok.id === Z.my_vote;
+  const st = q.mine ? ['', `Seu quiz${q.anon ? ' anônimo' : ''} · ${Z.ended ? 'encerrado' : 'termina em ' + leftT(Z)} · ${Z.total === 1 ? '1 resposta' : fmt(Z.total || 0) + ' respostas'}`]
+    : !Z.ended ? ['', `Respondido · resultado em ${leftT(Z)}`] : hit ? ['ok', 'Você acertou'] : ['no', `Você errou. A certa é ${esc(ok ? ok.label : '')}`];
+  return `<a class="mq" href="#post/${q.id}"><span class="mq-i ${st[0]}">${ic(st[0] === 'ok' ? 'check' : st[0] === 'no' ? 'x' : q.mine ? 'help' : 'timer', 20)}</span><span><b>${esc(brief(q))}</b><small class="${st[0]}">${st[1]}</small></span></a>`;
+};
+let mqLast = 0;
+const mqList = d => { if (d.posts.length) mqLast = d.posts[d.posts.length - 1].id; return d.posts.map(myQzRow).join('') + (d.more ? '<button class="btn gh sm more" data-a="qzMore">Carregar mais</button>' : ''); };
+const myQzH = d => `<div class="gnote">${ic('lock', 16)}Só você vê esta lista.</div>${d.answered ? `<div class="mq-s">Você acertou <b>${fmt(d.hits)} de ${fmt(d.answered)}</b> ${d.answered === 1 ? 'quiz encerrado' : 'quizzes encerrados'}</div>` : ''}`
+  + (d.posts.length ? `<div class="mqs">${mqList(d)}</div>` : empty('Nenhum quiz ainda', 'Os quizzes que você responder ou publicar aparecem aqui com o resultado.', 'help', '<button class="btn sm" data-a="goQz">Ver quizzes abertos</button>'));
+async function myQzMore(b) {
+  if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
+  try { const d = await api('GET', '/quizzes/mine?before=' + mqLast); if (b.isConnected) b.outerHTML = mqList(d); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
+}
 let pfTab = 'g', pfUser = null, pfLast = '';
 async function rProf(id) {
   const own = !id || id === String(ME.id);
@@ -592,7 +613,7 @@ async function rProf(id) {
     ? `<h2 style="font:700 20px Inter,sans-serif">${esc(ME.username)}</h2><a class="ib" href="#novo" aria-label="Nova publicação">${ic('plusq')}</a><a class="ib" href="#ajustes" aria-label="Menu e configurações">${ic('menu')}</a>`
     : `<button class="ib" data-a="back" aria-label="Voltar">${ic('back')}</button><h2 style="font:700 20px Inter,sans-serif" id="pfUn"></h2><button class="ib" data-a="share" aria-label="Compartilhar perfil">${ic('share')}</button>`;
   if (!own && pfLast !== id) pfTab = 'g';
-  if (!own && (pfTab === 's' || pfTab === 'a')) pfTab = 'g';
+  if (!own && 'saq'.includes(pfTab)) pfTab = 'g';
   pfLast = own ? 'me' : id;
   try {
     const d = await api('GET', '/users/' + (own ? ME.id : id));
@@ -601,6 +622,7 @@ async function rProf(id) {
     let list = d.posts;
     if (own && pfTab === 'a') list = await api('GET', '/me/anon-posts');
     if (own && pfTab === 's') list = await api('GET', '/me/saved');
+    const mq = own && pfTab === 'q' ? await api('GET', '/quizzes/mine') : null;
     if (location.hash.slice(1).split('/')[0] !== 'perfil') return;
     const sr = d.seller_rating || { count: 0 }, mats = d.listings || [];
     const u = d.user;
@@ -613,9 +635,9 @@ async function rProf(id) {
       <h3>${esc(u.name)}${u.verified ? badge() : ''}</h3>${u.faculty || u.semester ? `<div class="fac">${ic('school', 16)}${esc([u.faculty, u.semester].filter(Boolean).join(' · '))}</div>` : ''}${u.bio ? `<p>${esc(u.bio)}</p>` : ''}${!own && seen(u) ? `<p class="hint">${esc(seen(u))}</p>` : ''}${sr.count ? `<button class="srt" data-a="pt" data-k="m">${star(true, 16)}<b>${dec(sr.avg)}</b> como vendedor · ${sr.count} ${sr.count === 1 ? 'avaliação' : 'avaliações'}</button>` : ''}
       ${own && ME.verify_status === 'pending' ? `<a class="pend" href="#selo" style="text-decoration:none">${ic('timer', 16)}Pedido de selo enviado. Aguardando análise.</a>` : ''}
       <div class="pfb">${own ? '<a class="btn gh" href="#editar">Editar perfil</a><button class="btn gh" data-a="share">Compartilhar</button>' : `<button class="btn" data-a="chatWith" data-id="${u.id}">${ic('chat', 18)}Mensagem</button><button class="btn gh" data-a="share">Compartilhar</button>`}</div></div>
-      <div class="tabs" style="grid-template-columns:repeat(${own ? 4 : 2},1fr)"><button class="${pfTab === 'g' ? 'on' : ''}" data-a="pt" data-k="g" aria-label="Publicações">${ic('grid')}</button><button class="${pfTab === 'm' ? 'on' : ''}" data-a="pt" data-k="m" aria-label="Materiais de estudo">${ic('bag')}</button>${own ? `<button class="${pfTab === 's' ? 'on' : ''}" data-a="pt" data-k="s" aria-label="Salvos">${ic('bookmark')}</button><button class="${pfTab === 'a' ? 'on' : ''}" data-a="pt" data-k="a" aria-label="Minhas anônimas">${ic('eyeoff')}</button>` : ''}</div>
+      <div class="tabs" style="grid-template-columns:repeat(${own ? 5 : 2},1fr)"><button class="${pfTab === 'g' ? 'on' : ''}" data-a="pt" data-k="g" aria-label="Publicações">${ic('grid')}</button><button class="${pfTab === 'm' ? 'on' : ''}" data-a="pt" data-k="m" aria-label="Materiais de estudo">${ic('bag')}</button>${own ? `<button class="${pfTab === 'q' ? 'on' : ''}" data-a="pt" data-k="q" aria-label="Meus quizzes">${ic('help')}</button><button class="${pfTab === 's' ? 'on' : ''}" data-a="pt" data-k="s" aria-label="Salvos">${ic('bookmark')}</button><button class="${pfTab === 'a' ? 'on' : ''}" data-a="pt" data-k="a" aria-label="Minhas anônimas">${ic('eyeoff')}</button>` : ''}</div>
       ${pfTab === 'a' ? `<div class="gnote">${ic('lock', 16)}Só você vê suas publicações anônimas aqui.</div>` : pfTab === 's' ? `<div class="gnote">${ic('lock', 16)}Só você vê o que salvou.</div>` : pfTab === 'm' && own ? `<div class="gnote">${ic('eyeoff', 16)}Anúncios anônimos não aparecem aqui. Veja todos em Materiais > Vendas.</div>` : ''}
-      ${pfTab === 'm' ? (mats.length ? `<div class="lgrid">${mats.map(l => cardH(l)).join('')}</div>` : empty('Nenhum material anunciado', own ? 'Anuncie um resumo, mapa mental ou monitoria.' : '', 'bag', own ? '<a class="btn sm" href="#anunciar">Anunciar material</a>' : ''))
+      ${mq ? myQzH(mq) : pfTab === 'm' ? (mats.length ? `<div class="lgrid">${mats.map(l => cardH(l)).join('')}</div>` : empty('Nenhum material anunciado', own ? 'Anuncie um resumo, mapa mental ou monitoria.' : '', 'bag', own ? '<a class="btn sm" href="#anunciar">Anunciar material</a>' : ''))
         : list.length ? `<div class="grid">${tiles}</div>` : empty(pfTab === 's' ? 'Nada salvo ainda' : pfTab === 'a' ? 'Nenhuma publicação anônima' : 'Nenhuma publicação ainda', pfTab === 's' ? 'Toque nos três pontinhos de uma publicação para salvar.' : '', pfTab === 's' ? 'bookmark' : pfTab === 'a' ? 'eyeoff' : 'grid', own && pfTab === 'g' ? '<a class="btn sm" href="#novo">Criar publicação</a>' : '')}`;
     C.dataset.u = key;
   } catch (e) { C.innerHTML = empty('Perfil indisponível', esc(e.message), 'user', '<a class="btn gh sm" href="#feed">Ir para o início</a>'); C.dataset.u = ''; }
@@ -1288,7 +1310,7 @@ async function boot(goTo) {
 }
 function signedOut() {
   PAYCFG = null;
-  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
+  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; setFd(''); an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* sem selo */ }
@@ -1341,7 +1363,10 @@ document.addEventListener('click', e => {
   case 'rep': sheet(`<h3>Denunciar publicação</h3><p class="mut">Sua denúncia é anônima. Publicações com muitas denúncias ficam ocultas até a moderação revisar.</p>${radios(REASONS_DEF, 'rep')}<button class="btn w" data-a="repok" data-id="${id}">Enviar denúncia</button>`); break;
   case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;
   case 'feedMore': feedMoreLoad(b); break;
-  case 'feedNew': scrollTo({ top: 0, behavior: 'smooth' }); NEWS.feed_new = 0; paintNews(); rFeed(); break;
+  case 'fd': if (b.dataset.k !== fdK) setFd(b.dataset.k); rFeed(); break;
+  case 'myQz': pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil'); break;
+  case 'qzMore': myQzMore(b); break;
+  case 'feedNew': scrollTo({ top: 0, behavior: 'smooth' }); NEWS.feed_new = 0; paintNews(); if (fdK) setFd(''); rFeed(); break;
   case 'timer': if (!cv) break; sheet(`<h3>Mensagens temporárias</h3><p class="mut">As novas mensagens somem para as duas pessoas depois do tempo escolhido, contado a partir de quando forem vistas. Por segurança, uma cópia fica guardada no servidor (veja os Termos).</p>${TIMERS.map(([s, l]) => `<button class="rad" data-a="tset" data-v="${s}">${ic('timer')}${l}${cv.timer === s ? ic('check', 18) : ''}</button>`).join('')}`); break;
   case 'tset': act(async () => { await api('POST', `/conversations/${cv.id}/timer`, { seconds: +b.dataset.v }); close(); pollConv(false); }, b); break;
   case 'mMenu': sheet(`<h3>Mensagem</h3><button class="rad red" data-a="mDel" data-id="${id}">${ic('trash')}Apagar para todos</button><button class="rad" data-a="closeSheet">${ic('x')}Cancelar</button>`); break;
@@ -1358,6 +1383,8 @@ document.addEventListener('click', e => {
   case 'qzLv': nv.qz.level = nv.qz.level === b.dataset.k ? '' : b.dataset.k; rNovo(); break;
   case 'pub': publish(); break;
   case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;
+  case 'pubQz': nv.type = 'quiz'; nv.file = null; nv.preview = ''; go('novo'); break;
+  case 'goQz': setFd('open'); SCRL.delete('#feed'); go('feed'); break;
   case 'saved': pfTab = 's'; $('#pfC').dataset.u = ''; go('perfil'); break;
   case 'share': { const u = BASE + '#perfil/' + (pfUser ? pfUser.id : ME.id); (navigator.share ? navigator.share({ url: u }) : copy(u, 'Link do perfil copiado')).catch(() => {}); break; }
   case 'saveProf': saveProf(); break;

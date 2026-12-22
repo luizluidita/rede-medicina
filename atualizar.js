@@ -11,7 +11,7 @@ const AGAIN = 2 * 6e4;  // no máximo uma recarga automática a cada 2 minutos, 
 // ---------- Há algo que se perderia? ----------
 const drafts = new Set();             // telas com algo preenchido
 const KEEP = ['s-novo', 's-anunciar']; // guardam o rascunho mesmo quando a pessoa troca de tela
-const SKIP = ['s-buscar', 's-loja', 's-chat', 's-ajustes', 's-admin', 's-perfil', 's-conversa']; // buscas e o que é salvo na hora (o texto da conversa é visto em busy)
+const SKIP = ['s-buscar', 's-veteranos', 's-loja', 's-chat', 's-ajustes', 's-admin', 's-perfil', 's-conversa']; // buscas e o que é salvo na hora (o texto da conversa é visto em busy)
 const withFile = new Set();           // rascunhos com foto ou arquivo escolhido
 let writing = 0;     // envios em andamento
 let picking = false; // seletor de arquivo ou câmera aberto

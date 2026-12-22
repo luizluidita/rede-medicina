@@ -47,6 +47,15 @@ const own = async pg => { await pg.waitForSelector('#toast:has-text("Quiz public
   await diego.waitForSelector(first + ' >> .qz-r.ok', { timeout: 15000 }); assert.strictEqual(await diego.locator(first + ' >> [data-a="cmt"].off').count(), 0); await shot(diego, '3c-acertou');
   await diego.locator(first).locator('[data-a="cmt"]').click(); await diego.fill('#cmI', 'Boa pergunta!'); await diego.click('#cmF .send'); await diego.waitForSelector('#cmsL:has-text("Boa pergunta!")'); await diego.keyboard.press('Escape');
 
+  // Banco: tema, sorteio dentro do tema, escolha na lista
+  await start(); await sofia.waitForSelector('.qz-c'); await sofia.click('[data-a="qzK"][data-k="foto"]'); await sofia.click('[data-a="qzTp"][data-k="Coração"]');
+  assert.strictEqual(await sofia.locator('[data-a="qzK"][data-k="foto"]').count(), 0); await shot(sofia, '14-tema', true);
+  const heart = BANK.filter(x => x.topic === 'Coração'), cur = () => sofia.textContent('.qz-c .pt'), seen = new Set();
+  for (let i = 0; i < 14; i++) { const t = await cur(); assert.ok(heart.some(x => x.q === t), t); seen.add(t); await sofia.click('[data-a="qzNext"]'); } assert.ok(seen.size >= 10);
+  await sofia.click('[data-a="qzList"]'); assert.strictEqual(await sofia.locator('#sheet .qz-li').count(), heart.length); await shot(sofia, '15-lista');
+  const vf = heart.find(x => x.id === 'vf-102'); await sofia.click('[data-a="qzGet"][data-k="vf-102"]'); await sofia.waitForSelector('#shw', { state: 'hidden' }); assert.strictEqual(await cur(), vf.q);
+  await sofia.click('#qzP'); await own(sofia); await see(); await diego.waitForSelector(first + ' >> .pt:has-text("Separado de todos os nervos")');
+
   // Maneira 1: escrever no modelo
   await start(); await tap(sofia, '[data-a="qzOwn"]');
   await sofia.click('#pubB'); await sofia.waitForSelector('#toast:has-text("Escreva a pergunta")');

@@ -47,6 +47,26 @@ const own = async pg => { await pg.waitForSelector('#toast:has-text("Quiz public
   await diego.waitForSelector(first + ' >> .qz-r.ok', { timeout: 15000 }); assert.strictEqual(await diego.locator(first + ' >> [data-a="cmt"].off').count(), 0); await shot(diego, '3c-acertou');
   await diego.locator(first).locator('[data-a="cmt"]').click(); await diego.fill('#cmI', 'Boa pergunta!'); await diego.click('#cmF .send'); await diego.waitForSelector('#cmsL:has-text("Boa pergunta!")'); await diego.keyboard.press('Escape');
 
+  // Banco: tema, sorteio dentro do tema, escolha na lista
+  await start(); await sofia.waitForSelector('.qz-c'); await sofia.click('[data-a="qzK"][data-k="foto"]'); await sofia.click('[data-a="qzTp"][data-k="Coração"]');
+  assert.strictEqual(await sofia.locator('[data-a="qzK"][data-k="foto"]').count(), 0); await shot(sofia, '14-tema', true);
+  const heart = BANK.filter(x => x.topic === 'Coração'), cur = () => sofia.textContent('.qz-c .pt'), seen = new Set();
+  for (let i = 0; i < 14; i++) { const t = await cur(); assert.ok(heart.some(x => x.q === t), t); seen.add(t); await sofia.click('[data-a="qzNext"]'); } assert.ok(seen.size >= 10);
+  await sofia.click('[data-a="qzList"]'); assert.strictEqual(await sofia.locator('#sheet .qz-li').count(), heart.length); await shot(sofia, '15-lista');
+  const vf = heart.find(x => x.id === 'vf-102'); await sofia.click('[data-a="qzGet"][data-k="vf-102"]'); await sofia.waitForSelector('#shw', { state: 'hidden' }); assert.strictEqual(await cur(), vf.q);
+  await sofia.click('#qzP'); await own(sofia); await see(); await diego.waitForSelector(first + ' >> .pt:has-text("Separado de todos os nervos")');
+
+  // Publicada agora: marcada na lista e fora do sorteio enquanto houver outras; envio lento não deixa mudar a tela; o rascunho próprio fica
+  await start(); await sofia.click('[data-a="qzOwn"]'); await sofia.click('[data-a="qzK"][data-k="pistas"]'); await sofia.fill('.qzc[data-i="0"]', 'Minha pista'); await sofia.click('[data-a="qzReady"]');
+  await sofia.click('[data-a="qzTp"][data-k="Tecido muscular"]'); await sofia.waitForSelector('[data-a="qzK"][data-k="abcd"].on'); const sent = BANK.find(x => x.q === 'Qual tecido conjuntivo envolve cada fibra muscular, uma por uma?');
+  await sofia.click('[data-a="qzList"]'); await sofia.click(`[data-a="qzGet"][data-k="${sent.id}"]`); await sofia.waitForSelector('#shw', { state: 'hidden' });
+  await sofia.route(/__rpc\/create_post/, async r => { await new Promise(x => setTimeout(x, 900)); await r.continue(); });
+  await sofia.click('#qzP'); assert.ok(await sofia.evaluate(() => document.querySelector('.nv').inert)); await own(sofia); await sofia.unroute(/__rpc\/create_post/); assert.ok(!await sofia.evaluate(() => document.querySelector('.nv').inert));
+  await start(); await sofia.waitForSelector('.qz-c'); await sofia.click('[data-a="qzTp"][data-k="Tecido muscular"]'); for (let i = 0; i < 9; i++) { assert.notStrictEqual(await cur(), sent.q); await sofia.click('[data-a="qzNext"]'); }
+  assert.strictEqual(await sofia.evaluate(() => document.activeElement.dataset.a), 'qzNext');
+  await sofia.click('[data-a="qzList"]'); assert.match(await sofia.textContent(`#sheet [data-k="${sent.id}"]`), /já publicada/); await sofia.keyboard.press('Escape'); await sofia.waitForSelector('#shw', { state: 'hidden' });
+  await sofia.click('[data-a="qzOwn"]'); assert.strictEqual(await sofia.inputValue('.qzc[data-i="0"]'), 'Minha pista'); await sofia.fill('.qzc[data-i="0"]', ''); await sofia.click('[data-a="qzK"][data-k="abcd"]'); await sofia.click('[data-a="qzReady"]'); await sofia.click('[data-a="qzTp"][data-k=""]');
+
   // Maneira 1: escrever no modelo
   await start(); await tap(sofia, '[data-a="qzOwn"]');
   await sofia.click('#pubB'); await sofia.waitForSelector('#toast:has-text("Escreva a pergunta")');
@@ -86,5 +106,6 @@ const own = async pg => { await pg.waitForSelector('#toast:has-text("Quiz public
   for (const w of [320, 360]) for (const pg of [sofia, diego]) { await pg.setViewportSize({ width: w, height: 640 }); assert.ok(await wide(pg) <= 0, 'feed cabe em ' + w); }
   await sofia.click('#fab'); await sofia.click('#types [data-k="quiz"]'); await sofia.waitForSelector('.qz-c'); assert.ok(await wide(sofia) <= 0); await shot(sofia, '11-tela-320', true);
   await sofia.click('[data-a="qzOwn"]'); assert.ok(await wide(sofia) <= 0); await shot(sofia, '12-escrever-320', true);
+  await sofia.fill('#txt', 'segredo'); await sofia.evaluate(() => window.M_SB.auth.signOut()); await sofia.waitForFunction(() => document.querySelector('#txt').value === '');
   await browser.close(); await db.end(); assert.deepStrictEqual(errors, []); console.log('ok');
 })().catch(e => { console.error(e, errors); process.exit(1); });

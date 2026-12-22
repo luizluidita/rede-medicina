@@ -15,10 +15,10 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.
 
 ## Quiz
-- Publicar > **Quiz** já abre com uma pergunta pronta: é só tocar em "Publicar este quiz". "Outra pergunta" troca; "Escrever a minha", no topo, abre o mesmo modelo em branco.
+- Publicar > **Quiz** já abre com uma pergunta do banco: é só tocar em "Publicar este quiz". A pessoa pode filtrar por tema (Coração, Tecido muscular…), tocar em "Sortear outra" ou em "Escolher da lista"; "Escrever a minha", no topo, abre o mesmo modelo em branco.
 - Quatro modelos: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
 - O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso (as das perguntas prontas estão em `quiz/prontos.json`, que é público).
-- Perguntas prontas: `quiz/prontos.json` (imagens e créditos na mesma pasta). Para acrescentar, siga o mesmo formato; `npm test` confere todas. As publicadas nos últimos 30 dias não são sugeridas de novo enquanto houver outras.
+- Banco de perguntas: `quiz/prontos.json` (imagens e créditos na mesma pasta). Para acrescentar, siga o mesmo formato: `topic` é o tema (sem ele, fica em "Variadas"; um tema novo aparece sozinho na tela) e `sem`, o semestre (o mesmo para todo o tema); `npm test` confere todas. As publicadas nos últimos 30 dias não são sugeridas de novo enquanto houver outras.
 - Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
 
 ## Novo na v0.4: pagamento pelo app

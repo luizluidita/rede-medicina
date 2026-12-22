@@ -165,8 +165,11 @@ test('quiz: resposta escondida até responder, uma tentativa só', async () => {
 test('perguntas prontas: todas aceitas pelo banco', async () => {
   const dir = path.join(__dirname, '..', '..'), l = JSON.parse(fs.readFileSync(path.join(dir, 'quiz/prontos.json'), 'utf8'));
   assert.strictEqual(new Set(l.map(x => x.id)).size, l.length);
+  for (const t of new Set(l.map(x => x.topic))) assert.strictEqual(new Set(l.filter(x => x.topic === t).map(x => x.sem)).size, 1, 'um semestre por tema: ' + t);
+  assert.ok(l.filter(x => x.topic === 'Coração').length >= 20);
   const ids = [];
   for (const x of l) {
+    assert.ok(x.q && x.explain && ['facil', 'media', 'dificil'].includes(x.level) && x.options.every(o => o.length <= 80) && x.explain.length <= 500, x.id);
     if (x.kind === 'foto') assert.ok(fs.existsSync(path.join(dir, x.img)), x.img);
     const p = await as(ana, 'create_post', { type: 'quiz', text: x.q, options: x.options, quiz: { ...x, ref: x.id }, file: x.img ? { path: x.img, name: 'q.webp', size: 1, mime: 'image/webp' } : null });
     assert.strictEqual(p.quiz.options.findIndex(o => o.correct), x.answer, x.id); assert.strictEqual(p.quiz.options.length, x.options.length); ids.push(p.id);

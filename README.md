@@ -5,7 +5,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 ## O que já funciona
 - Conta: cadastro com e-mail e senha (18+ e aceite dos Termos), login, sair, **esqueci minha senha**, trocar senha, login com Google (opcional).
-- Feed único: texto, foto, arquivo (PDF, Word, PowerPoint, Excel) e enquete; publicar anônimo (escolhendo mostrar ou não a faculdade); Gostei / Não gostei; Fofoca; comentários abertos ou travados (anônimo começa travado; o autor anônimo comenta como "Autor (anônimo)"); salvar; copiar link; apagar; denunciar.
+- Feed único: texto, foto, arquivo (PDF, Word, PowerPoint, Excel), enquete e quiz; publicar anônimo (escolhendo mostrar ou não a faculdade); Gostei / Não gostei; Fofoca; comentários abertos ou travados (anônimo começa travado; o autor anônimo comenta como "Autor (anônimo)"); salvar; copiar link; apagar; denunciar.
 - Comunidade: online agora, vistos recentemente, top da semana, busca. Quem esconde o status não vê o dos outros.
 - Ranking dos posts mais úteis (semana, mês, sempre).
 - Chat 1 a 1 com texto, fotos e arquivos; mensagens temporárias (1 h, 24 h, 7 dias, depois de vistas); apagar mensagem.
@@ -13,6 +13,13 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Selo de verificado (pedido no app, documentos por e-mail, liberação no painel).
 - Painel de moderação: denúncias, ocultar/manter/remover, limite de ocultação automática, ver autor real de anônimo (só admin, registrado), selos, moderadores, suspender contas.
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.
+
+## Quiz
+- Publicar > **Quiz** já abre com uma pergunta pronta: é só tocar em "Publicar este quiz". "Outra pergunta" troca; "Escrever a minha" abre o mesmo modelo em branco.
+- Quatro modelos: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
+- Quem responde vê na hora se acertou, a resposta certa, a explicação e a porcentagem de cada alternativa. É uma tentativa só. A resposta certa não sai do banco antes disso.
+- Perguntas prontas: `quiz/prontos.json` (imagens e créditos na mesma pasta). Para acrescentar, siga o mesmo formato; `npm test` confere todas. As publicadas nos últimos 30 dias não são sugeridas de novo enquanto houver outras.
+- Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
 
 ## Novo na v0.4: pagamento pelo app
 - O aluno paga ao app pelo **Pagopar**; o acesso é liberado assim que o pagamento é confirmado.

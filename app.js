@@ -163,6 +163,39 @@ function pollH(q) {
     ? `<button class="po r ${P.my_vote === o.id ? 'me' : ''}" data-a="vote" data-id="${q.id}" data-o="${o.id}" aria-label="Votar em ${esc(o.label)}"><i style="width:${pc}%"></i><span>${esc(o.label)}${P.my_vote === o.id ? ' ✓' : ''}</span><b>${pc}%</b></button>`
     : `<button class="po" data-a="vote" data-id="${q.id}" data-o="${o.id}"><span>${esc(o.label)}</span></button>`; }).join('')}<small>${fmt(tot)} ${tot === 1 ? 'voto' : 'votos'}${voted ? ' · toque para mudar' : ' · toque para votar'}</small></div>`;
 }
+// ---------- Quiz ----------
+const LV = { facil: 'Fácil', media: 'Média', dificil: 'Difícil' };
+const QK = [['abcd', 'Alternativas'], ['vf', 'V ou F'], ['foto', 'Foto'], ['pistas', 'Quem sou eu?']];
+const clues = new Map(); // quantas pistas a pessoa já abriu em cada quiz
+const ltr = i => 'ABCDEF'[i];
+const qzTag = (k, lv) => `<div class="qz-t"><span>${ic('help', 15)}${k === 'pistas' ? 'Quem sou eu?' : 'Quiz'}</span>${LV[lv] ? `<em>${LV[lv]}</em>` : ''}</div>`;
+const clueH = (l, n) => `<ol class="qz-p">${l.slice(0, n).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
+const lines = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
+function quizH(q) {
+  const Z = q.quiz, tot = Z.total || 0, done = Z.done, vf = Z.kind === 'vf', ok = Z.options.find(o => o.correct), mine = Z.my_vote !== null;
+  let h = '';
+  if (Z.kind === 'pistas') {
+    const l = lines(q.text), n = done ? l.length : Math.min(clues.get(q.id) || 1, l.length);
+    h += clueH(l, n) + (n < l.length ? `<button class="qz-m" data-a="qzClue" data-id="${q.id}">${ic('plus', 18)}Ver mais uma pista (${n} de ${l.length})</button>` : '');
+  }
+  h += `<div class="qz-o ${vf ? 'two' : ''}">${Z.options.map((o, i) => {
+    const l = vf ? '' : `<b class="qz-l">${ltr(i)}</b>`;
+    if (!done) return `<button class="po" data-a="answer" data-id="${q.id}" data-o="${o.id}">${l}<span>${esc(o.label)}</span></button>`;
+    const pc = tot ? Math.round(o.votes / tot * 100) : 0, c = o.correct ? 'ok' : Z.my_vote === o.id ? 'no' : '';
+    return `<div class="po r ${c}"><i style="width:${pc}%"></i>${c ? `<b class="qz-l">${ic(c === 'ok' ? 'check' : 'x', 16)}</b>` : l}<span>${esc(o.label)}${c === 'ok' ? '<u class="sr"> (resposta certa)</u>' : c ? '<u class="sr"> (sua resposta)</u>' : ''}</span><b>${pc}%</b></div>`;
+  }).join('')}</div>`;
+  if (done) {
+    const hit = mine && ok && ok.id === Z.my_vote;
+    h += `<div class="qz-r ${mine ? hit ? 'ok' : 'no' : ''}" role="status">${mine ? `<b>${hit ? 'Você acertou!' : `Não foi dessa vez. A certa é ${esc(ok ? ok.label : '')}.`}</b>` : ''}${Z.explain ? `<p>${esc(Z.explain)}</p>` : ''}${!mine && !Z.explain ? '<p>A resposta certa está marcada em verde.</p>' : ''}</div>`;
+  }
+  return `<div class="qz">${h}<small>${tot ? `${fmt(tot)} ${tot === 1 ? 'resposta' : 'respostas'} · ${Math.round(Z.hits / tot * 100)}% de acerto` : 'Ninguém respondeu ainda'}${done ? '' : ' · toque para responder'}</small></div>`;
+}
+async function answer(q, o, b) {
+  const box = b.closest('.qz'); if (box.classList.contains('busy')) return;
+  box.classList.add('busy'); b.classList.add('me'); buzz();
+  try { reActs(await api('POST', `/posts/${q.id}/vote`, { option_id: o })); }
+  catch (e) { box.classList.remove('busy'); b.classList.remove('me'); fail(e); }
+}
 function whoH(q, s = 44) {
   if (q.anon) return { img: anonAv(s), name: '<b>Anônimo</b>', sub: q.anon_faculty ? esc(q.anon_faculty) : 'Faculdade oculta' };
   const u = q.author;
@@ -182,20 +215,24 @@ function postH(q) {
   if (q.hidden) return `<article class="post hid" id="p${q.id}">${ic('eyeoff')}<div><b>Publicação ocultada</b><p>${q.hidden_reason === 'auto' ? 'Ocultada automaticamente após várias denúncias. A moderação está revisando.' : 'Ocultada pela moderação.'}</p></div></article>`;
   const w = whoH(q);
   let m = '';
-  if (q.type === 'photo' && q.file) m = `<button class="zoom" data-a="zoom" data-src="${esc(q.file.url)}" aria-label="Ampliar foto"><img class="ph-img" src="${esc(q.file.url)}" alt="Foto publicada" loading="lazy"></button>`;
+  const Z = q.type === 'quiz' && q.quiz;
+  if ((q.type === 'photo' || Z) && q.file) m = `<button class="zoom" data-a="zoom" data-src="${esc(q.file.url)}" aria-label="Ampliar foto"><img class="ph-img${Z ? ' qz-i' : ''}" src="${esc(q.file.url)}" alt="${Z ? 'Imagem do quiz' : 'Foto publicada'}" loading="lazy"></button>`;
   else if (q.file) m = fileH(q.file);
   if (q.type === 'poll' && q.poll) m += pollH(q);
-  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}<span class="fofw">${fofH(q)}</span></div><div class="ps">${w.sub} <a href="#post/${q.id}" style="color:inherit;text-decoration:none;white-space:nowrap">· ${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${q.text ? `<div class="pt">${esc(q.text)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
+  if (Z) m += quizH(q);
+  const tx = Z && Z.kind === 'pistas' ? '' : q.text;
+  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}<span class="fofw">${fofH(q)}</span></div><div class="ps">${w.sub} <a href="#post/${q.id}" style="color:inherit;text-decoration:none;white-space:nowrap">· ${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${Z ? qzTag(Z.kind, Z.level) : ''}${tx ? `<div class="pt">${esc(tx)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
 }
 const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q); }); };
 // Atualiza só os botões (sem recarregar foto nem piscar o post).
 function reActs(q, pop) {
   PC.set(q.id, q);
   document.querySelectorAll('#p' + q.id).forEach(el => {
-    const a = el.querySelector('.acts'), f = el.querySelector('.fofw'), pl = el.querySelector('.poll');
+    const a = el.querySelector('.acts'), f = el.querySelector('.fofw'), pl = el.querySelector('.poll'), qz = el.querySelector('.qz');
     if (!a) { el.outerHTML = postH(q); return; }
     a.innerHTML = actsH(q); if (f) f.innerHTML = fofH(q);
     if (pl && q.poll) pl.outerHTML = pollH(q);
+    if (qz && q.quiz) qz.outerHTML = quizH(q);
     const b = pop && a.querySelector(`[data-a="${pop}"]`); if (b) b.classList.add('pop');
   });
 }
@@ -303,15 +340,80 @@ async function rBuscar() {
 }
 
 // ---------- Nova publicação ----------
-const nv = { type: 'text', file: null, preview: '', opts: ['', ''] };
-const TY = [['text', 'Texto', 'text'], ['photo', 'Foto', 'image'], ['file', 'Arquivo', 'file'], ['poll', 'Enquete', 'poll']];
+// Quiz: "ready" mostra uma pergunta pronta (é só publicar); sem ele, a pessoa escreve a sua no mesmo modelo.
+const newQz = () => ({ ready: true, kind: 'abcd', item: null, opts: ['', '', '', ''], ans: null, explain: '', level: '', clues: ['', '', ''] });
+const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz() };
+let QB = null, qbLoad = null, qbErr = false; const qbSeen = new Set(); // perguntas prontas e as já mostradas ou publicadas
+function loadQB() {
+  return qbLoad || (qbLoad = Promise.all([
+    fetch('quiz/prontos.json').then(r => { if (!r.ok) throw new Error('quiz'); return r.json(); }),
+    api('GET', '/quiz-used').catch(() => []),
+  ]).then(([l, used]) => { QB = l; qbErr = false; used.forEach(x => qbSeen.add(x)); }).catch(() => { qbLoad = null; qbErr = true; }));
+}
+function pickQz() {
+  const Q = nv.qz, all = QB.filter(x => x.kind === Q.kind); let l = all.filter(x => !qbSeen.has(x.id));
+  if (!l.length) { all.forEach(x => qbSeen.delete(x.id)); l = all.filter(x => !Q.item || x.id !== Q.item.id); } // acabou: recomeça
+  Q.item = l[Math.floor(Math.random() * l.length)] || all[0]; if (Q.item) qbSeen.add(Q.item.id);
+}
+const qzKinds = Q => QK.map(([k, l]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${l}</button>`).join('');
+function qzForm() {
+  const Q = nv.qz;
+  if (Q.ready) {
+    if (!QB) {
+      if (!qbErr) { loadQB().then(() => { if (nv.type === 'quiz') rNovo(); }); return '<span class="ldr" aria-label="Carregando"></span>'; }
+      return `<div class="empty"><b>Não foi possível carregar as perguntas prontas</b><button type="button" class="btn gh sm" data-a="qzRetry">Tentar de novo</button><button type="button" class="btn gh sm" data-a="qzOwn">${ic('edit', 18)}Escrever a minha</button></div>`;
+    }
+    if (!Q.item || Q.item.kind !== Q.kind) pickQz();
+    const it = Q.item;
+    return `<div class="qz-c">${qzTag(it.kind, it.level)}${it.kind === 'pistas' ? clueH(lines(it.q), 9) : `<div class="pt">${esc(it.q)}</div>`}${it.img ? `<img class="ph-img qz-i" src="${esc(it.img)}" alt="Imagem do quiz">` : ''}<div class="qz"><div class="qz-o ${it.kind === 'vf' ? 'two' : ''}">${it.options.map((o, i) => `<div class="po r ${i === it.answer ? 'ok' : ''}">${i === it.answer ? `<b class="qz-l">${ic('check', 16)}</b>` : it.kind === 'vf' ? '' : `<b class="qz-l">${ltr(i)}</b>`}<span>${esc(o)}</span></div>`).join('')}</div><small>Só você vê a resposta. Os outros veem depois de responder.</small></div></div>
+      <button type="button" class="btn w" data-a="pub">Publicar este quiz</button>
+      <div class="qz-b"><button type="button" class="btn gh sm" data-a="qzNext">${ic('refresh', 18)}Outra pergunta</button><button type="button" class="btn gh sm" data-a="qzOwn">${ic('edit', 18)}Escrever a minha</button></div>`;
+  }
+  const mark = i => `<button type="button" class="qz-ok ${Q.ans === i ? 'on' : ''}" data-a="qzAns" data-i="${i}" aria-pressed="${Q.ans === i}" aria-label="Marcar ${Q.kind === 'vf' ? ['Verdadeiro', 'Falso'][i] : 'a alternativa ' + ltr(i)} como certa">${ic('check', 18)}</button>`;
+  let h = `<button type="button" class="btn gh sm" data-a="qzReady">${ic('refresh', 18)}Usar uma pergunta pronta</button>`;
+  if (Q.kind === 'foto') h += `<label class="drop">${nv.preview ? `<img src="${nv.preview}" alt="Prévia da foto">` : ic('image', 32)}<span>${nv.preview ? 'Toque para trocar a foto' : 'Toque para escolher uma foto'}</span><small>Nunca publique foto de paciente.</small><input type="file" id="nvImg" accept="image/jpeg,image/png,image/webp,image/gif"></label>`;
+  if (Q.kind === 'pistas') h += `<div class="opts">${Q.clues.map((c, i) => `<label class="fld">Pista ${i + 1}${i === 0 ? ' (a mais difícil)' : i === 2 ? ' (a mais fácil)' : ''}<input type="text" class="qzc" data-i="${i}" value="${esc(c)}" maxlength="160" autocomplete="off"></label>`).join('')}</div>`;
+  h += `<div class="opts"><div class="lbl">Toque no ✓ da resposta certa</div>${Q.kind === 'vf' ? ['Verdadeiro', 'Falso'].map((o, i) => `<div class="qz-e">${mark(i)}<button type="button" class="qz-v" data-a="qzAns" data-i="${i}" tabindex="-1">${o}</button></div>`).join('')
+    : Q.opts.map((o, i) => `<div class="qz-e">${mark(i)}<input type="text" class="qzo" data-i="${i}" value="${esc(o)}" placeholder="Alternativa ${ltr(i)}" aria-label="Alternativa ${ltr(i)}" maxlength="80" autocomplete="off"></div>`).join('')}</div>`;
+  h += `<label class="fld">Explicação (opcional)<input type="text" id="qzE" value="${esc(Q.explain)}" maxlength="500" placeholder="Aparece depois que a pessoa responde" autocomplete="off"></label>
+    <div class="qz-n"><span class="lbl">Nível (opcional)</span>${Object.entries(LV).map(([k, l]) => `<button type="button" class="chip ${Q.level === k ? 'on' : ''}" data-a="qzLv" data-k="${k}" aria-pressed="${Q.level === k}">${l}</button>`).join('')}</div>`;
+  return h;
+}
+// Confere e monta o quiz para enviar. Devolve a mensagem do que falta, se faltar.
+async function quizData(fd) {
+  const Q = nv.qz; let o, text, z, f = null;
+  if (Q.ready) {
+    const it = Q.item; if (!it) return 'Espere a pergunta carregar.';
+    o = it.options; text = it.q; z = { kind: it.kind, level: it.level, answer: it.answer, explain: it.explain, ref: it.id };
+    if (it.img) { const r = await fetch(it.img); if (!r.ok) throw new Error('Não foi possível carregar a imagem. Tente de novo.'); f = new File([await r.blob()], 'quiz.webp', { type: 'image/webp' }); }
+  } else {
+    const vf = Q.kind === 'vf', all = vf ? ['Verdadeiro', 'Falso'] : Q.opts.map(s => s.trim()), keep = all.map((s, i) => i).filter(i => all[i]);
+    o = keep.map(i => all[i]); text = Q.kind === 'pistas' ? Q.clues.map(s => s.trim()).filter(Boolean).join('\n') : $('#txt').value.trim();
+    if (Q.kind === 'foto' && !nv.file) return 'Escolha uma foto.';
+    if (Q.kind === 'foto' && !text) text = 'Que estrutura é essa?';
+    if (!text) return Q.kind === 'pistas' ? 'Escreva pelo menos uma pista.' : 'Escreva a pergunta.';
+    if (o.length < 2) return 'Escreva pelo menos 2 alternativas.';
+    if (Q.ans === null || !all[Q.ans]) return 'Toque no ✓ da resposta certa.';
+    z = { kind: Q.kind, level: Q.level, answer: keep.indexOf(Q.ans), explain: Q.explain.trim() };
+    if (Q.kind === 'foto') f = nv.file;
+  }
+  fd.set('text', text); fd.append('options', JSON.stringify(o)); fd.append('quiz', JSON.stringify(z)); if (f) fd.append('file', f);
+  return '';
+}
+const TY = [['text', 'Texto', 'text'], ['photo', 'Foto', 'image'], ['file', 'Arquivo', 'file'], ['poll', 'Enquete', 'poll'], ['quiz', 'Quiz', 'help']];
 function rNovo() {
   $('#types').innerHTML = TY.map(t => `<button type="button" class="${nv.type === t[0] ? 'on' : ''}" data-a="ty" data-k="${t[0]}" aria-pressed="${nv.type === t[0]}">${ic(t[2])}${t[1]}</button>`).join('');
-  $('#txtL').textContent = nv.type === 'poll' ? 'Pergunta da enquete' : 'Texto';
+  const Q = nv.type === 'quiz' ? nv.qz : null;
+  $('#txtL').textContent = nv.type === 'poll' ? 'Pergunta da enquete' : Q ? (Q.kind === 'vf' ? 'Afirmação' : 'Pergunta') : 'Texto';
+  $('#txt').placeholder = !Q ? 'Escreva aqui…' : Q.kind === 'vf' ? 'Ex.: O baço fica do lado esquerdo.' : Q.kind === 'foto' ? 'Que estrutura é essa?' : 'Ex.: Qual nervo inerva o diafragma?';
+  $('#txt').parentElement.hidden = !!Q && (Q.ready || Q.kind === 'pistas');
+  $('#prev').parentElement.hidden = !!Q;
+  $('#qzK').hidden = !Q; $('#qzK').innerHTML = Q ? qzKinds(Q) : '';
   let x = '';
   if (nv.type === 'photo') x = `<label class="drop">${nv.preview ? `<img src="${nv.preview}" alt="Prévia da foto">` : ic('image', 32)}<span>${nv.preview ? 'Toque para trocar a foto' : 'Toque para escolher uma foto'}</span><input type="file" id="nvImg" accept="image/jpeg,image/png,image/webp,image/gif"></label>`;
   if (nv.type === 'file') x = `<label class="drop">${nv.file ? fileH({ name: nv.file.name, size: nv.file.size }, false) : ic('file', 32)}<span>${nv.file ? 'Toque para trocar o arquivo' : `PDF, Word, PowerPoint ou Excel, até ${CFG.maxFileMb} MB`}</span><input type="file" id="nvFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></label>`;
   if (nv.type === 'poll') x = `<div class="opts">${nv.opts.map((o, i) => `<label class="fld">Opção ${i + 1}<input type="text" class="opt" data-i="${i}" value="${esc(o)}" placeholder="Escreva a opção" maxlength="80"></label>`).join('')}${nv.opts.length < 6 ? '<button type="button" class="btn gh" data-a="addopt">Adicionar opção</button>' : ''}</div>`;
+  if (Q) x = `<div class="qz-f">${qzForm()}</div>`;
   $('#extra').innerHTML = x;
   $('#facS').textContent = ME.faculty ? `Aparece “Anônimo · ${ME.faculty}”.` : 'Você não informou faculdade no perfil.';
   rPrev();
@@ -324,7 +426,7 @@ function rPrev() {
   const w = whoH(an ? { anon: 1, anon_faculty: sf ? ME.faculty : '' } : { author: ME });
   $('#prev').innerHTML = `<div class="ph">${w.img}<div class="pm"><div class="pn">${w.name}</div><div class="ps">${w.sub} · agora</div></div></div>`;
 }
-function resetNovo() { $('#txt').value = ''; nv.type = 'text'; nv.file = null; nv.preview = ''; nv.opts = ['', '']; $('#anon').checked = false; $('#cmOk').checked = true; $('#showFac').checked = true; }
+function resetNovo() { $('#txt').value = ''; nv.type = 'text'; nv.file = null; nv.preview = ''; nv.opts = ['', '']; nv.qz = newQz(); $('#anon').checked = false; $('#cmOk').checked = true; $('#showFac').checked = true; }
 async function publish() {
   const fd = new FormData();
   fd.append('type', nv.type); fd.append('text', $('#txt').value.trim());
@@ -334,6 +436,7 @@ async function publish() {
   if ((nv.type === 'photo' || nv.type === 'file') && nv.file) fd.append('file', nv.file);
   const b = $('#pubB'); if (b.disabled) return; b.disabled = true; b.textContent = 'Enviando…';
   try {
+    if (nv.type === 'quiz') { const miss = await quizData(fd); if (miss) { toast(miss); return; } }
     const an = $('#anon').checked;
     await api('POST', '/posts', fd);
     resetNovo(); feedLoaded = false; SCRL.delete('#feed'); go('feed'); toast(an ? 'Publicado como anônimo' : 'Publicado');
@@ -463,7 +566,7 @@ async function rProf(id) {
     const sr = d.seller_rating || { count: 0 }, mats = d.listings || [];
     const u = d.user;
     const TB = ['linear-gradient(140deg,#efe4ff,#ffd9ea)', 'linear-gradient(140deg,#ffe3f0,#fff)', 'linear-gradient(140deg,#dcd0ff,#f6efff)', 'linear-gradient(140deg,#ffd2e6,#ead9ff)'];
-    const ik = { file: 'file', poll: 'poll', text: 'text', photo: 'image' };
+    const ik = { file: 'file', poll: 'poll', text: 'text', photo: 'image', quiz: 'help' };
     const tiles = list.map((q, i) => { PC.set(q.id, q); return q.hidden ? `<a class="tile" href="#post/${q.id}" style="background:var(--lil)">${ic('eyeoff', 20)}<span>Ocultada</span></a>`
       : q.type === 'photo' && q.file ? `<a class="tile ph" href="#post/${q.id}"><img src="${esc(q.file.url)}" alt="" loading="lazy"></a>`
         : `<a class="tile" href="#post/${q.id}" style="background:${TB[i % 4]}">${ic(ik[q.type], 20)}<span>${esc(q.text || (q.file ? q.file.name : ''))}</span></a>`; }).join('');
@@ -1183,6 +1286,8 @@ document.addEventListener('click', e => {
   case 'vote': { if (!q || !q.poll) break; const o = +b.dataset.o, P = q.poll; if (P.my_vote === o) break;
     const n = Object.assign({}, q, { poll: { my_vote: o, total: P.total + (P.my_vote === null ? 1 : 0), options: P.options.map(x => Object.assign({}, x, { votes: x.votes + (x.id === o ? 1 : 0) - (x.id === P.my_vote ? 1 : 0) })) } });
     optimistic(q, n, '', () => api('POST', `/posts/${id}/vote`, { option_id: o })); break; }
+  case 'answer': if (q && q.quiz) answer(q, +b.dataset.o, b); break;
+  case 'qzClue': if (q) { clues.set(q.id, (clues.get(q.id) || 1) + 1); reActs(q); } break;
   case 'cmt': if (q) cmSheet(q); break;
   case 'cmDel': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); cmSheet(n); }, b); break;
   case 'msg': if (!q) break; if (q.anon) toast('Publicações anônimas não recebem mensagens'); else if (q.mine) toast('Esta publicação é sua'); else act(() => openChatWith(q.author.id), b); break;
@@ -1204,6 +1309,13 @@ document.addEventListener('click', e => {
   case 'mDel': act(async () => { await api('DELETE', '/messages/' + id); close(); const el = document.querySelector(`[data-m="${id}"]`); if (el) el.remove(); toast('Mensagem apagada'); }, b); break;
   case 'ty': nv.type = b.dataset.k; nv.file = null; nv.preview = ''; rNovo(); break;
   case 'addopt': nv.opts.push(''); rNovo(); break;
+  case 'qzK': nv.qz.kind = b.dataset.k; nv.qz.ans = null; rNovo(); break;
+  case 'qzNext': if (QB) { pickQz(); rNovo(); } break;
+  case 'qzRetry': qbErr = false; rNovo(); break;
+  case 'qzOwn': nv.qz.ready = false; rNovo(); break;
+  case 'qzReady': nv.qz.ready = true; rNovo(); break;
+  case 'qzAns': nv.qz.ans = +b.dataset.i; document.querySelectorAll('.qz-ok').forEach(x => { const on = +x.dataset.i === nv.qz.ans; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
+  case 'qzLv': nv.qz.level = nv.qz.level === b.dataset.k ? '' : b.dataset.k; rNovo(); break;
   case 'pub': publish(); break;
   case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;
   case 'saved': pfTab = 's'; $('#pfC').dataset.u = ''; go('perfil'); break;
@@ -1301,6 +1413,9 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.classList.contains('opt')) nv.opts[+t.dataset.i] = t.value;
+  if (t.classList.contains('qzo')) nv.qz.opts[+t.dataset.i] = t.value;
+  if (t.classList.contains('qzc')) nv.qz.clues[+t.dataset.i] = t.value;
+  if (t.id === 'qzE') nv.qz.explain = t.value;
   if (t.id === 'lim') $('#limV').textContent = t.value;
   if (t.id === 'cs') drawChats();
   if (t.id === 'bq') { clearTimeout(bqT); bqT = setTimeout(rBuscar, 250); }

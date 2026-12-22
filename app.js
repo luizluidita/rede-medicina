@@ -185,7 +185,7 @@ const picks = new Map(); // alternativa marcada e ainda não enviada, por quiz
 const ltr = i => 'ABCDEF'[i];
 const qzTag = (k, lv) => `<div class="qz-t"><span>${ic('help', 15)}${k === 'pistas' ? 'Quem sou eu?' : 'Quiz'}</span>${LV[lv] ? `<em>Dificuldade ${LV[lv].toLowerCase()}</em>` : ''}</div>`;
 const clueH = (l, n) => `<ol class="qz-p">${l.slice(0, n).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
-const brief = q => q.quiz && q.quiz.kind === 'pistas' ? 'Quem sou eu? ' + (lines(q.text)[0] || '') : q.text; // fora do post, só a primeira pista
+const brief = q => q.quiz && q.quiz.kind === 'pistas' ? 'Quem sou eu? ' + (lines(q.text)[0] || '') : String(q.text || '').trim().replace(/([.!?:;,…])?\s*\n\s*/g, (m, p) => p ? p + ' ' : ' · '); // fora do post, só a primeira pista
 const lines = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
 const leftT = Z => { const m = Math.max(1, Math.ceil((Z.until - Date.now()) / 60000)); return m < 60 ? `${m} min` : m < 1440 && m % 60 && m < 360 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 60)} h`; };
 function quizH(q) {
@@ -252,7 +252,7 @@ setInterval(qzTick, 5000);
 function whoH(q, s = 44) {
   if (q.anon) return { img: anonAv(s), name: '<b>Anônimo</b>', sub: q.anon_faculty ? esc(q.anon_faculty) : 'Faculdade oculta' };
   const u = q.author;
-  return { img: `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, s)}</a>`, name: `<a href="#perfil/${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified ? badge() : ''}`, sub: '@' + esc(u.username) + (u.faculty ? ' · ' + esc(u.faculty) : '') };
+  return { img: `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, s)}</a>`, name: `<a href="#perfil/${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified ? badge() : ''}`, sub: `<span class="us">@${esc(u.username)}</span>` + (u.faculty ? `<span class="fx"> · ${esc(u.faculty)}</span>` : '') };
 }
 function actsH(q) {
   const lock = !q.comments_open;
@@ -391,21 +391,31 @@ const goneH = e => empty('Publicação indisponível', esc(e.message), 'eyeoff',
 let poReq = 0;
 async function rPost(id) {
   const n = ++poReq, C = $('#postC'), c = PC.get(+id); C.innerHTML = c ? postH(c) : skel('post', 1);
-  try { const q = await api('GET', '/posts/' + id); if (n === poReq && ME) C.innerHTML = postH(keepQz(q)); }
+  try {
+    const q = keepQz(await api('GET', '/posts/' + id)); if (n !== poReq || !ME) return;
+    C.innerHTML = postH(q) + (q.hidden ? '' : `<div class="cms" id="poCm" data-id="${q.id}"></div>`);
+    if (q.hidden) return;
+    const l = await api('GET', `/posts/${id}/comments`).catch(() => null), po = $('#poCm'); // sem os comentários, a publicação continua na tela
+    if (l && po && !po.innerHTML && n === poReq && ME) { po.innerHTML = cmItems(q, l); seenAsk(q); }
+  }
   catch (e) { if (n !== poReq || !ME) return; if (/não encontrada/.test(e.message)) C.innerHTML = goneH(e); else if (c) fail(e); else C.innerHTML = errH(e); }
 }
 
 // ---------- Comentários ----------
+// del: mostra "apagar" a quem pode (na folha; na tela da publicação a lista é só para ler)
+const cmItems = (q, list, del) => list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : `<a href="#perfil/${c.author.id}">${esc(c.author.name)}</a>`}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${c.author && c.author.semester ? `<span class="sem">${esc(c.author.semester)}</span> · ` : ''}${rel(c.created_at)}</small>${del && (c.mine || q.mine || ME.role !== 'user') ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${esc(c.text)}</p></div></div>`).join('');
+const seenAsk = q => { // quem perguntou acabou de ver as respostas
+  if (!q.new_answers) return q;
+  NEWS.ask_new = Math.max(0, (NEWS.ask_new || 0) - q.new_answers); paintNews(); q = Object.assign({}, q, { new_answers: 0 }); PC.set(q.id, q); return q;
+};
 async function cmSheet(q) {
   const T = q.ask ? 'Respostas' : 'Comentários';
   if (!sh.querySelector('#cmF')) sheet(`<h3>${T}</h3><span class="ldr"></span>`);
   const n = ++cmReq; let list = [];
   try { list = await api('GET', `/posts/${q.id}/comments`); if (n !== cmReq || !ME) return; } catch (e) { if (n !== cmReq) return; sheet(`<h3>${T}</h3><p class="mut">${esc(e.message)}</p>`); return; }
-  if (q.new_answers) { // quem perguntou acabou de ver as respostas
-    NEWS.ask_new = Math.max(0, (NEWS.ask_new || 0) - q.new_answers); paintNews(); q = Object.assign({}, q, { new_answers: 0 }); PC.set(q.id, q);
-  }
-  const canDel = c => c.mine || q.mine || (ME.role !== 'user');
-  const lh = list.length ? `<div class="cms" id="cmsL">${list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : `<a href="#perfil/${c.author.id}">${esc(c.author.name)}</a>`}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${c.author && c.author.semester ? `<span class="sem">${esc(c.author.semester)}</span> · ` : ''}${rel(c.created_at)}</small>${canDel(c) ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${esc(c.text)}</p></div></div>`).join('')}</div>` : `<p class="mut">${q.ask ? (q.mine ? 'Ninguém respondeu ainda. Quando alguém responder, aparece um número na aba Veteranos.' : 'Ninguém respondeu ainda. Já passou por isso? Conte como foi.') : q.comments_open ? 'Nenhum comentário ainda. Comece a conversa.' : 'Nenhum comentário.'}</p>`;
+  q = seenAsk(q);
+  const po = $('#poCm'); if (po && +po.dataset.id === q.id) po.innerHTML = cmItems(q, list); // a tela da publicação acompanha
+  const lh = list.length ? `<div class="cms" id="cmsL">${cmItems(q, list, true)}</div>` : `<p class="mut">${q.ask ? (q.mine ? 'Ninguém respondeu ainda. Quando alguém responder, aparece um número na aba Veteranos.' : 'Ninguém respondeu ainda. Já passou por isso? Conte como foi.') : q.comments_open ? 'Nenhum comentário ainda. Comece a conversa.' : 'Nenhum comentário.'}</p>`;
   const lockMsg = q.quiz && !q.quiz.ended ? (q.quiz.will_open ? `Para ninguém dar spoiler, os comentários abrem quando o quiz terminar, em <span class="qz-left">${leftT(q.quiz)}</span>.` : 'O autor travou os comentários desta publicação.') : q.anon && !q.comments_open ? 'Publicação anônima: comentários desativados.' : 'O autor travou os comentários desta publicação.';
   const ph = q.ask ? 'Escreva uma resposta' : 'Escreva um comentário';
   sheet(`<h3>${T}</h3>${!q.comments_open ? `<div class="lockd"${q.quiz && !q.quiz.ended ? ` data-cm="${q.id}"` : ''}>${ic('lockc', 20)}<span>${lockMsg}</span></div>` : ''}${lh}${q.comments_open ? `<form class="cmf" id="cmF"><input type="text" id="cmI" placeholder="${ph}" aria-label="${ph}" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>` : ''}`, '#cmI');
@@ -435,8 +445,8 @@ async function rRank() {
     const l = await api('GET', '/ranking?period=' + rk); if (n !== rkReq || !ME) return;
     L.innerHTML = l.length ? l.map((q, i) => {
       PC.set(q.id, q);
-      const w = whoH(q, 28), pc = Math.round(q.up / ((q.up + q.dn) || 1) * 100);
-      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(brief(q) || (q.type === 'photo' ? 'Foto' : q.file ? q.file.name : ''))}</p></a><div class="bar"><i style="width:${pc}%"></i></div><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei · ${pc}% acharam útil</small></div></li>`;
+      const w = whoH(q, 28);
+      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(brief(q) || (q.type === 'photo' ? 'Foto' : q.file ? q.file.name : ''))}</p></a><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei</small></div></li>`;
     }).join('') : `<li class="plain">${empty('Ainda sem ranking neste período', 'Os posts com mais Gostei (menos Não gostei) aparecem aqui.', 'up')}</li>`;
   } catch (e) { if (n === rkReq) L.innerHTML = `<li class="plain">${errH(e)}</li>`; }
 }
@@ -451,8 +461,8 @@ async function rTurma(quiet) { // quiet: atualiza sem piscar a tela
     const num = tu === 'top';
     const you = tu !== 'top' ? `<div class="you">${ic(ME.show_online ? 'users' : 'eyeoff', 20)}<div>${ME.show_online ? 'Você aparece como <b>online</b> para os outros estudantes.' : 'Seu status online está <b>oculto</b>. Você também não vê quando os outros foram vistos por último.'}</div><a href="#ajustes">Mudar</a></div>` : '';
     const l = d.users;
-    L.innerHTML = you + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
-      : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users'));
+    L.innerHTML = (ME.show_online ? '' : you) + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence && tu !== 'online' ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
+      : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users')) + (ME.show_online ? you : '');
   } catch (e) { if (n === tuReq && !quiet) L.innerHTML = errH(e); }
 }
 // Quem está online muda o tempo todo: confere de novo a cada minuto e quando a pessoa volta ao app.
@@ -494,7 +504,7 @@ async function qzlMore(b) {
 let vt = 'all', vtReq = 0, vtLast = '';
 const vtRow = q => {
   PC.set(q.id, q); const who = q.mine ? 'Sua pergunta' + (q.anon ? ' anônima' : '') : q.anon ? 'Anônimo' : [q.author.name.split(' ')[0], q.author.semester].filter(Boolean).map(esc).join(' · ');
-  return `<a class="mq" href="#post/${q.id}"><span class="mq-i ${q.answers ? 'ok' : ''}">${ic(q.answers ? 'chat' : 'help', 20)}</span><span><b>${esc(q.text)}</b><small>${who} · ${rel(q.created_at)} · ${q.answers ? ansN(q.answers) : 'sem resposta'}</small></span>${q.new_answers ? `<i class="un" aria-label="${q.new_answers} novas">${q.new_answers > 9 ? '9+' : q.new_answers}</i>` : ''}</a>`;
+  return `<a class="mq" href="#post/${q.id}"><span class="mq-i ${q.answers ? 'ok' : ''}">${ic(q.answers ? 'chat' : 'help', 20)}</span><span><b>${esc(brief(q))}</b><small>${who} · ${rel(q.created_at)} · ${q.answers ? ansN(q.answers) : 'sem resposta'}</small></span>${q.new_answers ? `<i class="un" aria-label="${q.new_answers} novas">${q.new_answers > 9 ? '9+' : q.new_answers}</i>` : ''}</a>`;
 };
 const vtUrl = b => `/asks?filter=${vt}&q=${encodeURIComponent($('#vq').value.trim())}${b ? '&before=' + b : ''}`;
 const vtMoreB = d => (d.more ? `<button class="btn gh sm more" data-a="vtMore" data-last="${d.posts[d.posts.length - 1].id}">Carregar mais</button>` : '');
@@ -831,7 +841,7 @@ function rEditar() {
     <label class="fld">Faculdade<select id="edF2">${facOpts(ME.faculty)}</select><small class="mut">Aparece nas suas publicações. Em post anônimo você escolhe se mostra.</small></label>
     <label class="fld">Semestre (opcional)<input id="edS" maxlength="30" value="${esc(ME.semester)}" placeholder="Ex.: 5º semestre"></label>
     <label class="fld">Bio<textarea id="edB" maxlength="300" style="min-height:90px">${esc(ME.bio)}</textarea></label>
-    <button class="btn w" type="submit">Salvar</button>`;
+    <button type="submit" hidden></button>`;
 }
 const facOpts = sel => `<option value="">Prefiro não informar</option>` + CFG.faculties.map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('') + (sel && !CFG.faculties.includes(sel) ? `<option selected>${esc(sel)}</option>` : '');
 async function saveProf() {
@@ -1008,7 +1018,7 @@ function rSelo() {
   const st = [['Faça o pedido aqui', v || p ? 'Pedido enviado.' : 'Um toque no botão abaixo.'], ['Envie seus documentos por e-mail', 'Carteirinha de estudante ou comprovante de matrícula, e um documento com foto.'], ['A administração analisa', 'Conferência manual, normalmente em poucos dias.'], ['Selo liberado', 'O selo aparece ao lado do seu nome em todo o app.']];
   const done = v ? 4 : p ? 1 : 0;
   $('#seloC').innerHTML = `<div class="seal">${badge(64)}<h3>${v ? 'Seu perfil é verificado' : 'Mostre que você é estudante de verdade'}</h3><p class="mut">Perfis verificados passam mais confiança nos resumos e provas que compartilham.</p></div>
-  <ol class="steps">${st.map((s, i) => `<li class="${i < done ? 'ok' : ''}"><i>${i < done ? ic('check', 16) : i + 1}</i><div><b>${s[0]}</b><span>${s[1]}</span></div></li>`).join('')}</ol>
+  ${v ? '' : `<ol class="steps">${st.map((s, i) => `<li class="${i < done ? 'ok' : ''}"><i>${i < done ? ic('check', 16) : i + 1}</i><div><b>${s[0]}</b><span>${s[1]}</span></div></li>`).join('')}</ol>`}
   ${v ? '' : p ? `<div class="box"><div class="row">${ic('mail')}<div><b>Envie para ${esc(CFG.verifyEmail)}</b><small>Use o e-mail da sua conta (${esc(ME.email)}) no assunto.</small></div></div></div><button class="btn gh w" data-a="selo0">Cancelar pedido</button>`
     : `${ME.verify_status === 'rejected' ? '<p class="err">Seu último pedido foi recusado. Você pode pedir de novo com outros documentos.</p>' : ''}<button class="btn w" data-a="selo1">Pedir selo de verificado</button>`}`;
 }
@@ -1598,7 +1608,8 @@ document.addEventListener('click', e => {
   case 'answer': if (q && q.quiz) answer(q, b); break;
   case 'qzClue': if (q) { clues.set(q.id, (clues.get(q.id) || 1) + 1); reActs(q); } break;
   case 'cmt': if (q) cmSheet(q); break;
-  case 'cmDel': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); cmSheet(n); }, b); break;
+  case 'cmDel': sheet(`<h3>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-a="cmDelOk" data-id="${id}" data-p="${b.dataset.p}">Apagar</button><button class="btn gh w" data-a="cmt" data-id="${b.dataset.p}">Cancelar</button>`); break;
+  case 'cmDelOk': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); cmSheet(n); }, b); break;
   case 'msg': if (!q) break; if (q.anon) toast('Publicações anônimas não recebem mensagens'); else if (q.mine) toast('Esta publicação é sua'); else act(() => openChatWith(q.author.id), b); break;
   case 'chatWith': act(() => openChatWith(id), b); break;
   case 'more': if (!q) break; sheet(`<h3>Publicação</h3>${q.mine && !(q.quiz && !q.quiz.ended) ? `<button class="rad" data-a="lock" data-id="${id}">${ic('lockc')}${q.comments_open ? 'Travar comentários' : 'Abrir comentários'}</button>` : ''}<button class="rad" data-a="save" data-id="${id}">${ic('bookmark')}${q.saved ? 'Tirar dos salvos' : 'Salvar publicação'}</button><button class="rad" data-a="link" data-id="${id}">${ic('clip')}Copiar link</button>${q.mine ? `<button class="rad red" data-a="delPost" data-id="${id}">${ic('trash')}Apagar publicação</button>` : `<button class="rad red" data-a="rep" data-id="${id}">${ic('flag')}Denunciar</button>`}`); break;

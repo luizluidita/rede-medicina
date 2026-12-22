@@ -74,7 +74,7 @@ declare z record; v record; autor uuid; k int := 0;
 begin
   for z in select * from demo.quiz_fila f where not exists (select 1 from public.posts where quiz_ref = f.ref) order by ordem limit n loop
     select id into autor from demo.alunos
-      where regexp_replace(semester, '\D', '', 'g')::int >= case z.j->'quiz'->>'level' when 'dificil' then 7 when 'media' then 4 else 1 end
+      where nullif(regexp_replace(semester, '\D', '', 'g'), '')::int >= case z.j->'quiz'->>'level' when 'dificil' then 7 when 'media' then 4 else 1 end
       order by (select count(*) from public.posts p where p.user_id = demo.alunos.id and p.type = 'quiz'), random() limit 1;
     perform set_config('request.jwt.claims', jsonb_build_object('sub', autor)::text, true);
     perform public.create_post(z.j); k := k + 1;

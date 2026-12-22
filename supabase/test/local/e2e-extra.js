@@ -87,7 +87,7 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await diego.goto(URL + '#loja/vendas'); await diego.waitForSelector('#shL .orw'); await shot(diego, 'k-vendas');
   await diego.locator('#shL .orw[href^="#material/"]').first().click(); await diego.waitForSelector('#mtB [data-a="lPause"]'); await shot(diego, 'l-meu-anuncio');
   await diego.click('#mtB a[href^="#anunciar/"]'); await diego.waitForSelector('#anTi'); assert.ok((await diego.inputValue('#anTi')).includes('Monitoria'));
-  await diego.fill('#anPr', '90000'); await diego.click('#anB2'); await diego.waitForSelector('#mtC:has-text("Gs. 90.000")');
+  await diego.fill('#anPr', '90'); await diego.click('#anB2'); await diego.waitForSelector('#mtC:has-text("R$ 90,00")');
   await diego.click('#mtB [data-a="lPause"]'); await diego.waitForSelector('#mtC:has-text("Pausado")');
   await diego.click('#mtB [data-a="lPause"]'); await diego.waitForFunction(() => !/Pausado/.test(document.querySelector('#mtC').textContent));
   S('outras telas');

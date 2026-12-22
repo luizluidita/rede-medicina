@@ -589,7 +589,8 @@ begin
     'shop_orders', (select count(*) from orders where seller_id = me.id and status = 'pending' and payment_method = 'direct'),
     'shop_released', (select count(*) from orders where buyer_id = me.id and status = 'released' and not buyer_seen),
     'shop_sold', (select count(*) from orders where seller_id = me.id and status = 'released' and not seller_seen),
-    'wallet_news', (select count(*) from payouts where user_id = me.id and not user_seen));
+    'wallet_news', (select count(*) from payouts where user_id = me.id and not user_seen),
+    'notices', _notices_new(me.id));
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -776,6 +777,7 @@ create or replace function public.list_comments(p_id bigint) returns jsonb langu
 declare me profiles := _me(); p posts := _get_post(p_id);
 begin
   if p.hidden then perform _fail('Publicação ocultada.'); end if;
+  if p.user_id = me.id then update notices set seen = true where user_id = me.id and kind = 'comment' and ref = p.id and not seen; end if;
   if p.ask and p.user_id = me.id then -- quem perguntou abriu as respostas: deixam de ser novas
     update posts set ask_seen = greatest(ask_seen, coalesce((select max(id) from comments where post_id = p.id), 0)) where id = p.id;
   end if;
@@ -1895,6 +1897,277 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- Notificações
+--  * No app (sino do Início): uma linha por assunto (publicação, pedido, saque,
+--    selo). O texto é montado na hora de ler, então comentário apagado ou
+--    curtida desfeita some sozinho. Mensagens do chat não entram na lista,
+--    porque já têm o número em Mensagens.
+--  * No celular (Web Push): quem ativa registra o aparelho em push_subs. O aviso
+--    entra em push_queue e a Edge Function "avisos" é chamada (pg_net) para enviar.
+--  * O aviso do celular aparece na tela bloqueada: nunca leva o texto da mensagem,
+--    nem revela publicação ou anúncio anônimo.
+-- ---------------------------------------------------------------------
+do $$ begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_net') then create extension if not exists pg_net; end if;
+end $$;
+create table if not exists public.notices (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  kind text not null check (kind in ('comment','like','order','payout','seal')),
+  ref bigint not null default 0,     -- publicação, pedido ou saque
+  since bigint not null,             -- conta comentários e curtidas a partir daqui
+  seen boolean not null default false,
+  updated_at bigint not null,
+  unique (user_id, kind, ref)
+);
+create index if not exists notices_user on public.notices(user_id, updated_at desc);
+create table if not exists public.push_subs (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  created_at bigint not null
+);
+create index if not exists push_subs_user on public.push_subs(user_id);
+create table if not exists public.push_queue (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  title text not null, body text not null, url text not null, tag text not null,
+  created_at bigint not null
+);
+do $$
+declare t text;
+begin
+  foreach t in array array['notices','push_subs','push_queue'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+  end loop;
+end $$;
+
+-- Põe um aviso na fila do celular. Sem aparelho registrado, não faz nada.
+create or replace function public._push(p_user uuid, p_title text, p_body text, p_url text, p_tag text) returns void language plpgsql security definer set search_path = public as $$
+declare v_url text := (select value from settings where key = 'push_url');
+begin
+  if v_url is null or not exists(select 1 from push_subs s join profiles u on u.id = s.user_id where s.user_id = p_user and not u.banned) then return; end if;
+  insert into push_queue(user_id, title, body, url, tag, created_at) values (p_user, left(p_title, 120), left(p_body, 160), p_url, p_tag, _now());
+  begin perform net.http_post(url := v_url, body := '{}'::jsonb, timeout_milliseconds := 10000);
+  exception when others then raise warning 'push: %', sqlerrm; end; -- fica na fila e sai junto com o próximo
+end $$;
+
+-- Cria ou renova a linha do sino. Devolve true se vale avisar no celular
+-- (primeira novidade desde que a pessoa olhou, ou mais de 1 hora depois da última).
+create or replace function public._notify(p_user uuid, p_kind text, p_ref bigint, p_at bigint) returns boolean language plpgsql security definer set search_path = public as $$
+declare old notices;
+begin
+  select * into old from notices where user_id = p_user and kind = p_kind and ref = p_ref for update;
+  insert into notices(user_id, kind, ref, since, updated_at) values (p_user, p_kind, p_ref, p_at, p_at)
+  on conflict (user_id, kind, ref) do update set since = case when notices.seen then excluded.since else notices.since end, seen = false, updated_at = excluded.updated_at;
+  return old.id is null or old.seen or old.updated_at < p_at - 3600000;
+end $$;
+
+-- Gatilhos. Um erro no aviso nunca pode impedir o comentário, a mensagem ou a venda.
+create or replace function public._on_comment() returns trigger language plpgsql security definer set search_path = public as $$
+declare p posts; who text;
+begin
+  select * into p from posts where id = new.post_id;
+  if p.user_id = new.user_id or p.removed or p.hidden then return null; end if;
+  if _notify(p.user_id, 'comment', p.id, new.created_at) then
+    select name into who from profiles where id = new.user_id;
+    if p.anon then perform _push(p.user_id, case when p.ask then 'Nova resposta' else 'Novo comentário' end, 'Toque para ver no app.', 'post/' || p.id, 'p' || p.id);
+    else perform _push(p.user_id, who || case when p.ask then ' respondeu sua pergunta' else ' comentou na sua publicação' end, new.text, 'post/' || p.id, 'p' || p.id); end if;
+  end if;
+  return null;
+exception when others then raise warning 'aviso: %', sqlerrm; return null;
+end $$;
+create or replace trigger m_notice after insert on public.comments for each row execute function public._on_comment();
+
+create or replace function public._on_like() returns trigger language plpgsql security definer set search_path = public as $$
+declare p posts;
+begin
+  select * into p from posts where id = new.post_id;
+  if p.user_id <> new.user_id and not p.removed and not p.hidden then perform _notify(p.user_id, 'like', p.id, new.created_at); end if; -- só no sino, sem tocar o celular
+  return null;
+exception when others then raise warning 'aviso: %', sqlerrm; return null;
+end $$;
+create or replace trigger m_notice after insert on public.reactions for each row when (new.value = 1) execute function public._on_like();
+create or replace trigger m_notice_up after update on public.reactions for each row when (new.value = 1 and old.value <> 1) execute function public._on_like();
+
+create or replace function public._on_message() returns trigger language plpgsql security definer set search_path = public as $$
+declare c conversations; me profiles;
+begin
+  select * into c from conversations where id = new.conv_id;
+  select * into me from profiles where id = case when c.a_id = new.sender_id then c.b_id else c.a_id end;
+  perform _push(me.id, _conv_other(c, me)->>'name', case when new.file_path is null then 'Enviou uma mensagem para você' when new.file_mime like 'image/%' then 'Enviou uma foto para você' else 'Enviou um arquivo para você' end,
+    'conversa/' || c.id, 'c' || c.id);
+  return null;
+exception when others then raise warning 'aviso: %', sqlerrm; return null;
+end $$;
+create or replace trigger m_notice after insert on public.messages for each row when (new.kind = 'msg') execute function public._on_message();
+
+-- Texto de uma linha do sino; null quando não há mais o que mostrar.
+create or replace function public._notice(n public.notices) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare p posts; o orders; l listings; po payouts; u profiles; c int; who text; txt text; sub text := ''; url text; pic text; ic text;
+begin
+  if n.kind in ('comment','like') then
+    select * into p from posts where id = n.ref and not removed and not hidden;
+    if p.id is null then return null; end if;
+    url := 'post/' || p.id; sub := left(regexp_replace(p.text, '\s+', ' ', 'g'), 90);
+    if n.kind = 'like' then
+      select count(*) into c from reactions where post_id = p.id and value = 1 and user_id <> p.user_id and created_at >= n.since;
+      if c = 0 then return null; end if;
+      ic := 'up'; who := c || case when c = 1 then ' pessoa' else ' pessoas' end;
+      txt := (case when c = 1 then 'gostou' else 'gostaram' end) || case when p.ask then ' da sua pergunta' else ' da sua publicação' end;
+    else
+      select count(distinct user_id) into c from comments where post_id = p.id and not removed and user_id <> p.user_id and created_at >= n.since;
+      if c = 0 then return null; end if;
+      select x.* into u from comments k join profiles x on x.id = k.user_id where k.post_id = p.id and not k.removed and k.user_id <> p.user_id order by k.id desc limit 1;
+      ic := 'chat'; who := u.name || case when c = 2 then ' e mais 1 pessoa' when c > 2 then ' e mais ' || (c - 1) || ' pessoas' else '' end;
+      txt := case when p.ask then case when c = 1 then 'respondeu sua pergunta' else 'responderam sua pergunta' end
+        else case when c = 1 then 'comentou na sua publicação' else 'comentaram na sua publicação' end end;
+    end if;
+    if p.anon then txt := txt || ' anônima'; end if;
+  elsif n.kind = 'order' then
+    select * into o from orders where id = n.ref;
+    select * into l from listings where id = o.listing_id;
+    if l.id is null then return null; end if;
+    ic := 'bag'; sub := l.title;
+    if o.seller_id = n.user_id then
+      url := 'loja/vendas'; select * into u from profiles where id = o.buyer_id; who := u.name;
+      txt := case when o.status = 'pending' then 'quer comprar seu material' when o.status = 'released' then 'comprou seu material'
+        when o.cancelled_by = 'payment' then 'teve o pagamento estornado' when o.cancelled_by = 'buyer' then 'cancelou o pedido' end;
+    else -- quem compra nunca vê aqui o nome do vendedor, que pode ser anônimo
+      url := 'loja/compras';
+      if o.status = 'released' then who := case when l.category = 'monitoria' then 'Monitoria confirmada' else 'Acesso liberado' end; txt := '';
+      elsif o.status = 'cancelled' and o.cancelled_by <> 'buyer' then
+        who := case when o.cancelled_by = 'payment' then 'Pagamento estornado' else 'Pedido cancelado' end;
+        txt := case o.cancelled_by when 'seller' then 'pelo vendedor' when 'moderation' then 'pela moderação' else '' end;
+        url := 'material/' || l.id;
+      end if;
+    end if;
+    if txt is null then return null; end if;
+  elsif n.kind = 'payout' then
+    select * into po from payouts where id = n.ref;
+    if po.status is null or po.status not in ('paid','rejected') then return null; end if;
+    ic := 'wallet'; url := 'carteira'; who := 'Saque de ' || _brl(po.amount); txt := case when po.status = 'paid' then 'transferido' else 'recusado' end; sub := po.admin_note;
+  else
+    select * into u from profiles where id = n.user_id;
+    if not u.verified and u.verify_status <> 'rejected' then return null; end if;
+    ic := 'star'; url := 'selo'; who := 'Selo de verificado'; txt := case when u.verified then 'liberado' else 'recusado' end; u := null;
+  end if;
+  return jsonb_build_object('id', n.id, 'kind', n.kind, 'who', who, 'text', txt, 'sub', sub, 'url', url, 'icon', ic, 'at', n.updated_at, 'new', not n.seen,
+    'user', case when u.id is not null then jsonb_build_object('id', u.id, 'avatar', u.avatar_url) end);
+end $$;
+
+-- Pedido, saque e selo: o aviso do celular usa o mesmo texto do sino.
+create or replace function public._notify_push(p_user uuid, p_kind text, p_ref bigint) returns void language plpgsql security definer set search_path = public as $$
+declare n notices; j jsonb; hid boolean;
+begin
+  perform _notify(p_user, p_kind, p_ref, _now());
+  select * into n from notices where user_id = p_user and kind = p_kind and ref = p_ref;
+  j := _notice(n);
+  if j is null then update notices set seen = true where id = n.id; return; end if;
+  hid := p_kind = 'order' and exists(select 1 from orders o join listings l on l.id = o.listing_id where o.id = p_ref and o.seller_id = p_user and l.anon);
+  if hid then perform _push(p_user, 'Novidade em Materiais', 'Toque para ver no app.', j->>'url', p_kind || p_ref); return; end if; -- não mostra na tela bloqueada que o anúncio anônimo é dele
+  perform _push(p_user, btrim((j->>'who') || ' ' || (j->>'text')), j->>'sub', j->>'url', p_kind || p_ref);
+end $$;
+
+create or replace function public._on_order() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' then -- abriu Compras ou Vendas: já viu
+    if new.buyer_seen and not old.buyer_seen then update notices set seen = true where user_id = new.buyer_id and kind = 'order' and ref = new.id; end if;
+    if new.seller_seen and not old.seller_seen then update notices set seen = true where user_id = new.seller_id and kind = 'order' and ref = new.id; end if;
+  end if;
+  if new.status = 'pending' and new.payment_method = 'direct' and (tg_op = 'INSERT' or old.payment_method <> 'direct') then
+    perform _notify_push(new.seller_id, 'order', new.id);
+  elsif tg_op = 'UPDATE' and new.status <> old.status then
+    if new.status = 'released' then
+      perform _notify_push(new.buyer_id, 'order', new.id);
+      if new.payment_method <> 'direct' then perform _notify_push(new.seller_id, 'order', new.id);
+      else update notices set seen = true where user_id = new.seller_id and kind = 'order' and ref = new.id; end if;
+    elsif new.status = 'cancelled' then
+      if new.cancelled_by <> 'buyer' then perform _notify_push(new.buyer_id, 'order', new.id); end if;
+      if new.cancelled_by = 'payment' or (new.cancelled_by = 'buyer' and new.payment_method = 'direct') then perform _notify_push(new.seller_id, 'order', new.id); end if;
+    end if;
+  end if;
+  return null;
+exception when others then raise warning 'aviso: %', sqlerrm; return null;
+end $$;
+create or replace trigger m_notice after insert or update on public.orders for each row execute function public._on_order();
+
+create or replace function public._on_payout() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status <> old.status and new.status in ('paid','rejected') then perform _notify_push(new.user_id, 'payout', new.id);
+  elsif new.user_seen and not old.user_seen then update notices set seen = true where user_id = new.user_id and kind = 'payout' and ref = new.id; end if;
+  return null;
+exception when others then raise warning 'aviso: %', sqlerrm; return null;
+end $$;
+create or replace trigger m_notice after update on public.payouts for each row execute function public._on_payout();
+
+create or replace function public._on_seal() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform _notify_push(new.id, 'seal', 0); return null;
+exception when others then raise warning 'aviso: %', sqlerrm; return null;
+end $$;
+create or replace trigger m_notice after update on public.profiles for each row
+  when ((new.verified and not old.verified) or (new.verify_status = 'rejected' and old.verify_status = 'pending')) execute function public._on_seal();
+
+create or replace function public._notices_new(uid uuid) returns bigint language sql stable security definer set search_path = public as $$
+  select count(*) from (select 1 from notices n where n.user_id = uid and not n.seen and _notice(n) is not null limit 100) x
+$$;
+-- Lista do sino. Abrir a lista marca tudo como visto.
+create or replace function public.notices_list() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); out jsonb;
+begin
+  select coalesce(jsonb_agg(x.j order by x.updated_at desc), '[]') into out from
+    (select n.updated_at, _notice(n) j from (select * from notices where user_id = me.id order by updated_at desc limit 60) n) x where x.j is not null;
+  update notices set seen = true where user_id = me.id and not seen;
+  return out;
+end $$;
+
+-- Registrar e tirar este aparelho. Só endereços dos serviços de push dos navegadores.
+create or replace function public.push_on(p_endpoint text, p_p256dh text, p_auth text, p_hello boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  if coalesce(p_endpoint, '') !~ '^https://(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)*notify\.windows\.com)/' or length(p_endpoint) > 1000
+    or coalesce(p_p256dh, '') !~ '^[A-Za-z0-9_-]{87}$' or coalesce(p_auth, '') !~ '^[A-Za-z0-9_-]{22}$' then perform _fail('Este navegador não aceita notificações.'); end if;
+  insert into push_subs(user_id, endpoint, p256dh, auth, created_at) values (me.id, p_endpoint, p_p256dh, p_auth, _now())
+  on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth;
+  delete from push_subs where user_id = me.id and id not in (select id from push_subs where user_id = me.id order by id desc limit 10);
+  if p_hello then perform _push(me.id, 'Notificações ativadas', 'É assim que os avisos vão chegar no seu aparelho.', 'avisos', 'hello'); end if;
+  return jsonb_build_object('ok', true);
+end $$;
+create or replace function public.push_off(p_endpoint text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  delete from push_subs where endpoint = p_endpoint and user_id = me.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Usadas só pela Edge Function "avisos" (service_role).
+-- Chaves do push: criadas pela própria função na primeira vez e guardadas no Vault.
+create or replace function public._push_config(p_url text, p_keys text default null) returns text language plpgsql security definer set search_path = public as $$
+declare k text;
+begin
+  perform pg_advisory_xact_lock(7311);
+  select decrypted_secret into k from vault.decrypted_secrets where name = 'm_push_keys' limit 1;
+  if k is null and p_keys is not null then perform vault.create_secret(p_keys, 'm_push_keys', 'Chaves das notificações no celular (Web Push)'); k := p_keys; end if;
+  if k is not null then insert into settings values ('push_url', p_url) on conflict (key) do update set value = excluded.value where settings.value <> excluded.value; end if;
+  return k;
+end $$;
+-- Retira a fila para enviar. Cada aviso sai uma vez só; os de mais de 6 horas são descartados.
+create or replace function public._push_take() returns jsonb language plpgsql security definer set search_path = public as $$
+declare out jsonb;
+begin
+  with q as (delete from push_queue where id in (select id from push_queue order by id limit 200 for update skip locked) returning *)
+  select coalesce(jsonb_agg(jsonb_build_object('title', q.title, 'body', q.body, 'url', q.url, 'tag', q.tag, 'sub', s.id, 'endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth) order by q.id), '[]')
+    into out from q join push_subs s on s.user_id = q.user_id where q.created_at > _now() - 21600000;
+  return out;
+end $$;
+create or replace function public._push_gone(p_ids bigint[]) returns void language sql security definer set search_path = public as
+$$ delete from push_subs where id = any(p_ids) $$;
+
+-- ---------------------------------------------------------------------
 -- Permissões das funções: só as públicas (sem "_") ficam disponíveis ao app.
 -- ---------------------------------------------------------------------
 do $$
@@ -1912,6 +2185,7 @@ do $$ begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     grant execute on function public._pay_begin(bigint, uuid), public._pay_set_hash(bigint, text),
       public._pay_update(text, boolean, boolean, bigint, text, jsonb), public._pay_status(text, uuid), public._pay_last_hash(bigint, uuid) to service_role;
+    grant execute on function public._push_config(text, text), public._push_take(), public._push_gone(bigint[]) to service_role; -- Edge Function "avisos"
   end if;
 end $$;
 

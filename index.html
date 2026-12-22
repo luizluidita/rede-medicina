@@ -76,7 +76,7 @@
 </section>
 
 <section class="scr" id="s-feed" hidden>
-  <div class="top"><span class="lg">M</span><h2>Início</h2><a class="ib bell" href="#avisos" id="bell" aria-label="Notificações" data-i="bell"><i class="un" id="bellN" hidden></i></a><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
+  <div class="top"><span class="lg" aria-hidden="true">M</span><h2 class="sr">Início</h2><a class="ib bell" href="#avisos" id="bell" aria-label="Notificações" data-i="bell"><i class="un" id="bellN" hidden></i></a><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
   <span class="ptri" id="ptr" aria-hidden="true" data-i="refresh"></span>
   <button class="newp" id="newPill" data-a="feedNew" hidden></button>
   <a class="cmp" href="#novo" id="cmpAv"><span>Compartilhe uma dúvida, um resumo ou uma dica…</span></a>
@@ -85,27 +85,27 @@
 </section>
 
 <section class="scr" id="s-ranking" hidden>
-  <div class="top"><span class="lg">M</span><h2>Comunidade</h2></div>
+  <div class="top"><h2>Comunidade</h2></div>
   <div class="sg sg4"><a href="#turma">Estudantes</a><a href="#ranking" class="on" aria-current="page">Mais úteis</a><a href="#quizzes">Quizzes</a><a href="#veteranos">Veteranos<i class="un" data-askn hidden></i></a></div>
   <div class="chips" id="rkC"><button class="chip on" data-a="rk" data-k="week">Esta semana</button><button class="chip" data-a="rk" data-k="month">Este mês</button><button class="chip" data-a="rk" data-k="all">Sempre</button></div>
   <ol class="rk" id="rkL"></ol>
 </section>
 
 <section class="scr" id="s-turma" hidden>
-  <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
+  <div class="top"><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
   <div class="sg sg4"><a href="#turma" class="on" aria-current="page">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes">Quizzes</a><a href="#veteranos">Veteranos<i class="un" data-askn hidden></i></a></div>
   <div class="chips" id="tuC"><button class="chip on" data-a="tu" data-k="online">Online agora</button><button class="chip" data-a="tu" data-k="recent">Vistos recentemente</button><button class="chip" data-a="tu" data-k="top">Top da semana</button></div>
   <div id="tuL"></div>
 </section>
 
 <section class="scr" id="s-quizzes" hidden>
-  <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
+  <div class="top"><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
   <div class="sg sg4"><a href="#turma">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes" class="on" aria-current="page">Quizzes</a><a href="#veteranos">Veteranos<i class="un" data-askn hidden></i></a></div>
   <div id="qzL"></div>
 </section>
 
 <section class="scr" id="s-veteranos" hidden>
-  <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
+  <div class="top"><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
   <div class="sg sg4"><a href="#turma">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes">Quizzes</a><a href="#veteranos" class="on" aria-current="page">Veteranos</a></div>
   <label class="srch"><span data-i="search"></span><input type="search" id="vq" placeholder="Buscar nas perguntas e respostas" aria-label="Buscar nas perguntas e respostas" autocomplete="off"></label>
   <div class="chips" id="vtC"><button class="chip on" data-a="vt" data-k="all">Todas</button><button class="chip" data-a="vt" data-k="mine">Minhas</button></div>
@@ -144,14 +144,13 @@
 </section>
 
 <section class="scr" id="s-chat" hidden>
-  <div class="top"><span class="lg">M</span><h2>Mensagens</h2><a class="ib" href="#buscar" aria-label="Nova conversa" data-i="edit"></a></div>
+  <div class="top"><h2>Mensagens</h2><a class="ib" href="#buscar" aria-label="Nova conversa" data-i="edit"></a></div>
   <label class="srch"><span data-i="search"></span><input type="text" id="cs" placeholder="Buscar conversa" aria-label="Buscar conversa"></label>
   <ul class="cl" id="chatL"></ul>
 </section>
 
 <section class="scr" id="s-conversa" hidden>
   <div class="top"><a class="ib" href="#chat" data-a="back" aria-label="Voltar" data-i="back"></a><div class="cv-h" id="cvH"></div><button class="tmr" data-a="timer" id="tmrB"></button></div>
-  <div class="pv"><span data-i="lock" data-s="14"></span>Conversa protegida. No app de celular, capturas de tela serão avisadas.</div>
   <div id="cvO"></div>
   <div class="msgs" id="msgs"></div>
   <form class="cbar" id="cbar">
@@ -204,7 +203,7 @@
 </section>
 
 <section class="scr" id="s-loja" hidden>
-  <div class="top"><span class="lg">M</span><h2>Materiais de estudo</h2></div>
+  <div class="top"><h2>Materiais de estudo</h2></div>
   <div class="sg sg3" id="shT"></div>
   <div id="shX">
     <label class="srch"><span data-i="search"></span><input type="search" id="shq" placeholder="Buscar por título ou matéria" aria-label="Buscar materiais" autocomplete="off" enterkeyhint="search"></label>

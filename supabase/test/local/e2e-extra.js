@@ -97,7 +97,7 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await diego.goto(URL + '#ranking'); await diego.waitForSelector('#rkL li'); await shot(diego, 'n-ranking');
   await diego.goto(URL + '#buscar'); await diego.fill('#bq', 'luc'); await diego.waitForSelector('#bL a');
   await diego.goto(URL + '#selo'); await diego.waitForSelector('#seloC .seal');
-  await diego.goto(URL + '#editar'); await diego.waitForSelector('#edN'); await diego.fill('#edB', 'Bio nova'); await diego.click('#edF button[type=submit]'); await diego.waitForSelector('#toast:has-text("Perfil atualizado")');
+  await diego.goto(URL + '#editar'); await diego.waitForSelector('#edN'); await diego.fill('#edB', 'Bio nova'); await diego.click('#s-editar [data-a=saveProf]'); await diego.waitForSelector('#toast:has-text("Perfil atualizado")');
   await diego.goto(URL + '#material/9999'); await diego.waitForSelector('#mtC .empty'); await shot(diego, 'o-indisponivel');
   S('moderação da loja (moderador)');
   const lucas = await open(browser, 'lucas@exemplo.com');

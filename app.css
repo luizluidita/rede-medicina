@@ -697,3 +697,17 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .cm b a{color:inherit;text-decoration:none}
 .cm .sem{color:var(--pur);font-weight:600}
 .mq>.un{flex:none;margin-left:auto;font-style:normal}
+
+/* Notificações */
+.bell{position:relative;text-decoration:none}
+.bell .un{position:absolute;top:3px;right:1px;min-width:18px;height:18px;padding:0 5px;font:700 11px/1 Inter,sans-serif}
+.nt{align-items:flex-start}
+.nt b{display:inline;font-weight:700}
+.nt p{margin:0;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.nt p+small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nt .av{flex:none;border-radius:50%;object-fit:cover}
+.nt>span:nth-child(2){flex:1}
+.nt.new{box-shadow:inset 3px 0 0 var(--pink)}
+.pushc{display:flex;align-items:center;gap:12px;margin:4px 12px 12px;padding:12px 14px;border-radius:18px;background:var(--lil);font-size:15px}
+.pushc>span:nth-child(2){flex:1}
+.pushc small{display:block;font-size:13px;color:var(--mut)}

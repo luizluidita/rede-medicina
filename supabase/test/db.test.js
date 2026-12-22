@@ -945,3 +945,76 @@ test('Edge Function pagamento: começa, recebe aviso do Mercado Pago, sempre con
   await call({ action: 'start', listing_id: em.id }, C); assert.ok(mp.last().items[0].description.isWellFormed());
   await as(admin, 'admin_pay_settings', { pay_online: false, min_payout: 50000 });
 });
+
+test('notificações: sino, agrupamento, privacidade e limpeza', async () => {
+  const eu = await signup('sino@t.com', 'Rui Sino'), b1 = await signup('sino1@t.com', 'Bruno Lima'), b2 = await signup('sino2@t.com', 'Clara Dias');
+  const list = u => as(u, 'notices_list'), n = async u => (await as(u, 'ping', null, null)).notices;
+  const p = await as(eu, 'create_post', { type: 'text', text: 'Resumo de Anatomia', comments_open: true });
+  await as(eu, 'add_comment', p.id, 'eu mesmo'); assert.strictEqual(await n(eu), 0, 'o próprio comentário não avisa');
+  await as(b1, 'add_comment', p.id, 'muito bom'); await as(b1, 'add_comment', p.id, 'de novo'); await as(b2, 'add_comment', p.id, 'valeu');
+  await as(b1, 'react', p.id, 1); await as(b2, 'react', p.id, -1);
+  assert.strictEqual(await n(eu), 2, 'uma linha para comentários e uma para curtidas');
+  let l = await list(eu);
+  assert.strictEqual(l.length, 2); assert.strictEqual(l.find(x => x.kind === 'comment').who, 'Clara Dias e mais 1 pessoa');
+  const like = l.find(x => x.kind === 'like'); assert.strictEqual(like.who, '1 pessoa'); assert.strictEqual(like.user, null, 'não diz quem gostou');
+  assert.ok(l.every(x => x.new)); assert.strictEqual(await n(eu), 0); assert.ok((await list(eu)).every(x => !x.new));
+  await as(b1, 'react', p.id, 0); assert.strictEqual((await list(eu)).length, 1, 'curtida desfeita some');
+  await new Promise(r => setTimeout(r, 5));
+  await as(b1, 'add_comment', p.id, 'mais um'); assert.strictEqual(await n(eu), 1);
+  assert.strictEqual((await list(eu))[0].who, 'Bruno Lima', 'depois de visto, conta só os novos');
+  await as(b2, 'add_comment', p.id, 'ok'); await as(eu, 'list_comments', p.id); assert.strictEqual(await n(eu), 0, 'abrir os comentários já conta como visto');
+  await as(eu, 'delete_post', p.id); assert.strictEqual((await list(eu)).length, 0);
+  await as(admin, 'admin_verify', eu, true); assert.strictEqual((await list(eu))[0].who, 'Selo de verificado');
+  await rejects(as(eu, '_push_take'), /permission denied/); await rejects(as(eu, '_push_config', 'http://x'), /permission denied/);
+});
+
+test('notificações da loja: vendedor anônimo nunca aparece para quem compra', async () => {
+  const v = await signup('sv@t.com', 'Vera Vende'), c = await signup('sc@t.com', 'Caio Compra');
+  const l = await as(v, 'shop_save', { category: 'monitoria', title: 'Aula de Fisio', description: 'Aula particular de fisiologia, uma hora', price: 20000, anon: true, declared: true });
+  const o = await as(c, 'shop_order', l.id);
+  let r = (await as(v, 'notices_list'))[0]; assert.strictEqual(r.who, 'Caio Compra'); assert.match(r.text, /quer comprar/);
+  await as(v, 'shop_order_action', o.id, 'release');
+  const b = await as(c, 'notices_list'); assert.strictEqual(b[0].who, 'Monitoria confirmada'); assert.ok(!JSON.stringify(b).includes('Vera')); assert.ok(!JSON.stringify(b).includes(v));
+  assert.strictEqual((await as(c, 'ping', null, null)).notices, 0);
+  const o2 = await as(await signup('sc2@t.com', 'Duda'), 'shop_order', l.id); await as(v, 'shop_order_action', o2.id, 'refuse');
+  const po = (await db.query("insert into payouts(user_id, amount, method, created_at) values ($1, 5000, 'pix', _now()) returning id", [v])).rows[0].id;
+  await db.query("update payouts set status = 'paid', user_seen = false where id = $1", [po]);
+  r = (await as(v, 'notices_list')).find(x => x.kind === 'payout'); assert.strictEqual(r.who + ' ' + r.text, 'Saque de R$ 50,00 transferido');
+  r = (await db.query("select _notice(n) j from notices n where ref = $1 and user_id <> $2", [o2.id, v])).rows[0].j; assert.strictEqual(r.who + ' ' + r.text, 'Pedido cancelado pelo vendedor');
+});
+
+test('push: criptografia do padrão, fila, texto sem conteúdo privado e aparelho removido', async () => {
+  const { makeHandler, encrypt, vapid, newKeys, b64, unb64 } = await import(path.join(__dirname, '..', 'functions', 'avisos', 'index.ts'));
+  const cs = globalThis.crypto.subtle, EC = { name: 'ECDH', namedCurve: 'P-256' };
+  // Exemplo oficial da RFC 8291 (apêndice A)
+  const asPub = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8', raw = unb64(asPub);
+  const jwk = { kty: 'EC', crv: 'P-256', x: b64(raw.slice(1, 33)), y: b64(raw.slice(33)), d: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw' };
+  const pubK = await cs.importKey('raw', raw, EC, true, []), privK = await cs.importKey('jwk', jwk, EC, true, ['deriveBits']);
+  const out = await encrypt('When I grow up, I want to be a watermelon', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg', { keys: { publicKey: pubK, privateKey: privK }, salt: unb64('DGv6ra1nlYgDCS1FRnbzlw') });
+  assert.strictEqual(b64(out), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+  // Assinatura VAPID confere com a chave pública
+  const ks = await newKeys(), [, tok, k] = (await vapid(ks, 'https://fcm.googleapis.com/fcm/send/x')).match(/^vapid t=(.+), k=(.+)$/), [h, c, s] = tok.split('.');
+  assert.ok(await cs.verify({ name: 'ECDSA', hash: 'SHA-256' }, await cs.importKey('raw', unb64(k), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']), unb64(s), new TextEncoder().encode(h + '.' + c)));
+  assert.strictEqual(JSON.parse(Buffer.from(c, 'base64url')).aud, 'https://fcm.googleapis.com');
+
+  const u = await signup('push@t.com', 'Pia Push'), o = await signup('push2@t.com', 'Otto Outro'); let sent = 0, status = 201;
+  const svc = async (fn, a) => { await db.query('begin'); try { await db.query('set local role service_role'); const ks = Object.keys(a); const r = await db.query(`select public.${fn}(${ks.map((x, i) => x + ' => $' + (i + 1)).join(',')}) r`, Object.values(a)); await db.query('commit'); return r.rows[0].r; } catch (e) { await db.query('rollback'); throw e; } };
+  const hd = makeHandler({ SUPABASE_URL: 'http://sb', SUPABASE_SERVICE_ROLE_KEY: 'k' }, async (url, i) => { if (url.startsWith('http://sb')) return new Response(JSON.stringify(await svc(url.split('/').pop(), JSON.parse(i.body)))); sent++; assert.strictEqual(i.headers.Topic, 'c' + conv); return new Response('', { status }); });
+  const call = async b => (await hd(new Request('http://f', { method: 'POST', body: JSON.stringify(b || {}) }))).json();
+  const key = (await call({ action: 'key' })).key; assert.strictEqual(key, (await call({ action: 'key' })).key, 'a chave é criada uma vez só');
+  const conv = (await as(o, 'open_conversation', u)).id; await as(o, 'send_message', conv, 'antes');
+  const q = async () => (await db.query('select * from push_queue order by id')).rows; assert.strictEqual((await q()).length, 0, 'sem aparelho não entra na fila');
+  const sub = ['https://fcm.googleapis.com/fcm/send/abc', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg'];
+  await rejects(as(u, 'push_on', 'https://evil.com/fcm.googleapis.com/', sub[1], sub[2]), /não aceita/); await rejects(as(u, 'push_on', 'https://fcm.googleapis.com.evil.com/x', sub[1], sub[2]), /não aceita/);
+  await as(u, 'push_on', ...sub);
+  await as(o, 'send_message', conv, 'SEGREDO');
+  let l = await q(); assert.strictEqual(l.length, 1); assert.strictEqual(l[0].title, 'Otto Outro'); assert.strictEqual(l[0].url, 'conversa/' + conv); assert.ok(!JSON.stringify(l).includes('SEGREDO'));
+  await call(); assert.strictEqual(sent, 1); assert.strictEqual((await q()).length, 0); await call(); assert.strictEqual(sent, 1, 'não repete');
+  const p = await as(u, 'create_post', { type: 'text', text: 'post secreto', anon: true }); await as(u, 'set_comments_open', p.id, true);
+  await as(o, 'add_comment', p.id, 'oi'); await as(o, 'add_comment', p.id, 'oi 2'); await as(o, 'react', p.id, 1);
+  l = await q(); assert.strictEqual(l.length, 1, 'comentários seguidos avisam uma vez; curtida não toca'); assert.ok(!/Otto|secreto|anônim|oi/.test(l[0].title + l[0].body)); await db.query('delete from push_queue');
+  status = 410; await as(o, 'send_message', conv, 'x'); await call(); assert.strictEqual((await db.query('select count(*)::int c from push_subs where user_id = $1', [u])).rows[0].c, 0, 'aparelho desativado é removido');
+  // erro no aviso não impede a mensagem
+  await as(u, 'push_on', ...sub); await db.query("alter table push_queue rename to pq_x"); assert.ok((await as(o, 'send_message', conv, 'chega')).id); await db.query('alter table pq_x rename to push_queue');
+  await as(u, 'push_off', sub[0]); assert.strictEqual((await db.query('select count(*)::int c from push_subs where user_id = $1', [u])).rows[0].c, 0);
+});

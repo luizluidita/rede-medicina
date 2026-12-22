@@ -10,9 +10,11 @@ Comissão, dias e saque mínimo mudam no próprio painel. Enquanto o botão **Pa
 ## O que você faz (uma vez só)
 
 ### 1. Pegar a chave no Mercado Pago
-1. Entre em https://www.mercadopago.com.br/developers com a sua conta e abra **Suas integrações**.
-2. Crie uma **aplicação nova** só para este app, com **Checkout Pro**. Pode ser na mesma conta do seu app de vendas: o dinheiro cai no mesmo lugar, e uma aplicação não mexe na outra.
-3. Na aplicação, abra **Credenciais > Produção**, ative e copie o **Access Token** (começa com `APP_USR-`).
+Por enquanto, este app usa a **mesma aplicação do app de vendas** (a "0800"):
+1. Entre em https://www.mercadopago.com.br/developers com a sua conta e abra **Suas integrações > 0800**.
+2. Abra **Credenciais > Produção** e copie o **Access Token** (começa com `APP_USR-`). Não mude mais nada: o webhook dela é do app de vendas.
+
+Quando este app for 100% para produção, crie uma aplicação só para ele, com **Checkout Pro**, e troque o `MP_ACCESS_TOKEN`. Se renovar a chave da 0800, atualize nos dois apps.
 
 ### 2. Colar a chave no Supabase
 No projeto deste app, abra **Edge Functions > Secrets** e crie `MP_ACCESS_TOKEN` com o Access Token. Nunca mande essa chave em conversa: quem tem a chave mexe no seu dinheiro.

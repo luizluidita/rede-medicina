@@ -1,5 +1,5 @@
 // Service worker: deixa o app instalável e abre rápido. Nunca guarda dados da API.
-const CACHE = 'm-v7';
+const CACHE = 'm-v8';
 const ASSETS = ['./', 'index.html', 'app.css', 'tema.js', 'app.js', 'backend.js', 'config.js', 'vendor-supabase.js', 'icon.svg', 'manifest.webmanifest'];
 // Arquivos do app: sempre confere com o servidor. Sem isso o navegador reaproveita por até 10 minutos a cópia antiga (padrão do GitHub Pages).
 const CORE = /\.(html|js|css|webmanifest)$/;
@@ -19,4 +19,29 @@ self.addEventListener('fetch', e => {
     if (q.headers.has('x-conferir')) throw err; // conferência de versão: cópia guardada não vale como resposta
     return caches.match(q).then(r => r || (nav ? caches.match('index.html') : null) || Response.error());
   }));
+});
+
+// ---------- Notificações do celular ----------
+// Com o app aberto na tela, o próprio app mostra a novidade e o celular não toca (no iPhone, a Apple exige mostrar sempre).
+const APPLE = /iPhone|iPad|iPod|Macintosh.*Version\//.test(self.navigator.userAgent);
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data.json(); } catch { /* sem conteúdo */ }
+  e.waitUntil((async () => {
+    const tag = d.tag || 'm', open = (await self.clients.matchAll({ type: 'window' })).filter(c => c.visibilityState === 'visible');
+    open.forEach(c => c.postMessage({ push: true }));
+    if (open.length && !APPLE && tag !== 'hello') return;
+    // Várias mensagens seguidas da mesma conversa trocam o aviso sem tocar de novo.
+    const old = (await self.registration.getNotifications({ tag }))[0];
+    await self.registration.showNotification(d.title || 'M', { body: d.body || '', tag, renotify: !old || Date.now() - old.timestamp > 60000,
+      icon: 'icon-192.png', badge: 'badge-96.png', lang: 'pt-BR', timestamp: Date.now(), data: { url: d.url || 'avisos' } });
+  })());
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const go = (e.notification.data && e.notification.data.url) || 'avisos';
+  e.waitUntil((async () => {
+    const c = (await self.clients.matchAll({ type: 'window' }))[0];
+    if (c) { c.postMessage({ go }); return c.focus(); }
+    return self.clients.openWindow('./#' + go);
+  })());
 });

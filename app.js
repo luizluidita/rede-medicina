@@ -161,7 +161,8 @@ function paintNews() {
   const pill = $('#newPill'); pill.hidden = !(d.feed_new > 0);
   if (d.feed_new > 0) pill.innerHTML = ic('up', 16) + (d.feed_new === 1 ? '1 publicação nova' : `${d.feed_new > 98 ? '99+' : d.feed_new} publicações novas`);
   document.title = (un ? `(${un}) ` : '') + 'M · Rede de estudantes de medicina';
-  try { if (navigator.setAppBadge) un ? navigator.setAppBadge(un) : navigator.clearAppBadge(); } catch { /* sem selo no ícone */ }
+  const nn = d.notices || 0, bn = $('#bellN'), tot = un + nn; bn.hidden = !nn; bn.textContent = nn > 9 ? '9+' : nn || ''; $('#bell').setAttribute('aria-label', nn ? `Notificações, ${nn} ${nn === 1 ? 'nova' : 'novas'}` : 'Notificações');
+  try { if (navigator.setAppBadge) tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge(); } catch { /* sem selo no ícone */ }
   if (CUR === 'loja') paintShopTabs();
 }
 
@@ -688,7 +689,7 @@ async function rConv(id) {
   try {
     const c = await api('GET', '/conversations/' + id);
     if (location.hash !== '#conversa/' + id) return;
-    cv = c; drawConvHead();
+    cv = c; drawConvHead(); trayClear(t => t === 'c' + id);
     $('#msgs').innerHTML = ''; cvLast = 0; cvDay = '';
     await pollConv(true);
     cvPoll = setInterval(() => pollConv(false), 3000);
@@ -921,6 +922,69 @@ async function instStart() {
   INST.ready = true; instPaint();
 }
 
+// ---------- Notificações ----------
+// Sino no Início (dentro do app) e notificações do celular (Web Push, com o app fechado).
+const pushCan = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushWant = () => !!ME && lsGet('m_push') === String(ME.id); // a pessoa ativou neste aparelho
+const pushIs = () => pushCan() && Notification.permission === 'granted' && pushWant();
+const swReady = () => Promise.race([navigator.serviceWorker.ready, new Promise((r, no) => setTimeout(() => no(new Error('Não deu para ativar agora. Feche o app, abra de novo e tente outra vez.')), 10000))]);
+async function pushReg(hello) {
+  const reg = await swReady(), key = await api('GET', '/push/key'), raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  let s = await reg.pushManager.getSubscription();
+  const old = s && s.options && s.options.applicationServerKey;
+  if (old && String(new Uint8Array(old)) !== String(raw)) { await s.unsubscribe(); s = null; }
+  if (!s) { try { s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }); } catch { throw new Error('Este navegador não deixou ativar as notificações. Tente pelo app instalado ou pelo Chrome.'); } }
+  if (!ME) { await s.unsubscribe(); return; }
+  await api('POST', '/push', Object.assign(s.toJSON(), { hello }));
+}
+async function pushOn() {
+  if (!pushCan()) return;
+  if (await Notification.requestPermission() !== 'granted') { pushPaint(); toast(Notification.permission === 'denied' ? 'As notificações estão bloqueadas para este site' : 'Notificações não ativadas'); return; }
+  await pushReg(true); lsSet('m_push', String(ME.id)); pushPaint(); toast('Notificações ativadas');
+}
+// Ao sair da conta, este aparelho para de receber; se a mesma pessoa entrar de novo, volta sozinho.
+async function pushStop() {
+  if (!pushCan()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration(), s = reg && await reg.pushManager.getSubscription(); if (!s) return;
+    if (ME) await api('DELETE', '/push', { endpoint: s.endpoint }).catch(() => {});
+    await s.unsubscribe();
+  } catch { /* sem registro neste aparelho */ }
+}
+async function pushOff() { await pushStop(); lsSet('m_push', null); pushPaint(); toast('Notificações desativadas neste aparelho'); }
+const pushSync = () => { if (pushIs()) pushReg(false).catch(() => { /* tenta de novo ao reabrir */ }); };
+const pushIos = () => !pushCan() && /^ios/.test(device()) && !inApp();
+function pushCfg() {
+  const no = pushCan() && Notification.permission === 'denied', dis = no || !pushCan();
+  const t = no ? 'Bloqueadas neste aparelho. Libere nas permissões do site, no navegador, ou do app M, no celular.' : pushIos() ? 'No iPhone, instale o app primeiro e ative por ele.' : dis ? 'Este navegador não tem notificações.' : 'Mensagens, comentários nas suas publicações e pedidos, mesmo com o app fechado.';
+  return `<label class="cfgsw">${ic('bell')}<span>Notificações neste aparelho<small>${t}</small></span><span class="sw" style="flex:none"><input type="checkbox" id="puSw" ${pushIs() ? 'checked' : ''} ${dis ? 'disabled' : ''} aria-label="Notificações neste aparelho"><span></span></span></label>`;
+}
+function pushPaint() {
+  if ($('#puC')) $('#puC').innerHTML = pushCfg();
+  const ask = pushCan() ? !pushIs() && Notification.permission !== 'denied' : pushIos();
+  $('#avP').innerHTML = !ask ? '' : `<div class="pushc">${ic('bell')}<span><b>Receber no celular</b><small>${pushCan() ? 'Mesmo com o app fechado.' : 'No iPhone, instale o app primeiro.'}</small></span><button class="btn sm" data-a="${pushCan() ? 'pushOn' : 'instHow'}">${pushCan() ? 'Ativar' : 'Instalar'}</button></div>`;
+}
+// Tira da barra do celular o que a pessoa já abriu no app.
+async function trayClear(f) {
+  try { const reg = await navigator.serviceWorker.getRegistration(); (await reg.getNotifications()).forEach(n => { if (f(n.tag)) n.close(); }); } catch { /* sem notificações */ }
+}
+const noticeH = n => `<a class="mq nt ${n.new ? 'new' : ''}" href="#${esc(n.url)}">${n.user ? av(n.user, 38) : `<span class="mq-i">${ic(n.icon, 20)}</span>`}<span><p><b>${esc(n.who)}</b> ${esc(n.text)}</p><small>${n.sub ? esc(n.sub) : ago(n.at)}</small>${n.sub ? `<small>${ago(n.at)}</small>` : ''}</span></a>`;
+let avReq = 0;
+async function rAvisos() {
+  const n = ++avReq, L = $('#avL'); pushPaint();
+  if (!L.querySelector('.nt')) L.innerHTML = skel('row', 4);
+  try {
+    const l = await api('GET', '/notices'); if (n !== avReq || !ME) return;
+    L.innerHTML = l.length ? `<div class="mqs">${l.map(noticeH).join('')}</div>` : empty('Nenhuma notificação ainda', 'Quando alguém comentar, gostar de algo seu ou fizer um pedido, aparece aqui.', 'bell');
+    NEWS.notices = 0; paintNews(); trayClear(t => !/^c\d/.test(t));
+  } catch (e) { if (n === avReq && ME) L.innerHTML = errH(e); }
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  const d = e.data || {};
+  if (d.go && /^[a-z]+(\/[a-z0-9]+)?$/.test(d.go)) { if (ME) go(d.go); else location.hash = d.go; }
+  if (d.push) { ping(); if (CUR === 'conversa') pollConv(false); }
+});
+
 // ---------- Configurações ----------
 const TEMAS = [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']];
 function rCfg() {
@@ -933,7 +997,7 @@ function rCfg() {
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
     ['Suporte', [['doc', 'Termos de uso e privacidade', '', 'termos.html']]],
   ];
-  $('#cfgL').innerHTML = `<div class="sec"><h4>Aplicativo</h4><div id="instC">${instCfg()}</div></div><div class="sec"><h4>Aparência</h4><div class="tema"><div class="seg" role="group" aria-label="Aparência">${TEMAS.map(([k, t]) => `<button type="button" data-a="tema" data-k="${k}" class="${M_TEMA.get() === k ? 'on' : ''}" aria-pressed="${M_TEMA.get() === k}">${t}</button>`).join('')}</div><small>Automático segue o tema do seu aparelho.</small></div></div><div class="sec"><h4>Privacidade</h4><label class="cfgsw">${ic('users')}<span>Mostrar quando estou online<small>Se desligar, ninguém vê seu status e você também não vê o dos outros.</small></span><span class="sw" style="flex:none"><input type="checkbox" id="onSw" ${ME.show_online ? 'checked' : ''} aria-label="Mostrar quando estou online"><span></span></span></label></div>`
+  $('#cfgL').innerHTML = `<div class="sec"><h4>Aplicativo</h4><div id="instC">${instCfg()}</div></div><div class="sec"><h4>Notificações</h4><div id="puC">${pushCfg()}</div></div><div class="sec"><h4>Aparência</h4><div class="tema"><div class="seg" role="group" aria-label="Aparência">${TEMAS.map(([k, t]) => `<button type="button" data-a="tema" data-k="${k}" class="${M_TEMA.get() === k ? 'on' : ''}" aria-pressed="${M_TEMA.get() === k}">${t}</button>`).join('')}</div><small>Automático segue o tema do seu aparelho.</small></div></div><div class="sec"><h4>Privacidade</h4><label class="cfgsw">${ic('users')}<span>Mostrar quando estou online<small>Se desligar, ninguém vê seu status e você também não vê o dos outros.</small></span><span class="sw" style="flex:none"><input type="checkbox" id="onSw" ${ME.show_online ? 'checked' : ''} aria-label="Mostrar quando estou online"><span></span></span></label></div>`
     + S.map(s => `<div class="sec"><h4>${s[0]}</h4>${s[1].map(r => /^#|\.html$/.test(r[3]) ? `<a class="lnk" href="${r[3]}">${ic(r[0])}<span>${r[1]}</span><small>${r[2]}</small>${ic('chev', 18)}</a>` : `<button class="lnk" data-a="${r[3]}">${ic(r[0])}<span>${r[1]}</span><small>${r[2]}</small>${ic('chev', 18)}</button>`).join('')}</div>`).join('')
     + `<div class="sec"><button class="lnk red" data-a="logout">${ic('logout')}<span>Sair</span></button><p class="hint" style="padding:6px">Conectado como ${esc(ME.email)}</p></div>`;
 }
@@ -1447,7 +1511,7 @@ function route() {
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else if (h === 'veteranos') $('#fab').dataset.a = 'pubAsk'; else delete $('#fab').dataset.a; }
   document.body.classList.toggle('fabon', !!f);
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
@@ -1470,15 +1534,16 @@ async function ping() {
     if (SEEN.feed === null && d.feed_top !== undefined) SEEN.feed = d.feed_top;
     if (SEEN.shop === null && d.shop_top !== undefined) SEEN.shop = d.shop_top;
     saveSeen();
-    const before = NEWS.unread || 0, ask0 = NEWS.ask_new || 0; NEWS = d; paintNews();
+    const before = NEWS.unread || 0, ask0 = NEWS.ask_new || 0, nt0 = NEWS.notices || 0; NEWS = d; paintNews();
     if (CUR === 'chat' && d.unread !== before) rChats();
+    if (CUR === 'avisos' && d.notices > nt0) rAvisos();
     if (CUR === 'veteranos' && d.ask_new > ask0) rVet(); // chegou resposta com a lista na tela
   } catch { /* sem rede: tenta de novo no próximo ciclo */ }
 }
 async function boot(goTo) {
   try { ME = await api('GET', '/me'); } catch { ME = null; }
   if (ME) {
-    loadSeen(); paintMe(); clearInterval(pingT); pingT = setInterval(() => { if (!document.hidden) ping(); }, 20000); ping();
+    loadSeen(); paintMe(); clearInterval(pingT); pingT = setInterval(() => { if (!document.hidden) ping(); }, 20000); ping(); pushSync();
     let back = null; try { back = sessionStorage.getItem('m_pay_back'); sessionStorage.removeItem('m_pay_back'); } catch { /* ok */ }
     if (back && !ME.needs_terms) goTo = 'pagamento/' + back;
     if (goTo) { if (location.hash === '#' + goTo) route(); else location.hash = goTo; return; }
@@ -1488,7 +1553,7 @@ async function boot(goTo) {
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); vtReq++; vt = 'all'; vtLast = $('#vq').value = $('#vtL').innerHTML = ''; tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
-  $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
+  avReq++; pushStop(); $('#feedL').innerHTML = $('#avL').innerHTML = $('#avP').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* sem selo */ }
 }
@@ -1508,6 +1573,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.a, raw = b.dataset.id || '', id = /^\d+$/.test(raw) ? +raw : raw, q = PC.get(id); // posts: número; pessoas: código (uuid)
   switch (a) {
   case 'back': e.preventDefault(); back((b.getAttribute('href') || '#feed').slice(1)); break;
+  case 'pushOn': b.disabled = true; pushOn().catch(fail).finally(pushPaint); break;
   case 'retry': DIR = 'tab'; route(); break;
   case 'inst': install(); break;
   case 'instHow': instSheet(); break;
@@ -1574,7 +1640,7 @@ document.addEventListener('click', e => {
   case 'selo0': act(async () => { ME = await api('DELETE', '/me/verify-request'); rSelo(); }, b); break;
   case 'google': act(async () => { await api('POST', '/auth/google'); }, b); break;
   case 'forgot': act(async () => { const em = $('#email').value.trim(); if (!em) { $('#lgErr').textContent = 'Escreva seu e-mail acima e toque de novo em “Esqueci minha senha”.'; $('#lgErr').hidden = false; return; } await api('POST', '/auth/forgot', { email: em }); $('#lgErr').hidden = true; okMsg('Se existir uma conta com esse e-mail, enviamos um link para criar uma nova senha.'); }, b); break;
-  case 'termsOut': case 'logout': act(async () => { await api('POST', '/auth/logout'); signedOut(); go('inicio'); }, b); break;
+  case 'termsOut': case 'logout': act(async () => { await pushStop(); await api('POST', '/auth/logout'); signedOut(); go('inicio'); }, b); break;
   case 'vt': vt = b.dataset.k; rVet(); break;
   case 'vtMore': vtMore(b); break;
   case 'pubAsk': e.preventDefault(); nv.type = 'ask'; nv.file = null; nv.preview = ''; askGo = true; go('novo'); break;
@@ -1682,6 +1748,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'anon') $('#cmOk').checked = !t.checked;
   if (['anon', 'showFac', 'cmOk'].includes(t.id)) rPrev();
+  if (t.id === 'puSw') { t.disabled = true; (t.checked ? pushOn() : pushOff()).catch(fail).finally(pushPaint); return; }
   if (t.id === 'onSw') act(async () => { ME = await api('PATCH', '/me', { show_online: t.checked }); toast(ME.show_online ? 'Seu status online está visível' : 'Seu status online agora está oculto'); });
   const big = f => f && f.size > CFG.maxFileMb * 1048576 ? (toast(`Arquivo grande demais. O limite é ${CFG.maxFileMb} MB.`), true) : false;
   if (t.id === 'nvImg' && t.files[0] && !big(t.files[0])) { nv.file = t.files[0]; nv.preview = URL.createObjectURL(nv.file); rNovo(); }

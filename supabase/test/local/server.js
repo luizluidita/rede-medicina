@@ -36,6 +36,20 @@ async function asService(sql, args) {
   try { await c.query('begin'); await c.query('set local role service_role'); const r = await c.query(sql, args); await c.query('commit'); return r.rows[0].r; }
   catch (e) { await c.query('rollback'); throw e; } finally { c.release(); }
 }
+// Edge Function "avisos" (mesmo código do Supabase), com os serviços de push simulados: PUSHED guarda o que sairia para o celular.
+const PUSHED = [], pushState = { status: 201 };
+let avisosHandler = null;
+async function getAvisos() {
+  if (avisosHandler) return avisosHandler;
+  const { makeHandler } = await import(path.join(ROOT, 'supabase/functions/avisos/index.ts'));
+  avisosHandler = makeHandler({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc' }, async (url, init) => {
+    const u = new URL(url), res = (o, status = 200) => new Response(JSON.stringify(o), { status });
+    if (u.host !== 'sb.local') { PUSHED.push({ endpoint: url, headers: init.headers, body: Buffer.from(init.body).toString('base64') }); return res({}, pushState.status); }
+    const fn = u.pathname.slice(13), b = JSON.parse(init.body), keys = Object.keys(b);
+    try { return res(await asService(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, keys.map(k => b[k]))); } catch (e) { return res({ message: e.message }, 400); }
+  });
+  return avisosHandler;
+}
 async function getPayHandler() {
   if (payHandler) return payHandler;
   const { makeHandler } = await import(path.join(ROOT, 'supabase/functions/pagamento/index.ts'));
@@ -59,13 +73,18 @@ async function handle(req, res) {
   const u = new URL(req.url, 'http://x'), p = decodeURIComponent(u.pathname), uid = req.headers['x-user'] || '';
   if (p.startsWith('/__rpc/')) {
     const fn = p.slice(7), args = JSON.parse((await body(req)).toString() || '{}'), keys = Object.keys(args);
-    if (!/^[a-z_]+$/.test(fn) || keys.some(k => !/^[a-z_]+$/.test(k))) return json(res, { data: null, error: { message: 'inválido' } });
+    if (!/^[a-z_]+$/.test(fn) || keys.some(k => !/^[a-z0-9_]+$/.test(k))) return json(res, { data: null, error: { message: 'inválido' } });
     try {
       const sql = 'select public.' + fn + '(' + keys.map((k, i) => k + ' => $' + (i + 1)).join(', ') + ') as r';
       const data = await asUser(uid, sql, keys.map(k => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k])));
       return json(res, { data, error: null });
     } catch (e) { return json(res, { data: null, error: { message: e.code === '42883' ? 'Could not find the function public.' + fn : e.message, code: e.code } }); }
   }
+  if (p === '/__fn/avisos') {
+    const r = await (await getAvisos())(new Request('http://fn/avisos', { method: 'POST', body: await body(req) }));
+    res.writeHead(r.status, { 'content-type': 'application/json' }); return res.end(await r.text());
+  }
+  if (p === '/__pushed') { const l = PUSHED.splice(0); if (u.searchParams.has('status')) pushState.status = +u.searchParams.get('status'); return json(res, l); }
   if (p === '/__fn/pagamento') {
     const h = await getPayHandler();
     const r = await h(new Request('http://fn/pagamento', { method: 'POST', headers: { authorization: req.headers.authorization || '' }, body: await body(req) }));
@@ -107,7 +126,7 @@ async function handle(req, res) {
   let file = p === '/' ? '/index.html' : p;
   if (file === '/vendor-supabase.js') file = '/supabase/test/local/fake-supabase.js';
   const full = path.join(ROOT, file);
-  if (file === '/sw.js' || !full.startsWith(ROOT) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); return res.end('não encontrado'); }
+  if ((file === '/sw.js' && !process.env.SW) || !full.startsWith(ROOT) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); return res.end('não encontrado'); }
   res.writeHead(200, { 'content-type': MIME[path.extname(full)] || 'application/octet-stream', 'cache-control': 'no-store' });
   res.end(fs.readFileSync(full));
 }

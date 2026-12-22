@@ -31,9 +31,15 @@ const hhmm = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', m
 // As telas pedem "rotas"; o arquivo backend.js transforma cada uma em chamada ao Supabase.
 async function api(method, url, body) {
   try { return await window.M_API(method, url, body); } catch (e) {
-    if (e.status === 401 && ME) { signedOut(); go('inicio'); }
+    if (e.status === 401 && ME) { signedOut(); go('inicio'); banned(e); }
     throw e;
   }
+}
+// Conta suspensa: mostra o motivo e encerra a sessão guardada no aparelho.
+function banned(e, quiet) {
+  if (e.status !== 401 || !/suspensa/.test(e.message)) return;
+  if (!quiet) toast(e.message);
+  window.M_API('POST', '/auth/logout').catch(() => {});
 }
 const BASE = location.origin + location.pathname;
 const fail = e => toast(e && e.message || String(e));
@@ -408,11 +414,13 @@ const seenAsk = q => { // quem perguntou acabou de ver as respostas
   if (!q.new_answers) return q;
   NEWS.ask_new = Math.max(0, (NEWS.ask_new || 0) - q.new_answers); paintNews(); q = Object.assign({}, q, { new_answers: 0 }); PC.set(q.id, q); return q;
 };
+let cmKeep = null; // comentário que estava sendo escrito quando a pessoa tocou em "apagar" outro
 async function cmSheet(q) {
   const T = q.ask ? 'Respostas' : 'Comentários';
   if (!sh.querySelector('#cmF')) sheet(`<h3>${T}</h3><span class="ldr"></span>`);
   const n = ++cmReq; let list = [];
   try { list = await api('GET', `/posts/${q.id}/comments`); if (n !== cmReq || !ME) return; } catch (e) { if (n !== cmReq) return; sheet(`<h3>${T}</h3><p class="mut">${esc(e.message)}</p>`); return; }
+  const old = cmKeep && cmKeep.id === q.id ? cmKeep.text : ''; cmKeep = null;
   q = seenAsk(q);
   const po = $('#poCm'); if (po && +po.dataset.id === q.id) po.innerHTML = cmItems(q, list); // a tela da publicação acompanha
   const lh = list.length ? `<div class="cms" id="cmsL">${cmItems(q, list, true)}</div>` : `<p class="mut">${q.ask ? (q.mine ? 'Ninguém respondeu ainda. Quando alguém responder, aparece um número na aba Veteranos.' : 'Ninguém respondeu ainda. Já passou por isso? Conte como foi.') : q.comments_open ? 'Nenhum comentário ainda. Comece a conversa.' : 'Nenhum comentário.'}</p>`;
@@ -420,6 +428,7 @@ async function cmSheet(q) {
   const ph = q.ask ? 'Escreva uma resposta' : 'Escreva um comentário';
   sheet(`<h3>${T}</h3>${!q.comments_open ? `<div class="lockd"${q.quiz && !q.quiz.ended ? ` data-cm="${q.id}"` : ''}>${ic('lockc', 20)}<span>${lockMsg}</span></div>` : ''}${lh}${q.comments_open ? `<form class="cmf" id="cmF"><input type="text" id="cmI" placeholder="${ph}" aria-label="${ph}" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>` : ''}`, '#cmI');
   const f = $('#cmF'), cl = $('#cmsL');
+  if (f && old) $('#cmI').value = old;
   if (cl) sh.scrollTop = sh.scrollHeight; // últimas respostas e o campo de escrever à vista
   if (f) {
     let busy = false;
@@ -682,28 +691,32 @@ async function rChats() {
   try { convs = await api('GET', '/conversations'); convsLoaded = true; drawChats(); } catch (e) { if (convsLoaded) fail(e); else L.innerHTML = `<li>${errH(e)}</li>`; }
 }
 function drawChats() {
-  const q = ($('#cs').value || '').toLowerCase();
-  const l = convs.filter(c => (c.other.name + ' ' + (c.listing ? c.listing.title : '')).toLowerCase().includes(q));
+  const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), q = plain($('#cs').value || '').trim().split(/\s+/);
+  const l = convs.filter(c => { const t = plain(c.other.name + ' ' + (c.listing ? c.listing.title : '')); return q.every(w => t.includes(w)); });
   $('#chatL').innerHTML = l.length ? l.map(c => `<li><a href="#conversa/${c.id}" class="${c.unread ? 'unr' : ''}">${c.other.anon ? anonAv(52) : ringAv(c.other, 52)}<div><b>${esc(c.other.name)}${c.other.verified ? badge() : ''}${c.listing ? `<span class="pill">${ic('bag', 12)}${c.anon_me ? 'Você como anônimo' : 'Pedido'}</span>` : ''}</b><span>${c.timer ? ic('timer', 14) : ''}<i>${esc(c.last)}</i></span></div><em>${rel(c.last_at)}${c.unread ? `<span class="un">${c.unread}</span>` : c.orders && c.orders.length ? `<span class="un o">${ic('bag', 12)}</span>` : ''}</em></a></li>`).join('')
     : `<li>${convs.length ? empty('Nenhuma conversa encontrada', '', 'search') : empty('Nenhuma conversa ainda', 'Toque no lápis acima ou no perfil de alguém para começar.', 'chat', '<a class="btn sm" href="#buscar">Buscar estudantes</a>')}</li>`;
 }
 
 let cv = null, cvLast = 0, cvPoll = null, cvDay = '';
+let cvReq = 0; // muda ao entrar ou sair de uma conversa: carga antiga não desenha mais nada
+const DRF = new Map(); let cinOf = ''; // texto não enviado de cada conversa, e de qual delas é o que está no campo
 const TIMERS = [[0, 'Desligado'], [3600, '1 hora'], [86400, '24 horas'], [604800, '7 dias']];
 const tLabel = s => (TIMERS.find(t => t[0] === s) || [0, 'Desligado'])[1];
 const atBottom = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 120;
 const toBottom = () => requestAnimationFrame(() => scrollTo(0, document.documentElement.scrollHeight));
 async function rConv(id) {
   stopConv(); cv = null;
+  const n = cvReq;
+  if (cinOf !== id) { DRF.set(cinOf, $('#cin').value); $('#cin').value = DRF.get(id) || ''; cinOf = id; }
   $('#msgs').innerHTML = '<span class="ldr"></span>'; $('#cvH').innerHTML = ''; $('#cvO').innerHTML = ''; $('#tmrB').hidden = true; $('#cbar').hidden = false;
   try {
     const c = await api('GET', '/conversations/' + id);
-    if (location.hash !== '#conversa/' + id) return;
+    if (n !== cvReq) return;
     cv = c; drawConvHead(); trayClear(t => t === 'c' + id);
     $('#msgs').innerHTML = ''; cvLast = 0; cvDay = '';
     await pollConv(true);
-    cvPoll = setInterval(() => pollConv(false), 3000);
-  } catch (e) { if (location.hash !== '#conversa/' + id) return; $('#cbar').hidden = true; $('#msgs').innerHTML = empty('Conversa indisponível', esc(e.message), 'chat', '<a class="btn gh sm" href="#chat">Ver conversas</a>'); }
+    if (n === cvReq) cvPoll = setInterval(() => pollConv(false), 3000);
+  } catch (e) { if (n !== cvReq) return; $('#cbar').hidden = true; $('#msgs').innerHTML = !/não encontrad/.test(e.message) ? errH(e) : empty('Conversa indisponível', esc(e.message), 'chat', '<a class="btn gh sm" href="#chat">Ver conversas</a>'); }
 }
 function drawConvHead() {
   const u = cv.other, sn = u.anon ? '' : seen(u).replace('Online agora', 'online');
@@ -719,29 +732,36 @@ function orderBar(o) {
     : `<button class="btn gh sm" data-a="oAct" data-k="cancel" data-id="${o.id}">Cancelar pedido</button>`}</div></div>`;
 }
 async function refreshConv() { if (!cv) return; try { const c = await api('GET', '/conversations/' + cv.id); if (cv && cv.id === c.id) { cv = c; drawConvHead(); } } catch { /* tenta no próximo ciclo */ } }
-function stopConv() { if (cvPoll) clearInterval(cvPoll); cvPoll = null; }
+function stopConv() { cvReq++; if (cvPoll) clearInterval(cvPoll); cvPoll = null; }
 const dayOf = ts => { const d = new Date(ts), t = new Date(), y = new Date(Date.now() - 86400000); return d.toDateString() === t.toDateString() ? 'Hoje' : d.toDateString() === y.toDateString() ? 'Ontem' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' }); };
 function msgsH(list) {
   return list.map(m => { const d = dayOf(m.created_at); let h = ''; if (d !== cvDay) { cvDay = d; h = `<div class="day">${d}</div>`; } return h + msgH(m); }).join('');
 }
+// Só esta função põe mensagens reais na tela, sempre na ordem do banco. Assim, a que chega
+// enquanto a pessoa está enviando a dela não é pulada.
 async function pollConv(first) {
   if (!cv || document.hidden && !first) return;
-  const id = cv.id;
+  const n = cvReq, id = cv.id, box = $('#msgs');
   try {
-    const d = await api('GET', `/conversations/${id}/messages?after=${cvLast}`);
-    if (!cv || cv.id !== id) return;
-    cv.timer = d.timer; const tb = $('#tmrB'); tb.hidden = false; tb.innerHTML = ic('timer', d.timer ? 16 : 20) + (d.timer ? tLabel(d.timer) : ''); tb.classList.toggle('off', !d.timer); tb.setAttribute('aria-label', 'Mensagens temporárias: ' + tLabel(d.timer));
-    const vis = new Set(d.visible);
-    document.querySelectorAll('#msgs [data-m]').forEach(el => { if (!vis.has(+el.dataset.m)) el.remove(); });
-    const fresh = d.messages.filter(m => m.id > cvLast);
-    if (fresh.length) {
-      const stick = first || atBottom();
-      $('#msgs').insertAdjacentHTML('beforeend', msgsH(fresh));
-      cvLast = fresh[fresh.length - 1].id;
-      const st = $('#msgs .start'); if (st) st.remove();
-      if (stick) toBottom();
-      if (!first && fresh.some(m => m.kind === 'sys')) refreshConv();
-    } else if (first) $('#msgs').innerHTML = `<div class="sys start">${ic('lock', 16)}Início da conversa. Diga oi!</div>`;
+    for (let more = true; more;) { // vêm no máximo 300 por vez: busca até chegar nas últimas
+      const after = cvLast, sent = [...box.querySelectorAll('.pend[data-sent]')];
+      const d = await api('GET', `/conversations/${id}/messages?after=${after}`);
+      if (n !== cvReq || !cv) return;
+      cv.timer = d.timer; const tb = $('#tmrB'); tb.hidden = false; tb.innerHTML = ic('timer', d.timer ? 16 : 20) + (d.timer ? tLabel(d.timer) : ''); tb.classList.toggle('off', !d.timer); tb.setAttribute('aria-label', 'Mensagens temporárias: ' + tLabel(d.timer));
+      const vis = new Set(d.visible);
+      box.querySelectorAll('[data-m]').forEach(el => { if (+el.dataset.m <= after && !vis.has(+el.dataset.m)) el.remove(); }); // maior que "after": outra consulta trouxe depois
+      const fresh = d.messages.filter(m => m.id > cvLast), stick = first || atBottom();
+      more = d.messages.length >= 300;
+      if (fresh.length) {
+        const h = msgsH(fresh), p = box.querySelector('.pend');
+        if (p) p.insertAdjacentHTML('beforebegin', h); else box.insertAdjacentHTML('beforeend', h);
+        cvLast = fresh[fresh.length - 1].id;
+        const st = $('#msgs .start'); if (st) st.remove();
+        if (!first && fresh.some(m => m.kind === 'sys')) refreshConv();
+      } else if (!box.children.length) box.innerHTML = `<div class="sys start">${ic('lock', 16)}Início da conversa. Diga oi!</div>`;
+      sent.forEach(el => { if (!more || +el.dataset.sent <= cvLast) el.remove(); }); // a de verdade já está na tela
+      if (fresh.length && stick) toBottom();
+    }
     if (first) ping();
   } catch { /* tenta de novo no próximo ciclo */ }
 }
@@ -756,7 +776,7 @@ function msgH(m) {
 let tmpN = 0;
 async function sendMsg(text, file) {
   if (!cv) return;
-  const id = cv.id, tid = 'tmp' + (++tmpN);
+  const id = cv.id, tid = 'tmp' + (++tmpN), who = ME.id;
   const fd = new FormData(); fd.append('text', text || ''); if (file) fd.append('file', file);
   // Aparece na hora, com aparência de "enviando", e é trocada pela mensagem real.
   const st = $('#msgs .start'); if (st) st.remove();
@@ -764,11 +784,13 @@ async function sendMsg(text, file) {
   toBottom();
   try {
     const m = await api('POST', `/conversations/${id}/messages`, fd);
-    const el = document.getElementById(tid); if (el) el.remove();
-    if (cv && cv.id === id && m.id > cvLast && !document.querySelector(`#msgs [data-m="${m.id}"]`)) { $('#msgs').insertAdjacentHTML('beforeend', msgsH([m])); cvLast = m.id; toBottom(); }
+    const el = document.getElementById(tid); if (el) el.dataset.sent = m.id; if (cv && cv.id === id) pollConv(false); // sai quando a consulta trouxer a de verdade
   } catch (e) {
     const el = document.getElementById(tid); if (el) el.remove();
-    if (text && cv && cv.id === id && !$('#cin').value) $('#cin').value = text;
+    if (text && ME && ME.id === who) { // volta para o campo daquela conversa, na frente do que já foi digitado depois
+      const k = String(id), here = cinOf === k, old = here ? $('#cin').value : DRF.get(k) || '', t = old ? text + ' ' + old : text;
+      if (here) $('#cin').value = t; else DRF.set(k, t);
+    }
     fail(e);
   }
 }
@@ -844,11 +866,13 @@ function rEditar() {
     <button type="submit" hidden></button>`;
 }
 const facOpts = sel => `<option value="">Prefiro não informar</option>` + CFG.faculties.map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('') + (sel && !CFG.faculties.includes(sel) ? `<option selected>${esc(sel)}</option>` : '');
+let pfSave = false;
 async function saveProf() {
+  if (pfSave) return; pfSave = true; // há dois botões Salvar
   try {
     ME = await api('PATCH', '/me', { name: $('#edN').value, username: $('#edU').value, faculty: $('#edF2').value, semester: $('#edS').value, bio: $('#edB').value });
     paintMe(); toast('Perfil atualizado'); back('perfil');
-  } catch (e) { fail(e); }
+  } catch (e) { fail(e); } finally { pfSave = false; }
 }
 
 // ---------- Instalar o app ----------
@@ -1024,17 +1048,18 @@ function rSelo() {
 }
 
 // ---------- Painel admin / moderação ----------
-let at = 'den';
+let at = 'den', adReq = 0, auReq = 0; // só a última aba tocada e a última busca podem desenhar
 async function rAdmin() {
   if (ME.role === 'user') { location.hash = 'feed'; return; }
   const isAdmin = ME.role === 'admin';
   const tabs = [['den', 'Denúncias'], ['loja', 'Materiais'], ...(isAdmin ? [['pag', 'Pagamentos'], ['selos', 'Selos'], ['mods', 'Equipe'], ['users', 'Usuários']] : [])];
   if (!tabs.some(t => t[0] === at)) at = 'den';
   $('#atB').innerHTML = tabs.map(t => `<button class="${at === t[0] ? 'on' : ''}" data-a="at" data-k="${t[0]}">${t[1]}</button>`).join('');
-  const C = $('#admC'); C.innerHTML = skel('post', 2);
+  const C = $('#admC'), n = ++adReq; C.innerHTML = skel('post', 2);
   try {
     if (at === 'den') {
       const [sum, list] = await Promise.all([api('GET', '/admin/summary'), api('GET', '/admin/reports')]);
+      if (n !== adReq) return;
       C.innerHTML = (isAdmin ? `<div class="ad"><label class="rng" for="lim"><b>Ocultar automaticamente com <span id="limV">${sum.report_threshold}</span> denúncias</b><input type="range" id="lim" min="2" max="30" value="${sum.report_threshold}"></label></div>` : '')
         + (list.length ? list.map(d => { const q = d.post; PC.set(q.id, q); const who = q.anon ? 'Anônimo' : '@' + q.author.username;
           return `<div class="ad"><div class="ad-h"><span class="tag p">${d.count} ${d.count === 1 ? 'denúncia' : 'denúncias'}</span>${d.auto_hidden ? '<span class="tag">Ocultado automaticamente</span>' : q.hidden ? '<span class="tag">Ocultado</span>' : ''}<span class="mut">${esc(Object.entries(d.reasons).map(([r, n]) => n > 1 ? `${r} (${n})` : r).join(', '))}</span></div>
@@ -1042,35 +1067,39 @@ async function rAdmin() {
           <p class="mut" style="font-size:14px" id="who${q.id}">Autor: ${esc(who)}</p>
           <div class="ad-b">${q.anon && isAdmin ? `<button class="btn gh sm" data-a="reveal" data-id="${q.id}">Ver autor real</button>` : ''}${q.hidden ? '' : `<button class="btn gh sm" data-a="admHide" data-id="${q.id}">Ocultar</button>`}<button class="btn gh sm" data-a="keep" data-id="${q.id}">${q.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="rm" data-id="${q.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia pendente', 'Tudo em ordem por aqui.', 'shield'));
     } else if (at === 'loja') {
-      const list = await api('GET', '/admin/shop/reports');
+      const list = await api('GET', '/admin/shop/reports'); if (n !== adReq) return;
       C.innerHTML = list.length ? list.map(d => { const l = d.listing; LC.set(l.id, l); const f = l.access && l.access.file;
         return `<div class="ad"><div class="ad-h"><span class="tag p">${d.count} ${d.count === 1 ? 'denúncia' : 'denúncias'}</span>${d.auto_hidden ? '<span class="tag">Ocultado automaticamente</span>' : l.hidden ? '<span class="tag">Ocultado</span>' : ''}<span class="mut">${esc(Object.entries(d.reasons).map(([r, n]) => n > 1 ? `${r} (${n})` : r).join(', '))}</span></div>
         <a class="ob-t" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${catName(l.category)} · ${brl(l.price)}</small></div></a><p>${esc(l.description)}</p>${f && f.path ? fileH(f) : l.access && l.access.link ? `<a class="file" href="${esc(l.access.link)}" target="_blank" rel="noopener noreferrer">${ic('link')}<div><b>Abrir link do material</b><span>${esc(l.access.link)}</span></div></a>` : ''}
         <p class="mut" style="font-size:14px" id="lwho${l.id}">Vendedor: ${l.anon ? 'Anônimo' : '@' + esc(l.seller.username)}</p>
         <div class="ad-b">${l.anon && isAdmin ? `<button class="btn gh sm" data-a="lReveal" data-id="${l.id}">Ver vendedor real</button>` : ''}${l.hidden ? '' : `<button class="btn gh sm" data-a="lMod" data-k="hide" data-id="${l.id}">Ocultar</button>`}<button class="btn gh sm" data-a="lMod" data-k="restore" data-id="${l.id}">${l.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="lMod" data-k="remove" data-id="${l.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia de material', 'Tudo em ordem na loja.', 'bag');
     } else if (at === 'pag') {
-      C.innerHTML = admPayH(await api('GET', '/admin/wallet'));
+      const d = await api('GET', '/admin/wallet'); if (n !== adReq) return;
+      C.innerHTML = admPayH(d);
     } else if (at === 'selos') {
-      const l = await api('GET', '/admin/verifications');
+      const l = await api('GET', '/admin/verifications'); if (n !== adReq) return;
       C.innerHTML = `<p class="hint" style="padding:0 16px 10px">Confira os documentos que chegaram em ${esc(CFG.verifyEmail)} antes de liberar.</p>` + (l.length ? l.map(u => `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}</b><small>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''} · ${esc(u.email)}</small><small>Pedido ${rel(u.requested_at)}</small></div></div><div class="ad-b"><button class="btn sm" data-a="ok" data-id="${u.id}">Liberar selo</button><button class="btn gh sm" data-a="no" data-id="${u.id}">Recusar</button></div></div>`).join('') : empty('Nenhum pedido de selo pendente'));
     } else if (at === 'mods') {
-      const l = await api('GET', '/admin/users?role=mod');
+      const l = await api('GET', '/admin/users?role=mod'); if (n !== adReq) return;
       C.innerHTML = (l.length ? l.map(u => `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}</b><small>Moderador(a)${u.faculty ? ' · ' + esc(u.faculty) : ''}</small></div><button class="btn gh sm" data-a="unmod" data-id="${u.id}">Remover</button></div></div>`).join('') : empty('Nenhum moderador ainda', 'Moderadores podem ocultar publicações e analisar denúncias.'))
         + `<div style="padding:0 12px"><button class="btn w" data-a="addmod">Nomear moderador</button></div>`;
     } else {
       C.innerHTML = `<div style="padding:0 12px 10px" class="inl"><input type="search" id="auq" placeholder="Buscar por nome, @usuário ou e-mail" aria-label="Buscar usuário"></div><div id="auL"></div>`;
       admUsers('');
     }
-  } catch (e) { C.innerHTML = errH(e); }
+  } catch (e) { if (n === adReq) C.innerHTML = errH(e); }
 }
 async function admUsers(q, target = '#auL', pick = false) {
+  const n = ++auReq;
   try {
     const l = await api('GET', '/admin/users?q=' + encodeURIComponent(q));
+    if (n !== auReq || !$(target)) return;
     $(target).innerHTML = l.length ? l.map(u => pick
       ? `<button class="nw" data-a="mod" data-id="${u.id}">${av(u, 36)}<div><b>${esc(u.name)}</b><small>@${esc(u.username)} · ${esc(u.email)}</small></div></button>`
       : `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}${u.verified ? badge() : ''}</b><small>@${esc(u.username)} · ${esc(u.email)}</small><small>${u.role === 'admin' ? 'Administrador' : u.role === 'mod' ? 'Moderador(a)' : 'Estudante'}${u.banned ? ' · <b style="color:var(--pink)">Suspenso</b>' : ''}</small></div></div>${u.role === 'admin' ? '' : `<div class="ad-b"><button class="btn gh sm" data-a="ban" data-id="${u.id}" data-v="${u.banned ? 0 : 1}">${u.banned ? 'Reativar conta' : 'Suspender conta'}</button>${u.verified ? `<button class="btn gh sm" data-a="unverify" data-id="${u.id}">Tirar selo</button>` : `<button class="btn gh sm" data-a="ok" data-id="${u.id}">Dar selo</button>`}</div>`}</div>`).join('') : empty('Ninguém encontrado', '', 'search');
-  } catch (e) { fail(e); }
+  } catch (e) { if (n === auReq && $(target)) fail(e); }
 }
+const admRe = () => { if (at === 'users' && $('#auq')) admUsers($('#auq').value); else rAdmin(); }; // mantém a busca que estava na tela
 
 // ---------- Loja: Materiais de estudo ----------
 const CATS = [['resumo', 'Resumos', 'text', 'Resumo'], ['mapa', 'Mapas mentais', 'map', 'Mapa mental'], ['questoes', 'Questões', 'help', 'Questões comentadas'], ['flashcards', 'Flashcards', 'cards', 'Flashcards'], ['videoaula', 'Aulas gravadas', 'play', 'Aula gravada'], ['monitoria', 'Monitoria', 'school', 'Aula particular ou monitoria'], ['outro', 'Outros', 'file', 'Outro material']];
@@ -1149,7 +1178,7 @@ async function shPurchases() {
     NEWS.shop_released = 0; paintNews();
     L.innerHTML = l.length ? `<div class="gnote">${ic('lock', 16)}Suas compras são privadas: só você e o vendedor ficam sabendo.</div><ul class="ol">${l.map(o => { const st = ordStatus(o); return `<li><a class="orw" href="#material/${o.listing.id}">${coverH(o.listing, 'sm')}<div><b>${esc(o.listing.title)}</b><small>${brl(o.price)} · ${rel(o.created_at)}</small><span class="os ${st[0]}">${o.seen ? '' : '<i></i>'}${st[1]}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>`
       : empty('Você ainda não comprou nada', 'Os materiais que você comprar ficam guardados aqui.', 'bag', '<button class="btn sm" data-a="shTab" data-k="x">Explorar materiais</button>');
-  } catch (e) { L.innerHTML = errH(e); }
+  } catch (e) { if (CUR === 'loja' && shTab === 'c') L.innerHTML = errH(e); }
 }
 async function shSales() {
   const L = $('#shL'); L.innerHTML = skel('row', 3);
@@ -1164,7 +1193,7 @@ async function shSales() {
       + (pend.length ? `<h4 class="sh4">Pedidos aguardando você</h4>${pend.map(o => `<div class="ob flat"><div class="ob-t">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}${o.buyer.verified ? badge() : ''}</b><small>${esc(o.listing.title)} · ${brl(o.price)} · ${rel(o.created_at)}</small></div></div><div class="ob-b"><button class="btn sm" data-a="oRel" data-id="${o.id}" data-sv="${o.listing.service ? 1 : ''}">${ic('check', 16)}${o.listing.service ? 'Confirmar' : 'Liberar acesso'}</button><a class="btn gh sm" href="#conversa/${o.conv_id}">${ic('chat', 16)}Conversar</a><button class="btn gh sm" data-a="oAct" data-k="refuse" data-id="${o.id}">Recusar</button></div></div>`).join('')}` : '')
       + `<h4 class="sh4">Meus anúncios</h4>${d.listings.length ? `<ul class="ol">${d.listings.map(l => { LC.set(l.id, l); return `<li><a class="orw" href="#material/${l.id}">${coverH(l, 'sm')}<div><b>${esc(l.title)}</b><small>${brl(l.price)} · ${fmt(l.sales)} ${l.sales === 1 ? 'venda' : 'vendas'}${l.anon ? ' · anônimo' : ''}</small><span class="os ${l.hidden ? 'pend' : l.status === 'paused' ? 'off' : 'ok'}">${l.hidden ? 'Oculto pela moderação' : l.status === 'paused' ? 'Pausado' : 'No ar'}${l.pending ? ` · ${l.pending} ${l.pending === 1 ? 'pedido' : 'pedidos'}` : ''}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>` : '<p class="mut" style="padding:0 16px">Nenhum anúncio no ar.</p>'}`
       + (done.length ? `<h4 class="sh4">Vendas concluídas</h4><ul class="ol">${done.map(o => `<li><a class="orw" href="#conversa/${o.conv_id}">${av(o.buyer, 44)}<div><b>${esc(o.buyer.name)}</b><small>${esc(o.listing.title)}</small><span class="os ok">${brl(o.price)}${o.seller_amount != null ? ` · você recebe ${brl(o.seller_amount)}` : ''} · ${rel(o.released_at || o.created_at)}</span></div>${ic('chat', 18)}</a></li>`).join('')}</ul><div class="gnote">${ic('lock', 16)}Só você vê quem comprou.</div>` : '');
-  } catch (e) { L.innerHTML = errH(e); }
+  } catch (e) { if (CUR === 'loja' && shTab === 'v') L.innerHTML = errH(e); }
 }
 
 // Página do material
@@ -1213,7 +1242,7 @@ async function rMaterial(id) {
     if (l.my_order && l.my_order.status === 'pending' && l.my_order.method !== 'direct') {
       api('POST', '/pay/check', { listing_id: l.id }).then(st => { if (st.status === 'paid' && location.hash === '#material/' + id) { toast('Pagamento confirmado. Acesso liberado!'); shLoaded = false; rMaterial(id); } }).catch(() => {});
     }
-  } catch (e) { C.innerHTML = empty('Material indisponível', esc(e.message), 'bag', '<a class="btn gh sm" href="#loja">Ver materiais</a>'); }
+  } catch (e) { if (location.hash !== '#material/' + id) return; C.innerHTML = !/não está mais disponível|não encontrad/.test(e.message) ? errH(e) : empty('Material indisponível', esc(e.message), 'bag', '<a class="btn gh sm" href="#loja">Ver materiais</a>'); }
 }
 let rvN = 0;
 const rvStars = () => [1, 2, 3, 4, 5].map(i => `<button type="button" data-a="rvStar" data-v="${i}" aria-label="${i} ${i === 1 ? 'estrela' : 'estrelas'}" aria-pressed="${i <= rvN}">${star(i <= rvN, 38)}</button>`).join('');
@@ -1278,9 +1307,9 @@ const WALLETS = ['Tigo Money', 'Billetera Personal', 'Claro Giros', 'Zimple', 'O
 const PO_M = { pix: 'Pix', banco: 'Conta bancária', carteira: 'Carteira digital' };
 const PO_S = { requested: ['pend', 'Em andamento'], processing: ['pend', 'Transferindo'], paid: ['ok', 'Transferido'], rejected: ['off', 'Recusado'], cancelled: ['off', 'Cancelado'] };
 async function rWallet() {
-  const C = $('#wlC'); if (!WL) C.innerHTML = skel('row', 3);
-  try { WL = await api('GET', '/wallet'); if (CUR !== 'carteira') return; NEWS.wallet_news = 0; paintNews(); drawWallet(); }
-  catch (e) { C.innerHTML = errH(e); }
+  const C = $('#wlC'), who = ME.id; if (!WL) C.innerHTML = skel('row', 3);
+  try { const w = await api('GET', '/wallet'); if (!ME || ME.id !== who) return; WL = w; if (CUR !== 'carteira') return; NEWS.wallet_news = 0; paintNews(); drawWallet(); }
+  catch (e) { if (ME && ME.id === who) C.innerHTML = errH(e); }
 }
 function entryH(e) {
   const later = e.kind === 'sale' && e.available_at > Date.now();
@@ -1456,7 +1485,8 @@ async function submitLogin(e) {
       if (r.confirm) { $('#senha').value = ''; setMode(0); okMsg('Conta criada! Enviamos um link para o seu e-mail. Abra o link para confirmar e depois entre aqui.'); return; }
     } else await api('POST', '/auth/login', { email: $('#email').value, password: $('#senha').value });
     $('#senha').value = '';
-    await boot(mode ? 'perfil' : 'feed');
+    const bad = await boot(mode ? 'perfil' : 'feed');
+    if (bad) { if (!NOBOOT) throw bad; return; } // sem internet: a tela de tentar de novo já apareceu
     if (mode) toast('Conta criada! Complete seu perfil quando quiser.');
   } catch (er) { err.textContent = er.message; err.hidden = false; } finally { b.disabled = false; }
 }
@@ -1502,7 +1532,9 @@ function onHash() {
 }
 function route() {
   let [h, arg] = (location.hash.slice(1) || '').split('/');
-  if (!ME && !PUBLIC.includes(h)) h = 'inicio';
+  if (h === 'rede') h = '';
+  if (NOBOOT) h = 'rede';
+  else if (!ME && !PUBLIC.includes(h)) { if (arg && ['post', 'perfil', 'material'].includes(h)) ssSet('m_want', h + '/' + arg); h = 'inicio'; }
   if (ME && (PUBLIC.includes(h) || !h)) h = 'feed';
   if (ME && ME.needs_terms) h = 'aceite';
   if (ME && window.M_RECOVERY) h = 'senha';
@@ -1551,20 +1583,47 @@ async function ping() {
     if (CUR === 'veteranos' && d.ask_new > ask0) rVet(); // chegou resposta com a lista na tela
   } catch { /* sem rede: tenta de novo no próximo ciclo */ }
 }
-async function boot(goTo) {
-  try { ME = await api('GET', '/me'); } catch { ME = null; }
+// Abre o app com a sessão guardada. Devolve o erro, se houver; sem internet, NOBOOT mostra "Tentar de novo" em vez da tela de quem não tem conta.
+let NOBOOT = false, btN = 0;
+async function boot(goTo, err) {
+  const n = ++btN; let bad = null, me = null;
+  try { if (err) throw err; me = await api('GET', '/me'); } catch (e) { bad = e; }
+  if (n !== btN) return null;
+  clearTimeout(bootT); ME = me; NOBOOT = !!bad && bad.status !== 401;
+  if (NOBOOT) bootScr(errH(bad)); else if (bad) { recOff(); banned(bad, goTo); }
   if (ME) {
+    leaving = false; const rec = ssGet('m_rec'); if (rec && rec !== ME.id) recOff();
     loadSeen(); paintMe(); clearInterval(pingT); pingT = setInterval(() => { if (!document.hidden) ping(); }, 20000); ping(); pushSync();
     let back = null; try { back = sessionStorage.getItem('m_pay_back'); sessionStorage.removeItem('m_pay_back'); } catch { /* ok */ }
     if (back && !ME.needs_terms) goTo = 'pagamento/' + back;
-    if (goTo) { if (location.hash === '#' + goTo) route(); else location.hash = goTo; return; }
+    else if (!ME.needs_terms && !window.M_RECOVERY) { // link que a pessoa abriu antes de entrar
+      const w = ssGet('m_want'); ssSet('m_want', null);
+      if (w && (goTo || PUBLIC.includes(location.hash.slice(1) || 'inicio'))) goTo = w;
+    }
+    if (goTo) { if (location.hash === '#' + goTo) route(); else location.hash = goTo; return null; }
   }
   route();
+  return bad;
 }
+const ssGet = k => { try { return sessionStorage.getItem(k); } catch { return null; } };
+const ssSet = (k, v) => { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
+// "Criar nova senha" (link do e-mail) continua valendo se a pessoa recarregar a página.
+const recOff = () => { window.M_RECOVERY = false; ssSet('m_rec', null); };
+let bootT;
+function bootScr(h) {
+  let s = $('#s-rede');
+  if (!s) { s = document.createElement('section'); s.className = 'scr'; s.id = 's-rede'; s.hidden = true; $('#s-inicio').before(s); }
+  s.innerHTML = h;
+}
+// Recarrega porque a biblioteca de login espera 1 minuto depois de uma falha; sem internet, só tenta de novo.
+const reboot = () => { if (navigator.onLine === false) boot(); else location.reload(); };
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); vtReq++; vt = 'all'; vtLast = $('#vq').value = $('#vtL').innerHTML = ''; tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
-  avReq++; pushStop(); $('#feedL').innerHTML = $('#avL').innerHTML = $('#avP').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
+  avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
+  $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
+  WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; adReq++; auReq++; recOff(); ssSet('m_want', null);
+  ['#wlC', '#mtC', '#mtB', '#msgs', '#cvH', '#cvO', '#admC'].forEach(x => { $(x).innerHTML = ''; });
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* sem selo */ }
 }
@@ -1585,7 +1644,7 @@ document.addEventListener('click', e => {
   switch (a) {
   case 'back': e.preventDefault(); back((b.getAttribute('href') || '#feed').slice(1)); break;
   case 'pushOn': b.disabled = true; pushOn().catch(fail).finally(pushPaint); break;
-  case 'retry': DIR = 'tab'; route(); break;
+  case 'retry': if (NOBOOT) { reboot(); break; } DIR = 'tab'; route(); break;
   case 'inst': install(); break;
   case 'instHow': instSheet(); break;
   case 'instNo': instLater(); break;
@@ -1605,7 +1664,7 @@ document.addEventListener('click', e => {
   case 'answer': if (q && q.quiz) answer(q, b); break;
   case 'qzClue': if (q) { clues.set(q.id, (clues.get(q.id) || 1) + 1); reActs(q); } break;
   case 'cmt': if (q) cmSheet(q); break;
-  case 'cmDel': sheet(`<h3>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-a="cmDelOk" data-id="${id}" data-p="${b.dataset.p}">Apagar</button><button class="btn gh w" data-a="cmt" data-id="${b.dataset.p}">Cancelar</button>`); break;
+  case 'cmDel': cmKeep = $('#cmI') && $('#cmI').value ? { id: +b.dataset.p, text: $('#cmI').value } : null; sheet(`<h3>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-a="cmDelOk" data-id="${id}" data-p="${b.dataset.p}">Apagar</button><button class="btn gh w" data-a="cmt" data-id="${b.dataset.p}">Cancelar</button>`); break;
   case 'cmDelOk': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); cmSheet(n); }, b); break;
   case 'msg': if (!q) break; if (q.anon) toast('Publicações anônimas não recebem mensagens'); else if (q.mine) toast('Esta publicação é sua'); else act(() => openChatWith(q.author.id), b); break;
   case 'chatWith': act(() => openChatWith(id), b); break;
@@ -1626,7 +1685,7 @@ document.addEventListener('click', e => {
   case 'feedNew': scrollTo({ top: 0, behavior: 'smooth' }); NEWS.feed_new = 0; paintNews(); rFeed(); break;
   case 'timer': if (!cv) break; sheet(`<h3>Mensagens temporárias</h3><p class="mut">As novas mensagens somem para as duas pessoas depois do tempo escolhido, contado a partir de quando forem vistas. Por segurança, uma cópia fica guardada no servidor (veja os Termos).</p>${TIMERS.map(([s, l]) => `<button class="rad" data-a="tset" data-v="${s}">${ic('timer')}${l}${cv.timer === s ? ic('check', 18) : ''}</button>`).join('')}`); break;
   case 'tset': act(async () => { await api('POST', `/conversations/${cv.id}/timer`, { seconds: +b.dataset.v }); close(); pollConv(false); }, b); break;
-  case 'mMenu': sheet(`<h3>Mensagem</h3><button class="rad red" data-a="mDel" data-id="${id}">${ic('trash')}Apagar para todos</button><button class="rad" data-a="closeSheet">${ic('x')}Cancelar</button>`); break;
+  case 'mMenu': if (e.target.closest('a')) break; sheet(`<h3>Mensagem</h3><button class="rad red" data-a="mDel" data-id="${id}">${ic('trash')}Apagar para todos</button><button class="rad" data-a="closeSheet">${ic('x')}Cancelar</button>`); break;
   case 'mDel': act(async () => { await api('DELETE', '/messages/' + id); close(); const el = document.querySelector(`[data-m="${id}"]`); if (el) el.remove(); toast('Mensagem apagada'); }, b); break;
   case 'ty': nv.type = b.dataset.k; nv.file = null; nv.preview = ''; rNovo(); break;
   case 'addopt': nv.opts.push(''); rNovo(); break;
@@ -1652,7 +1711,7 @@ document.addEventListener('click', e => {
   case 'selo0': act(async () => { ME = await api('DELETE', '/me/verify-request'); rSelo(); }, b); break;
   case 'google': act(async () => { await api('POST', '/auth/google'); }, b); break;
   case 'forgot': act(async () => { const em = $('#email').value.trim(); if (!em) { $('#lgErr').textContent = 'Escreva seu e-mail acima e toque de novo em “Esqueci minha senha”.'; $('#lgErr').hidden = false; return; } await api('POST', '/auth/forgot', { email: em }); $('#lgErr').hidden = true; okMsg('Se existir uma conta com esse e-mail, enviamos um link para criar uma nova senha.'); }, b); break;
-  case 'termsOut': case 'logout': act(async () => { await pushStop(); await api('POST', '/auth/logout'); signedOut(); go('inicio'); }, b); break;
+  case 'termsOut': case 'logout': act(async () => { leaving = true; await pushStop(); await api('POST', '/auth/logout'); signedOut(); go('inicio'); }, b); break;
   case 'vt': vt = b.dataset.k; rVet(); break;
   case 'vtMore': vtMore(b); break;
   case 'pubAsk': e.preventDefault(); nv.type = 'ask'; nv.file = null; nv.preview = ''; askGo = true; go('novo'); break;
@@ -1663,13 +1722,13 @@ document.addEventListener('click', e => {
   case 'admHide': act(async () => { await api('POST', `/admin/posts/${id}/hide`); toast('Publicação ocultada'); rAdmin(); }, b); break;
   case 'keep': act(async () => { await api('POST', `/admin/posts/${id}/restore`); toast('Publicação mantida no feed'); rAdmin(); }, b); break;
   case 'rm': act(async () => { await api('POST', `/admin/posts/${id}/remove`); toast('Publicação removida'); rAdmin(); }, b); break;
-  case 'ok': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: true }); toast('Selo liberado'); rAdmin(); }, b); break;
+  case 'ok': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: true }); toast('Selo liberado'); admRe(); }, b); break;
   case 'no': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: false }); toast('Pedido recusado'); rAdmin(); }, b); break;
-  case 'unverify': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: false }); toast('Selo retirado'); rAdmin(); }, b); break;
+  case 'unverify': act(async () => { await api('POST', `/admin/users/${id}/verify`, { approve: false }); toast('Selo retirado'); admRe(); }, b); break;
   case 'unmod': act(async () => { await api('POST', `/admin/users/${id}/role`, { role: 'user' }); rAdmin(); }, b); break;
   case 'addmod': sheet(`<h3>Nomear moderador</h3><p class="mut">Moderadores podem ocultar publicações e anúncios e analisar denúncias. Não veem o autor de posts anônimos.</p><div class="inl"><input type="search" id="mq" placeholder="Buscar estudante" aria-label="Buscar estudante"></div><div id="mL"></div>`, '#mq'); admUsers('', '#mL', true); break;
   case 'mod': act(async () => { await api('POST', `/admin/users/${id}/role`, { role: 'mod' }); close(); toast('Moderador(a) nomeado(a)'); rAdmin(); }, b); break;
-  case 'ban': act(async () => { await api('POST', `/admin/users/${id}/ban`, { banned: b.dataset.v === '1' }); toast(b.dataset.v === '1' ? 'Conta suspensa' : 'Conta reativada'); admUsers($('#auq').value); }, b); break;
+  case 'ban': act(async () => { await api('POST', `/admin/users/${id}/ban`, { banned: b.dataset.v === '1' }); toast(b.dataset.v === '1' ? 'Conta suspensa' : 'Conta reativada'); admRe(); }, b); break;
   // Loja
   case 'shTab': go(b.dataset.k === 'c' ? 'loja/compras' : b.dataset.k === 'v' ? 'loja/vendas' : 'loja', true); break;
   case 'shCat': shCat = b.dataset.k; shLoaded = false; rLoja(); break;
@@ -1761,11 +1820,11 @@ document.addEventListener('change', e => {
   if (t.id === 'anon') $('#cmOk').checked = !t.checked;
   if (['anon', 'showFac', 'cmOk'].includes(t.id)) rPrev();
   if (t.id === 'puSw') { t.disabled = true; (t.checked ? pushOn() : pushOff()).catch(fail).finally(pushPaint); return; }
-  if (t.id === 'onSw') act(async () => { ME = await api('PATCH', '/me', { show_online: t.checked }); toast(ME.show_online ? 'Seu status online está visível' : 'Seu status online agora está oculto'); });
+  if (t.id === 'onSw') act(async () => { try { ME = await api('PATCH', '/me', { show_online: t.checked }); } catch (er) { if (ME) t.checked = ME.show_online; throw er; } toast(ME.show_online ? 'Seu status online está visível' : 'Seu status online agora está oculto'); });
   const big = f => f && f.size > CFG.maxFileMb * 1048576 ? (toast(`Arquivo grande demais. O limite é ${CFG.maxFileMb} MB.`), true) : false;
   if (t.id === 'nvImg' && t.files[0] && !big(t.files[0])) { nv.file = t.files[0]; nv.preview = URL.createObjectURL(nv.file); rNovo(); }
   if (t.id === 'nvFile' && t.files[0] && !big(t.files[0])) { nv.file = t.files[0]; rNovo(); }
-  if ((t.id === 'cf' || t.id === 'cim') && t.files[0]) { if (!big(t.files[0])) sendMsg('', t.files[0]); t.value = ''; }
+  if ((t.id === 'cf' || t.id === 'cim') && t.files[0]) { if (!cv) toast('Espere a conversa carregar e escolha de novo.'); else if (!big(t.files[0])) sendMsg('', t.files[0]); t.value = ''; }
   if (t.id === 'avIn' && t.files[0]) { const fd = new FormData(); fd.append('file', t.files[0]); act(async () => { ME = await api('POST', '/me/avatar', fd); paintMe(); $('#pfC').dataset.u = ''; rProf(); toast('Foto atualizada'); }); }
   if (t.id === 'lim') act(async () => { await api('POST', '/admin/settings', { report_threshold: +t.value }); toast('Limite salvo'); });
   if (t.id === 'anCv' && t.files[0] && !big(t.files[0])) { anSync(); an.cover = t.files[0]; an.coverUrl = URL.createObjectURL(an.cover); drawAn(); }
@@ -1791,15 +1850,15 @@ document.addEventListener('input', e => {
 });
 // Ao sair do campo, "25" vira "25,00".
 document.addEventListener('focusout', e => { const t = e.target; if (t.dataset && 'money' in t.dataset) { const c = cents(t.value); if (c != null) t.value = reais(c); } });
-$('#cbar').addEventListener('submit', e => { e.preventDefault(); const i = $('#cin'), v = i.value.trim(); if (!v) return; i.value = ''; i.focus(); sendMsg(v); });
+$('#cbar').addEventListener('submit', e => { e.preventDefault(); const i = $('#cin'), v = i.value.trim(); if (!v || !cv) return; i.value = ''; i.focus(); sendMsg(v); });
 $('#lgForm').addEventListener('submit', submitLogin);
 $('#edF').addEventListener('submit', e => { e.preventDefault(); saveProf(); });
 $('#anF').addEventListener('submit', e => { e.preventDefault(); anPub(); });
-$('#pwF').addEventListener('submit', e => { e.preventDefault(); act(async () => { const rec = window.M_RECOVERY; await api('POST', '/auth/password', { current: $('#pw0').value, next: $('#pw1').value }); ME.has_password = true; toast('Senha alterada'); go(rec ? 'feed' : 'ajustes'); }, e.target); });
+$('#pwF').addEventListener('submit', e => { e.preventDefault(); act(async () => { const rec = window.M_RECOVERY; await api('POST', '/auth/password', { current: $('#pw0').value, next: $('#pw1').value }); recOff(); ME.has_password = true; toast('Senha alterada'); go(rec ? 'feed' : 'ajustes'); }, e.target); });
 $('#tF').addEventListener('submit', submitTerms);
 $('#lbx').addEventListener('click', lbxClose);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { ping(); qzTick(); tuLive(); if (CUR === 'conversa') pollConv(false); } });
-const netState = () => { $('#offl').hidden = navigator.onLine !== false; if (navigator.onLine !== false && ME) ping(); };
+const netState = () => { $('#offl').hidden = navigator.onLine !== false; if (navigator.onLine !== false) { if (ME) ping(); else if (NOBOOT) reboot(); } };
 addEventListener('online', netState); addEventListener('offline', netState);
 
 // Ícones estáticos
@@ -1810,18 +1869,30 @@ orbit();
 setMode(0);
 instStart();
 addEventListener('hashchange', onHash);
+window.M_RECOVERY = !!ssGet('m_rec');
+let leaving = false; // tocou em Sair
+const byLink = /[?&#](code|access_token)=/.test(location.href); // o aviso de recuperação chega também às outras abas: só esta guarda
+if (window.M_SB) bootT = setTimeout(() => { if (!ME && !CUR) { bootScr('<span class="ldr"></span>'); $('#s-rede').hidden = false; } }, 1500); // internet lenta: não deixa a tela vazia
 api('GET', '/config').then(c => { CFG = c; $('#facSel').innerHTML = facOpts(''); setupGoogle(); $('#notCfg').hidden = c.configured; }).catch(() => {}).finally(async () => {
+  let err;
   if (window.M_SB) {
     // Volta do Google, do link de confirmação ou de "esqueci a senha".
-    window.M_SB.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { window.M_RECOVERY = true; location.hash = 'senha'; } });
-    try { await window.M_SB.auth.getSession(); } catch { /* segue sem sessão */ }
+    window.M_SB.auth.onAuthStateChange((ev, s) => {
+      if (ev === 'PASSWORD_RECOVERY') { window.M_RECOVERY = true; if (s && byLink) ssSet('m_rec', s.user.id); location.hash = 'senha'; }
+      setTimeout(() => { // a biblioteca não pode ser chamada de dentro deste aviso
+        if (!ME) { if (NOBOOT && (s || ev === 'INITIAL_SESSION' || ev === 'SIGNED_OUT')) boot(); return; }
+        if (ev === 'SIGNED_OUT' && !leaving) { signedOut(); go('inicio'); toast('Sua sessão terminou. Entre de novo.'); } // senha trocada em outro aparelho, ou saiu em outra aba
+        else if (s && s.user && s.user.id !== ME.id) location.reload(); // outra aba entrou com outra conta
+      }, 0);
+    });
+    try { await window.M_SESSION(); } catch (e) { err = e; }
     const q = new URLSearchParams(location.search);
     if (q.has('error_description')) toast(q.get('error_description'));
     // Volta do Mercado Pago: ?pagamento=<código do pedido>
     if (/^[A-Za-z0-9_-]{8,200}$/.test(q.get('pagamento') || '')) { try { sessionStorage.setItem('m_pay_back', q.get('pagamento')); } catch { location.hash = 'pagamento/' + q.get('pagamento'); } }
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
   }
-  boot();
+  boot(undefined, err);
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

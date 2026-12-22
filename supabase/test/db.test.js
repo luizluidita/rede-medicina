@@ -517,10 +517,6 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
   await rejects(as(comp, '_pay_begin', l.id, comp), /permission denied/);
   await rejects(svc('_pay_begin', l.id, comp), /ainda não está ligado/);
   await rejects(as(comp, 'admin_pay_settings', { pay_online: true }), /Apenas/);
-  await rejects(as(admin, 'admin_pay_settings', { pay_online: true }), /cobra em guaranis/);
-  await db.query("insert into settings values ('pay_online', 'on') on conflict (key) do update set value = 'on'");
-  assert.strictEqual((await as(comp, 'shop_get', l.id)).pay_online, false, 'sem a trava resolvida, continua desligado');
-  await db.query("insert into settings values ('pay_currency_ready', 'on')");
   const st = await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20, hold_days: 7, min_payout: 50000 });
   assert.strictEqual(st.settings.pay_online, true);
   assert.strictEqual((await as(comp, 'shop_get', l.id)).pay_online, true);
@@ -531,7 +527,7 @@ test('pagamento pelo app: comissão, saldo a liberar, estorno e pagamento repeti
   await svc('_pay_set_hash', b1.payment_id, 'hash_aaaaaaaa1');
   // o pedido em pagamento não aparece para o vendedor como "aguardando você"
   assert.strictEqual((await as(vend, 'ping', 0, 0)).shop_orders, 0);
-  assert.strictEqual((await as(comp, 'shop_get', l.id)).my_order.method, 'pagopar');
+  assert.strictEqual((await as(comp, 'shop_get', l.id)).my_order.method, 'mercadopago');
   assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null);
   await rejects(as(vend, 'shop_order_action', (await as(comp, 'shop_get', l.id)).my_order.id, 'release'), /pago pelo app/);
   // segunda tentativa (o comprador voltou e tocou em pagar de novo)
@@ -644,7 +640,7 @@ test('pagamento: código antigo pago, estorno com saque aberto, avisos para conf
   const rows = (await db.query('select hash, status, order_id from payments where hash in ($1, $2) order by hash', ['hash_new_code_2', 'hash_old_code_1'])).rows;
   assert.deepStrictEqual(rows.map(r => [r.hash, r.status, Number(r.order_id)]), [['hash_new_code_2', 'cancelled', p2.order_id], ['hash_old_code_1', 'paid', p2.order_id]]);
   assert.deepStrictEqual(await bal(), [0, 40000], 'crédito uma vez só');
-  // pagar o segundo código também: aí sim é repetido; devolvido no Pagopar vira "estornado"
+  // pagar o segundo código também: aí sim é repetido; devolvido no Mercado Pago vira "estornado"
   const dup0 = Number((await as(admin, 'admin_wallet')).totals.duplicates);
   assert.strictEqual((await svc('_pay_update', 'hash_new_code_2', true, false, 50000, 'Tarjeta', {})).status, 'duplicate');
   assert.strictEqual(Number((await as(admin, 'admin_wallet')).totals.duplicates), dup0 + 1);
@@ -767,10 +763,10 @@ test('pagamento: código antigo pago, estorno com saque aberto, avisos para conf
   await as(admin, 'admin_pay_settings', { pay_online: false, min_payout: 50000 });
 });
 
-// Edge Function "pagamento" de ponta a ponta: banco real (local) + Pagopar simulado.
-test('Edge Function pagamento: começa, recebe aviso do Pagopar, confere token e consulta', async () => {
-  const { makeHandler, sha1 } = await import('../functions/pagamento/index.ts');
-  const PRIV = 'priv-teste', PUB = 'pub-teste', pp = new Map(); let sent = null;
+// Edge Function "pagamento" de ponta a ponta: banco real (local) + Mercado Pago simulado.
+test('Edge Function pagamento: começa, recebe aviso do Mercado Pago, sempre consulta, estorno e recusa', async () => {
+  const { makeHandler, signature, summarize } = await import('../functions/pagamento/index.ts');
+  const mp = require('./fake-mp')();
   const named = async (fn, args) => {
     await db.query('begin');
     try {
@@ -783,86 +779,109 @@ test('Edge Function pagamento: começa, recebe aviso do Pagopar, confere token e
   };
   const res = (o, status = 200) => new Response(JSON.stringify(o), { status });
   const fakeFetch = async (url, init = {}) => {
+    const r = mp.fetch(url, init); if (r) return r;
     const u = new URL(url), body = init.body ? JSON.parse(init.body) : null;
     if (u.pathname === '/auth/v1/user') {
       const t = (init.headers.Authorization || '').replace('Bearer ', '');
       return t.startsWith('tok-') ? res({ id: t.slice(4), email: 'x@t.com' }) : res({ msg: 'bad' }, 401);
     }
-    if (u.pathname.startsWith('/rest/v1/rpc/')) {
-      assert.strictEqual(init.headers.Authorization, 'Bearer svc-key');
-      try { return res(await named(u.pathname.slice(13), body)); } catch (e) { return res({ message: e.message }, 400); }
-    }
-    if (u.pathname === '/api/comercios/2.0/iniciar-transaccion') {
-      sent = body;
-      if (body.token !== await sha1(PRIV + body.id_pedido_comercio + String(body.monto_total))) return res({ respuesta: false, resultado: 'Token no coincide.' });
-      const hash = 'pp' + body.id_pedido_comercio.toLowerCase() + 'abcdef';
-      pp.set(hash, { hash_pedido: hash, pagado: false, cancelado: false, monto: body.monto_total + '.00', forma_pago: 'Tarjetas de crédito', numero_pedido: '777' });
-      return res({ respuesta: true, resultado: [{ data: hash, pedido: '777' }] });
-    }
-    if (u.pathname === '/api/pedidos/1.1/traer') {
-      assert.strictEqual(body.token, await sha1(PRIV + 'CONSULTA'));
-      const r = pp.get(body.hash_pedido);
-      return res(r ? { respuesta: true, resultado: [{ ...r, token: await sha1(PRIV + r.hash_pedido) }] } : { respuesta: false, resultado: 'No existe' });
-    }
-    throw new Error('rota inesperada ' + url);
+    assert.ok(u.pathname.startsWith('/rest/v1/rpc/'), 'rota inesperada ' + url);
+    assert.strictEqual(init.headers.Authorization, 'Bearer svc-key');
+    try { return res(await named(u.pathname.slice(13), body)); } catch (e) { return res({ message: e.message }, 400); }
   };
-  const h = makeHandler({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc-key', PAGOPAR_PUBLIC_KEY: PUB, PAGOPAR_PRIVATE_KEY: PRIV, PAGOPAR_API: 'http://pp.local' }, fakeFetch);
-  const call = async (body, tok) => { const r = await h(new Request('http://fn/pagamento', { method: 'POST', headers: tok ? { Authorization: 'Bearer ' + tok } : {}, body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
+  const env = { SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc-key', MP_ACCESS_TOKEN: 'APP_USR-teste' };
+  const h = makeHandler(env, fakeFetch);
+  const send = async (hd, body, headers = {}, q = '') => { const r = await hd(new Request('http://fn/pagamento' + q, { method: 'POST', headers, body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
+  const call = (body, tok) => send(h, body, tok ? { Authorization: 'Bearer ' + tok } : {});
+  const hook = p => call({ type: 'payment', action: 'payment.updated', data: { id: String(p.id) } });
+  const C = 'tok-' + comp, access = async l => (await as(comp, 'shop_get', l.id)).access;
+  const mk = (title, price) => as(vend, 'shop_save', { ...base, title, price });
+  const wallet = async () => { const w = await as(vend, 'wallet_get'); return Number(w.held) + Number(w.available); };
+  const issues = async ref => (await as(admin, 'admin_wallet')).issues.filter(i => i.hash === ref).map(i => i.reason).sort();
 
-  const l = await as(vend, 'shop_save', { ...base, title: 'Questões de Patologia', price: 35000 });
-  const buyer = { action: 'start', listing_id: l.id, name: 'Caio Comprador', document: '4.567.890', phone: '+595 981 000111' };
+  const l = await mk('Questões de Patologia', 3550);
+  const buyer = { action: 'start', listing_id: l.id };
   assert.strictEqual((await call(buyer)).status, 401, 'sem login não começa');
-  assert.match((await call(buyer, 'tok-' + comp)).body.error, /ainda não está ligado/);
+  assert.match((await call(buyer, C)).body.error, /ainda não está ligado/);
+  // painel: só liga com a chave instalada e aceita
+  assert.strictEqual((await send(makeHandler({ ...env, MP_ACCESS_TOKEN: '' }, fakeFetch), { action: 'ready' }, { Authorization: C })).status, 503);
+  assert.strictEqual((await send(makeHandler({ ...env, MP_ACCESS_TOKEN: 'errada' }, fakeFetch), { action: 'ready' }, { Authorization: 'Bearer ' + C })).status, 502);
+  assert.strictEqual((await call({ action: 'ready' })).status, 401);
+  assert.deepStrictEqual((await call({ action: 'ready' }, C)).body, { ok: true });
   await as(admin, 'admin_pay_settings', { pay_online: true, fee_percent: 20 });
-  assert.match((await call({ ...buyer, document: '' }, 'tok-' + comp)).body.error, /documento/);
-  const st = await call(buyer, 'tok-' + comp);
+  // começa: valor em reais, código nosso, volta para o app
+  const st = await call(buyer, C);
   assert.strictEqual(st.status, 200, JSON.stringify(st.body));
-  assert.ok(st.body.url.startsWith('https://www.pagopar.com/pagos/'));
-  assert.strictEqual(sent.monto_total, 35000); assert.strictEqual(sent.comprador.documento, '4567890');
-  assert.strictEqual(sent.compras_items[0].precio_total, 35000); assert.strictEqual(sent.tipo_pedido, 'VENTA-COMERCIO');
-  assert.ok(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(sent.fecha_maxima_pago));
-  const hash = st.body.hash;
-  // volta do Pagopar antes de pagar: continua aguardando
-  assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + comp)).body.status, 'waiting');
-  assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + outro)).status, 404, 'outra pessoa não consulta');
-  // aviso falso (token errado) é recusado
-  pp.get(hash).pagado = true;
-  const fake = await call({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: '35000.00', token: 'errado' }] });
-  assert.strictEqual(fake.status, 403);
-  // aviso verdadeiro, mas o Pagopar diz que não pagou: nada muda
-  pp.get(hash).pagado = false;
-  const notPaid = await call({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: '35000.00', token: await sha1(PRIV + hash) }] });
-  assert.strictEqual(notPaid.status, 200);
-  assert.strictEqual((await as(comp, 'shop_get', l.id)).access, null, 'aviso sem pagamento real não libera');
-  // pagamento real
-  pp.get(hash).pagado = true;
-  const okHook = await call({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: '35000.00', token: await sha1(PRIV + hash) }] });
-  assert.strictEqual(okHook.status, 200); assert.strictEqual(okHook.body[0].hash_pedido, hash, 'devolve o resultado ao Pagopar');
-  assert.ok((await as(comp, 'shop_get', l.id)).access.file);
-  assert.strictEqual((await call({ action: 'check', hash }, 'tok-' + comp)).body.status, 'paid');
-  // código que o banco não conhece: erro para o Pagopar reenviar, e fica para conferir
-  pp.set('ppdesconhecido1', { hash_pedido: 'ppdesconhecido1', pagado: true, cancelado: false, monto: '9000.00', forma_pago: 'x', numero_pedido: '9' });
-  const unk = await call({ respuesta: true, resultado: [{ hash_pedido: 'ppdesconhecido1', pagado: true, token: await sha1(PRIV + 'ppdesconhecido1') }] });
-  assert.strictEqual(unk.status, 409);
-  assert.ok((await as(admin, 'admin_wallet')).issues.some(i => i.hash === 'ppdesconhecido1'));
-  // resposta do Pagopar sem o campo "pagado" não estorna
-  delete pp.get(hash).pagado;
-  assert.strictEqual((await call({ respuesta: true, resultado: [{ hash_pedido: hash, token: await sha1(PRIV + hash) }] })).status, 200);
-  assert.ok((await as(comp, 'shop_get', l.id)).access.file, 'continua com acesso');
-  pp.get(hash).pagado = true;
-  // volta do Pagopar sem aviso automático: a consulta confirma sozinha
-  const l2 = await as(vend, 'shop_save', { ...base, title: 'Resumo de Histologia', price: 20000 });
-  const s2 = await call({ ...buyer, listing_id: l2.id }, 'tok-' + comp);
-  pp.get(s2.body.hash).pagado = true;
-  const c2 = await call({ action: 'check', hash: s2.body.hash }, 'tok-' + comp);
-  assert.strictEqual(c2.body.status, 'paid'); assert.strictEqual(c2.body.order_status, 'released');
-  // sem o código na volta: o app confere pelo anúncio
-  const l3 = await as(vend, 'shop_save', { ...base, title: 'Resumo de Embriologia', price: 15000 });
-  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'none');
-  const s3 = await call({ ...buyer, listing_id: l3.id }, 'tok-' + comp);
-  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'waiting');
-  pp.get(s3.body.hash).pagado = true;
-  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + outro)).body.status, 'none', 'outra pessoa não vê');
-  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'paid');
+  assert.ok(st.body.url.startsWith('https://mp.local/checkout/'));
+  const sent = mp.last(), ref = st.body.hash;
+  assert.strictEqual(sent.items[0].unit_price, 35.5); assert.strictEqual(sent.items[0].currency_id, 'BRL');
+  assert.strictEqual(sent.external_reference, ref); assert.match(ref, /^m\d+-[0-9a-f]{24}$/);
+  assert.strictEqual(sent.back_urls.success, 'https://luizluidita.github.io/rede-medicina/?pagamento=' + ref);
+  assert.match(sent.expiration_date_to, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.000-03:00$/);
+  // volta sem pagar
+  let c = await call({ action: 'check', hash: ref }, C);
+  assert.deepStrictEqual([c.body.status, c.body.state], ['waiting', 'none']);
+  assert.strictEqual((await call({ action: 'check', hash: ref }, 'tok-' + outro)).status, 404, 'outra pessoa não consulta');
+  // cartão recusado e Pix pendente: nada muda
+  mp.pay(ref, { status: 'rejected', payment_type_id: 'credit_card' });
+  c = await call({ action: 'check', hash: ref }, C); assert.deepStrictEqual([c.body.status, c.body.state], ['waiting', 'rejected']);
+  const pix = mp.pay(ref, { status: 'pending', status_detail: 'pending_waiting_transfer' });
+  assert.strictEqual((await hook(pix)).status, 200);
+  c = await call({ action: 'check', hash: ref }, C); assert.deepStrictEqual([c.body.status, c.body.state], ['waiting', 'pending']);
+  // aviso falso dizendo que pagou: a consulta manda
+  await call({ type: 'payment', status: 'approved', external_reference: ref, data: { id: String(pix.id), status: 'approved' } });
+  assert.strictEqual(await access(l), null, 'aviso sem pagamento real não libera');
+  assert.strictEqual((await call({ type: 'payment', data: { id: '1' } })).status, 404);
+  assert.strictEqual((await call({ type: 'payment', data: { id: '../x' } })).status, 400);
+  assert.strictEqual((await call({ type: 'merchant_order', data: { id: '5' } })).status, 200);
+  // Pix pago (a busca ainda não mostra o pagamento novo, mas o aviso traz o número)
+  Object.assign(pix, { status: 'approved', status_detail: 'accredited', lag: true });
+  const w0 = await wallet();
+  assert.strictEqual((await hook(pix)).status, 200); assert.strictEqual((await hook(pix)).status, 200, 'aviso repetido');
+  delete pix.lag;
+  assert.ok((await access(l)).file); assert.strictEqual(await wallet() - w0, 2840, '80% de R$ 35,50, uma vez só');
+  assert.strictEqual((await call({ action: 'check', hash: ref }, C)).body.status, 'paid');
+  assert.strictEqual((await as(admin, 'admin_wallet')).payments[0].method, 'Pix');
+  // o mesmo link pago de novo: fica para conferir, sem creditar
+  const again = mp.pay(ref); await hook(again);
+  assert.deepStrictEqual(await issues(ref), ['twice']); assert.strictEqual(await wallet() - w0, 2840);
+  // devolveu o repetido: o acesso continua
+  Object.assign(again, { status: 'refunded', transaction_amount_refunded: 35.5 }); await hook(again);
+  assert.ok((await access(l)).file, 'o outro pagamento continua valendo');
+  // devolução parcial e contestação aberta não tiram o acesso
+  pix.transaction_amount_refunded = 5; await hook(pix); assert.deepStrictEqual(await issues(ref), ['partial', 'twice']);
+  pix.status = 'in_mediation'; again.status = 'cancelled'; await hook(pix); assert.ok((await access(l)).file);
+  // estorno total
+  Object.assign(pix, { status: 'refunded', transaction_amount_refunded: 35.5 }); await hook(pix); await hook(pix);
+  assert.strictEqual(await access(l), null); assert.strictEqual(await wallet(), w0);
+  // valor menor, moeda errada: não libera
+  const l1 = await mk('Resumo de Bioquímica II', 2000), s1 = await call({ action: 'start', listing_id: l1.id }, C);
+  const less = mp.pay(s1.body.hash, { transaction_amount: 19.99 }); await hook(less);
+  assert.strictEqual(await access(l1), null); assert.deepStrictEqual(await issues(s1.body.hash), ['amount']);
+  assert.strictEqual(summarize([{ id: 1, status: 'approved', currency_id: 'PYG', transaction_amount: 2000 }]).amount, 0);
+  assert.strictEqual(summarize([{ id: 1, status: 'charged_back', status_detail: 'settled', currency_id: 'BRL', transaction_amount: 20 }]).paid, false);
+  assert.strictEqual(summarize([{ id: 1, status: 'charged_back', status_detail: 'reimbursed', currency_id: 'BRL', transaction_amount: 20, transaction_amount_refunded: 20 }]).amount, 2000);
+  // código nosso que o banco não conhece: erro para reenviar; venda de outro lugar da conta: ignora
+  const lost = 'm999999-' + 'a'.repeat(24);
+  assert.strictEqual((await hook(mp.pay(lost, { transaction_amount: 9 }))).status, 409); assert.deepStrictEqual(await issues(lost), ['unknown']);
+  assert.strictEqual((await hook(mp.pay('loja-de-roupa-1', { transaction_amount: 9 }))).status, 200); assert.deepStrictEqual(await issues('loja-de-roupa-1'), []);
+  // volta sem aviso automático: a consulta confirma sozinha, também só pelo anúncio
+  const l2 = await mk('Resumo de Histologia', 2000);
+  assert.strictEqual((await call({ action: 'check', listing_id: l2.id }, C)).body.status, 'none');
+  const s2 = await call({ action: 'start', listing_id: l2.id }, C); mp.pay(s2.body.hash, { payment_type_id: 'credit_card' });
+  assert.strictEqual((await call({ action: 'check', listing_id: l2.id }, 'tok-' + outro)).body.status, 'none', 'outra pessoa não vê');
+  c = await call({ action: 'check', listing_id: l2.id }, C); assert.deepStrictEqual([c.body.status, c.body.order_status], ['paid', 'released']);
+  // Mercado Pago fora do ar: não abre, não estorna e não deixa pagamento pendurado
+  const l3 = await mk('Resumo de Embriologia', 1500);
+  mp.setDown(true);
+  assert.strictEqual((await call({ action: 'start', listing_id: l3.id }, C)).status, 502);
+  assert.strictEqual((await call({ type: 'payment', data: { id: String(pix.id) } })).status, 502, 'pede para reenviar');
+  mp.setDown(false);
+  assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, C)).body.status, 'none');
+  // com a assinatura secreta configurada, aviso sem assinatura válida é recusado
+  const hs = makeHandler({ ...env, MP_WEBHOOK_SECRET: 'segredo' }, fakeFetch), b = { type: 'payment', data: { id: String(pix.id) } }, q = '?source_news=webhooks&data.id=' + pix.id;
+  assert.strictEqual((await send(hs, b, {}, q)).status, 401);
+  assert.strictEqual((await send(hs, b, { 'x-request-id': 'r1', 'x-signature': 'ts=1,v1=' + '0'.repeat(64) }, q)).status, 401);
+  assert.strictEqual((await send(hs, b, { 'x-request-id': 'r1', 'x-signature': 'ts=1,v1=' + await signature('segredo', String(pix.id), 'r1', '1') }, q)).status, 200);
   await as(admin, 'admin_pay_settings', { pay_online: false });
 });

@@ -1,45 +1,81 @@
 // @ts-nocheck
 // =====================================================================
-//  Edge Function "pagamento": liga a loja ao Pagopar (Paraguai).
+//  Edge Function "pagamento": liga a loja ao Mercado Pago (reais).
 //
-//  O app chama esta função para começar o pagamento; o Pagopar chama esta
-//  mesma função para avisar que o pagamento foi feito (ou estornado).
-//  A confirmação só vale se o código (token) do aviso bater com a chave
-//  privada E se a consulta ao Pagopar confirmar. O app nunca confirma sozinho.
+//  O app chama esta função para começar o pagamento (Checkout Pro); o Mercado
+//  Pago chama esta mesma função para avisar que algo mudou (pago, estornado).
+//  O aviso serve só de campainha: a função sempre consulta o Mercado Pago com a
+//  chave secreta antes de liberar ou estornar. O app nunca confirma sozinho.
 //
 //  Segredos (Supabase > Edge Functions > Secrets):
-//    PAGOPAR_PUBLIC_KEY, PAGOPAR_PRIVATE_KEY   (painel do Pagopar > Integrar con mi sitio web)
-//    PAGOPAR_FORMA_PAGO (opcional)             só se quiser pular a tela de escolha do Pagopar
+//    MP_ACCESS_TOKEN              Access Token de produção (Mercado Pago > Suas integrações)
+//    MP_WEBHOOK_SECRET (opcional) assinatura secreta dos Webhooks; se existir, aviso sem assinatura válida é recusado
+//    SITE_URL (opcional)          endereço do app, se mudar de domínio (https, com / no fim)
 //  SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
 //
-//  Desligue "Verify JWT" nesta função: o aviso do Pagopar chega sem login.
+//  Desligue "Verify JWT" nesta função: o aviso do Mercado Pago chega sem login.
 //  Quem chama pelo app é conferido aqui dentro, pelo token da sessão.
 // =====================================================================
 
-const PAGOPAR = 'https://api.pagopar.com';
+const MP = 'https://api.mercadopago.com';
+const SITE = 'https://luizluidita.github.io/rede-medicina/';
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
-
-export async function sha1(text) {
-  const d = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-// Data limite para pagar, no horário do Paraguai (UTC-3), formato do Pagopar.
-export function deadline(now, hours) {
-  const t = new Date(now + hours * 3600000 - 3 * 3600000).toISOString();
-  return t.slice(0, 10) + ' ' + t.slice(11, 19);
-}
-
+const hex = buf => Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+const toCents = v => Math.round((Number(v) || 0) * 100);
+
+// Nosso código do pagamento (vai como external_reference): número da tentativa + parte aleatória.
+const REF = /^m\d+-[0-9a-f]{24}$/;
+const newRef = id => `m${id}-${hex(crypto.getRandomValues(new Uint8Array(12)))}`;
+
+// Data limite para pagar, no formato do Mercado Pago (horário de Brasília).
+export function deadline(now, hours) {
+  return new Date(now + hours * 3600000 - 3 * 3600000).toISOString().slice(0, 19) + '.000-03:00';
+}
+
+// Assinatura dos Webhooks: HMAC-SHA256 de "id:...;request-id:...;ts:...;".
+export async function signature(secret, dataId, requestId, ts) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const text = (dataId ? `id:${dataId};` : '') + (requestId ? `request-id:${requestId};` : '') + `ts:${ts};`;
+  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)));
+}
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+const METHOD = { bank_transfer: 'Pix', credit_card: 'Cartão de crédito', debit_card: 'Cartão de débito', prepaid_card: 'Cartão pré-pago', account_money: 'Saldo Mercado Pago', digital_currency: 'Mercado Crédito', digital_wallet: 'Carteira digital', ticket: 'Boleto' };
+
+// Resume todos os pagamentos feitos no mesmo link (cartão recusado, depois Pix etc.).
+//   paid: true = pago; false = estornado por inteiro; null = ainda não dá para dizer (não muda nada).
+export function summarize(list) {
+  const won = p => p.status === 'charged_back' && p.status_detail === 'reimbursed'; // contestação ganha: o dinheiro voltou
+  const approved = list.filter(p => p.status === 'approved' || won(p)).sort((a, b) => Number(a.id) - Number(b.id));
+  const some = (...st) => list.some(p => st.includes(p.status));
+  const base = p => ({ id: String(p.id), status: p.status, detail: p.status_detail, moeda: p.currency_id, valor: p.transaction_amount, devolvido: p.transaction_amount_refunded, tipo: p.payment_type_id });
+  const first = approved[0];
+  if (first) {
+    const net = p => (p.currency_id === 'BRL' ? toCents(p.transaction_amount) - (won(p) ? 0 : toCents(p.transaction_amount_refunded)) : 0);
+    return { paid: true, state: 'paid', amount: net(first), method: METHOD[first.payment_type_id] || clean(first.payment_type_id, 80),
+      raw: { pagamentos: list.map(base), refunded: won(first) ? 0 : toCents(first.transaction_amount_refunded), extra: approved.slice(1).reduce((s, p) => s + net(p), 0) } };
+  }
+  const raw = { pagamentos: list.map(base) };
+  // Em contestação: o Mercado Pago ainda não decidiu; não mexe em nada.
+  if (some('in_mediation')) return { paid: null, state: 'pending', amount: 0, method: '', raw };
+  const back = list.find(p => p.status === 'refunded' || p.status === 'charged_back');
+  if (back) return { paid: false, state: 'refunded', amount: 0, method: METHOD[back.payment_type_id] || '', raw };
+  return { paid: null, state: some('pending', 'in_process', 'authorized') ? 'pending' : list.length ? 'rejected' : 'none', amount: 0, method: '', raw };
+}
 
 export function makeHandler(env, fetchFn) {
   const doFetch = fetchFn || fetch;
-  const base = env.PAGOPAR_API || PAGOPAR;
   const svcKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  const site = env.SITE_URL || SITE;
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
   const fail = (message, status = 400) => json({ error: message }, status);
 
@@ -62,74 +98,62 @@ export function makeHandler(env, fetchFn) {
     const u = await r.json();
     return u && u.id ? u : null;
   }
-  async function pagopar(path, body) {
-    const r = await doFetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    return r.json();
-  }
-  // Consulta oficial do pedido no Pagopar (não confia só no aviso recebido).
-  async function consult(hash) {
-    const d = await pagopar('/api/pedidos/1.1/traer', {
-      hash_pedido: hash, token: await sha1(env.PAGOPAR_PRIVATE_KEY + 'CONSULTA'), token_publico: env.PAGOPAR_PUBLIC_KEY,
+  async function mp(path, body) {
+    const r = await doFetch(MP + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${env.MP_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
     });
-    const r = d && d.respuesta && Array.isArray(d.resultado) ? d.resultado[0] : null;
-    if (!r || r.hash_pedido !== hash) return null;
-    return r;
+    const t = await r.text(); let d = null;
+    try { d = t ? JSON.parse(t) : null; } catch { /* resposta que não é JSON */ }
+    if (!r.ok) { const e = new Error(`Mercado Pago ${r.status}: ${clean(d && (d.message || d.error), 160)}`); e.status = r.status; throw e; }
+    return d;
   }
-  async function apply(hash, r) {
-    return rpc('_pay_update', {
-      // Só true/false explícitos contam: campo faltando não libera nem estorna.
-      p_hash: hash, p_paid: r.pagado === true ? true : r.pagado === false ? false : null, p_cancelled: r.cancelado === true,
-      p_amount: Math.round(Number(r.monto) || 0), p_method: clean(r.forma_pago, 80),
-      p_raw: { pagado: r.pagado, cancelado: r.cancelado, monto: r.monto, forma_pago: r.forma_pago, fecha_pago: r.fecha_pago, numero_pedido: r.numero_pedido },
-    });
+  // Consulta oficial e grava no banco. "known" é o pagamento já lido pelo número
+  // (a busca pode demorar alguns segundos para mostrar um pagamento novo).
+  async function sync(ref, known) {
+    const d = await mp(`/v1/payments/search?sort=date_created&criteria=desc&limit=50&external_reference=${encodeURIComponent(ref)}`);
+    if (!d || !Array.isArray(d.results)) throw new Error('Mercado Pago: busca sem resultado');
+    const list = d.results.filter(p => p && p.external_reference === ref && (!known || String(p.id) !== String(known.id)));
+    if (known) list.push(known);
+    const s = summarize(list);
+    const res = s.paid === null ? null : await rpc('_pay_update', { p_hash: ref, p_paid: s.paid, p_cancelled: false, p_amount: s.amount, p_method: s.method, p_raw: s.raw });
+    return { state: s.state, res };
   }
 
   async function start(req, b) {
     const user = await userOf(req);
     if (!user) return fail('Entre na sua conta para continuar.', 401);
-    const doc = clean(b.document, 20).replace(/[^0-9A-Za-z]/g, ''), phone = clean(b.phone, 20), name = clean(b.name, 80);
-    if (name.length < 3) return fail('Informe seu nome completo.');
-    if (doc.length < 4) return fail('Informe o número do seu documento.');
-    if (!/^\+?[0-9 ()-]{6,20}$/.test(phone)) return fail('Informe um telefone válido, com DDD ou código do país.');
     let p;
     try { p = await rpc('_pay_begin', { p_listing: Number(b.listing_id), p_buyer: user.id }); }
     catch (e) { return fail(e.message); }
-    const amount = Number(p.amount);
-    const body = {
-      token: await sha1(env.PAGOPAR_PRIVATE_KEY + p.ref + String(amount)),
-      public_key: env.PAGOPAR_PUBLIC_KEY,
-      monto_total: amount,
-      tipo_pedido: 'VENTA-COMERCIO',
-      id_pedido_comercio: p.ref,
-      descripcion_resumen: clean(p.title, 120),
-      fecha_maxima_pago: deadline(Date.now(), 48),
-      comprador: {
-        ruc: '', email: p.buyer_email || user.email || '', ciudad: '1', nombre: name, telefono: phone, direccion: '',
-        documento: doc, coordenadas: '', razon_social: name, tipo_documento: 'CI', direccion_referencia: '',
-      },
-      compras_items: [{
-        ciudad: '1', nombre: clean(p.title, 120), cantidad: 1, categoria: '909', public_key: env.PAGOPAR_PUBLIC_KEY,
-        url_imagen: p.cover ? `${env.SUPABASE_URL}/storage/v1/object/public/posts/${p.cover}` : '',
-        descripcion: clean(p.description, 200), id_producto: p.listing_id, precio_total: amount,
-        vendedor_telefono: '', vendedor_direccion: '', vendedor_direccion_referencia: '', vendedor_direccion_coordenadas: '',
-      }],
-    };
-    if (env.PAGOPAR_FORMA_PAGO) body.forma_pago = Number(env.PAGOPAR_FORMA_PAGO);
+    // O código é gravado antes de falar com o Mercado Pago: nenhum pagamento fica sem dono.
+    const ref = newRef(p.payment_id), back = `${site}?pagamento=${ref}`;
+    await rpc('_pay_set_hash', { p_payment: p.payment_id, p_hash: ref });
+    const email = clean(p.buyer_email || user.email, 120), name = clean(p.buyer_name, 80).split(/\s+/);
     let d;
-    try { d = await pagopar('/api/comercios/2.0/iniciar-transaccion', body); }
-    catch { return fail('Não foi possível falar com o Pagopar agora. Tente de novo em instantes.', 502); }
-    const hash = d && d.respuesta && Array.isArray(d.resultado) && d.resultado[0] && d.resultado[0].data;
-    if (!hash) {
-      console.error('pagopar iniciar-transaccion', JSON.stringify(d));
-      return fail('O Pagopar recusou o pagamento: ' + clean(d && d.resultado, 160), 502);
+    try {
+      d = await mp('/checkout/preferences', {
+        items: [{ id: String(p.listing_id), title: clean(p.title, 120), description: clean(p.description, 200), quantity: 1, currency_id: 'BRL', unit_price: Number(p.amount) / 100 }],
+        payer: { name: name[0], surname: name.slice(1).join(' '), ...(email ? { email } : {}) },
+        external_reference: ref,
+        back_urls: { success: back, pending: back, failure: back },
+        auto_return: 'approved',
+        notification_url: `${env.SUPABASE_URL}/functions/v1/pagamento?source_news=webhooks`,
+        // Sem boleto: demora dias e o acesso é liberado na hora.
+        payment_methods: { excluded_payment_types: [{ id: 'ticket' }, { id: 'atm' }] },
+        expires: true, expiration_date_to: deadline(Date.now(), 48),
+      });
+    } catch (e) { console.error('mercado pago preferencia', e && e.message); }
+    if (!d || !/^https:\/\//.test(d.init_point || '')) {
+      await rpc('_pay_update', { p_hash: ref, p_paid: null, p_cancelled: true, p_amount: 0, p_method: '', p_raw: {} }).catch(() => {});
+      return fail('Não foi possível abrir o Mercado Pago agora. Tente de novo em instantes.', 502);
     }
-    await rpc('_pay_set_hash', { p_payment: p.payment_id, p_hash: hash });
-    const url = (env.PAGOPAR_CHECKOUT || 'https://www.pagopar.com/pagos/') + encodeURIComponent(hash) + (env.PAGOPAR_FORMA_PAGO ? '?forma_pago=' + Number(env.PAGOPAR_FORMA_PAGO) : '');
-    return json({ url, hash });
+    return json({ url: d.init_point, hash: ref });
   }
 
-  // Na volta do Pagopar, o app pergunta a situação. Aproveita para consultar
-  // o Pagopar, caso o aviso automático ainda não tenha chegado.
+  // Na volta do Mercado Pago, o app pergunta a situação. Aproveita para consultar
+  // o Mercado Pago, caso o aviso automático ainda não tenha chegado.
   async function check(req, b) {
     const user = await userOf(req);
     if (!user) return fail('Entre na sua conta para continuar.', 401);
@@ -138,40 +162,57 @@ export function makeHandler(env, fetchFn) {
       hash = await rpc('_pay_last_hash', { p_listing: Number(b.listing_id), p_user: user.id });
       if (!hash) return json({ status: 'none' });
     }
-    let st;
+    let st, state = null;
     try { st = await rpc('_pay_status', { p_hash: hash, p_user: user.id }); } catch (e) { return fail(e.message, 404); }
     if (st.status === 'waiting') {
-      try { const r = await consult(hash); if (r) { await apply(hash, r); st = await rpc('_pay_status', { p_hash: hash, p_user: user.id }); } }
-      catch (e) { console.error('pagopar traer', e && e.message); }
+      try { state = (await sync(hash)).state; st = await rpc('_pay_status', { p_hash: hash, p_user: user.id }); }
+      catch (e) { console.error('mercado pago consulta', e && e.message); }
     }
-    return json(st);
+    return json({ ...st, state }); // state: none, rejected, pending, paid ou refunded; null = não deu para consultar
   }
 
-  // Aviso automático do Pagopar (URL de respuesta configurada no painel dele).
-  async function webhook(b) {
-    const r = Array.isArray(b.resultado) ? b.resultado[0] : null;
-    if (!r || typeof r.hash_pedido !== 'string' || typeof r.token !== 'string') return fail('Aviso inválido.');
-    if (await sha1(env.PAGOPAR_PRIVATE_KEY + r.hash_pedido) !== r.token) return fail('Token não confere.', 403);
-    const real = await consult(r.hash_pedido);
-    if (!real) return fail('Pedido não encontrado no Pagopar.', 502);
-    const res = await apply(r.hash_pedido, real);
-    // Código desconhecido: responde erro para o Pagopar reenviar (fica registrado no painel para conferir).
+  // O painel chama antes de ligar o pagamento pelo app: a chave está instalada e funciona?
+  async function ready(req) {
+    if (!(await userOf(req))) return fail('Entre na sua conta para continuar.', 401);
+    try { await mp('/v1/payments/search?limit=1&sort=date_created&criteria=desc'); }
+    catch (e) { console.error('mercado pago chave', e && e.message); return fail('O Mercado Pago não aceitou a chave (MP_ACCESS_TOKEN). Confira se copiou o Access Token de produção.', 502); }
+    return json({ ok: true });
+  }
+
+  // Aviso automático do Mercado Pago.
+  async function webhook(req, b) {
+    const q = new URL(req.url).searchParams, id = clean((b.data && b.data.id) || q.get('data.id') || q.get('id'), 30);
+    if (env.MP_WEBHOOK_SECRET) {
+      const part = k => ((req.headers.get('x-signature') || '').split(',').map(s => s.trim().split('=')).find(s => s[0] === k) || [])[1] || '';
+      const dataId = clean(q.get('data.id') || id, 60).toLowerCase();
+      const good = await signature(env.MP_WEBHOOK_SECRET, dataId, req.headers.get('x-request-id') || '', part('ts'));
+      if (!part('ts') || !sameText(good, part('v1'))) return fail('Assinatura não confere.', 401);
+    }
+    if ((b.type || b.topic || q.get('type') || q.get('topic')) !== 'payment') return json({ ok: true }); // outros assuntos não interessam
+    if (!/^\d{1,30}$/.test(id)) return fail('Aviso inválido.');
+    let p;
+    try { p = await mp('/v1/payments/' + id); }
+    catch (e) { return fail('Pagamento não encontrado no Mercado Pago.', e.status === 404 ? 404 : 502); }
+    const ref = String((p && p.external_reference) || '');
+    if (!REF.test(ref)) return json({ ok: true }); // venda de outro lugar da mesma conta Mercado Pago
+    const { res } = await sync(ref, p);
+    // Código desconhecido: responde erro para o Mercado Pago reenviar (fica registrado no painel para conferir).
     if (res && res.ok === false && res.reason === 'unknown') return fail('Pedido ainda não reconhecido.', 409);
-    // O Pagopar espera receber de volta o mesmo "resultado" com status 200.
-    return new Response(JSON.stringify(b.resultado), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return json({ ok: true });
   }
 
   return async function handler(req) {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
     if (req.method !== 'POST') return fail('Método não permitido.', 405);
-    if (!env.PAGOPAR_PUBLIC_KEY || !env.PAGOPAR_PRIVATE_KEY) return fail('O pagamento pelo app ainda não foi configurado.', 503);
+    if (!env.MP_ACCESS_TOKEN) return fail('O pagamento pelo app ainda não foi configurado: falta a chave do Mercado Pago (MP_ACCESS_TOKEN).', 503);
     let b;
-    try { b = await req.json(); } catch { return fail('Pedido inválido.'); }
+    try { b = await req.json(); } catch { b = null; }
+    if (!b || typeof b !== 'object') b = {};
     try {
-      if (b && b.action === 'start') return await start(req, b);
-      if (b && b.action === 'check') return await check(req, b);
-      if (b && 'resultado' in b) return await webhook(b);
-      return fail('Ação desconhecida.');
+      if (b.action === 'start') return await start(req, b);
+      if (b.action === 'check') return await check(req, b);
+      if (b.action === 'ready') return await ready(req);
+      return await webhook(req, b);
     } catch (e) {
       console.error('pagamento', e && e.message);
       return fail('Erro ao processar o pagamento. Tente de novo.', 500);
@@ -181,6 +222,6 @@ export function makeHandler(env, fetchFn) {
 
 if (typeof Deno !== 'undefined') {
   const env = {};
-  for (const k of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'PAGOPAR_PUBLIC_KEY', 'PAGOPAR_PRIVATE_KEY', 'PAGOPAR_FORMA_PAGO']) env[k] = Deno.env.get(k) || '';
+  for (const k of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'MP_ACCESS_TOKEN', 'MP_WEBHOOK_SECRET', 'SITE_URL']) env[k] = Deno.env.get(k) || '';
   Deno.serve(makeHandler(env));
 }

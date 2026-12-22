@@ -28,8 +28,8 @@ const body = req => new Promise(res => { const ch = []; req.on('data', d => ch.p
 const json = (res, o, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
 const session = u => ({ access_token: 'x', user: { id: u.id, email: u.email, identities: [{ provider: 'email' }] } });
 
-// Pagopar simulado + Edge Function "pagamento" rodando aqui mesmo (mesmo código que vai para o Supabase).
-const PP = new Map();
+// Mercado Pago simulado + Edge Function "pagamento" rodando aqui mesmo (mesmo código que vai para o Supabase).
+const MP = require('../fake-mp')('APP_USR-teste', 'https://mp.local/checkout/');
 let payHandler = null;
 async function asService(sql, args) {
   const c = await pool.connect();
@@ -38,10 +38,10 @@ async function asService(sql, args) {
 }
 async function getPayHandler() {
   if (payHandler) return payHandler;
-  const { makeHandler, sha1 } = await import(path.join(ROOT, 'supabase/functions/pagamento/index.ts'));
-  const PRIV = 'priv-local';
+  const { makeHandler } = await import(path.join(ROOT, 'supabase/functions/pagamento/index.ts'));
   const res = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
   const fakeFetch = async (url, init = {}) => {
+    const r = MP.fetch(url, init); if (r) return r;
     const u = new URL(url), b = init.body ? JSON.parse(init.body) : null;
     if (u.pathname === '/auth/v1/user') { const t = (init.headers.Authorization || '').replace('Bearer tok-', ''); return t ? res({ id: t }) : res({}, 401); }
     if (u.pathname.startsWith('/rest/v1/rpc/')) {
@@ -49,16 +49,9 @@ async function getPayHandler() {
       try { return res(await asService(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, keys.map(k => (b[k] !== null && typeof b[k] === 'object' ? JSON.stringify(b[k]) : b[k])))); }
       catch (e) { return res({ message: e.message }, 400); }
     }
-    if (u.pathname === '/api/comercios/2.0/iniciar-transaccion') {
-      if (b.token !== await sha1(PRIV + b.id_pedido_comercio + String(b.monto_total))) return res({ respuesta: false, resultado: 'Token no coincide.' });
-      const hash = 'pp' + Date.now().toString(36) + b.id_pedido_comercio.toLowerCase();
-      PP.set(hash, { hash_pedido: hash, pagado: false, cancelado: false, monto: b.monto_total + '.00', forma_pago: 'Tarjetas de crédito', numero_pedido: '1', title: b.descripcion_resumen });
-      return res({ respuesta: true, resultado: [{ data: hash, pedido: '1' }] });
-    }
-    if (u.pathname === '/api/pedidos/1.1/traer') { const r = PP.get(b.hash_pedido); return res(r ? { respuesta: true, resultado: [{ ...r, token: await sha1(PRIV + r.hash_pedido) }] } : { respuesta: false }); }
     throw new Error('rota inesperada ' + url);
   };
-  payHandler = { sha1, PRIV, h: makeHandler({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc', PAGOPAR_PUBLIC_KEY: 'pub-local', PAGOPAR_PRIVATE_KEY: PRIV, PAGOPAR_API: 'http://pp.local', PAGOPAR_CHECKOUT: '/__pagopar/pagos/' }, fakeFetch) };
+  payHandler = makeHandler({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc', MP_ACCESS_TOKEN: 'APP_USR-teste' }, fakeFetch);
   return payHandler;
 }
 
@@ -74,22 +67,20 @@ async function handle(req, res) {
     } catch (e) { return json(res, { data: null, error: { message: e.code === '42883' ? 'Could not find the function public.' + fn : e.message, code: e.code } }); }
   }
   if (p === '/__fn/pagamento') {
-    const { h } = await getPayHandler();
+    const h = await getPayHandler();
     const r = await h(new Request('http://fn/pagamento', { method: 'POST', headers: { authorization: req.headers.authorization || '' }, body: await body(req) }));
-    res.writeHead(r.status, { 'content-type': 'application/json' }); return res.end(await r.text());
+    res.writeHead(r.status, { 'content-type': 'application/json' }); return res.end((await r.text()).replace('https://mp.local/checkout/', '/__mp/'));
   }
-  if (p.startsWith('/__pagopar/pagos/')) {
-    const hash = p.slice(17), r = PP.get(hash);
-    res.writeHead(r ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' });
-    return res.end(r ? `<!doctype html><meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;padding:24px"><h2>Pagopar (simulado)</h2><p>${r.title}</p><p><b>Gs. ${r.monto}</b></p><form method="post" action="/__pagopar/pay/${hash}"><button id="ppPay" style="font-size:18px;padding:12px 24px">Pagar</button></form><a id="ppBack" href="/?pagopar=${hash}">Voltar sem pagar</a></body>` : 'não encontrado');
-  }
-  if (p.startsWith('/__pagopar/pay/')) {
-    const hash = p.slice(15), r = PP.get(hash), { h, sha1, PRIV } = await getPayHandler();
-    if (r) {
-      r.pagado = true;
-      await h(new Request('http://fn/pagamento', { method: 'POST', body: JSON.stringify({ respuesta: true, resultado: [{ hash_pedido: hash, pagado: true, monto: r.monto, token: await sha1(PRIV + hash) }] }) }));
+  if (p.startsWith('/__mp/')) { // página do Mercado Pago simulada; ?acao=pagar ou recusar
+    const pref = MP.prefs.get(p.slice(6)), act = u.searchParams.get('acao'); if (!pref) { res.writeHead(404); return res.end(); }
+    const ref = pref.external_reference, back = '/?pagamento=' + ref;
+    if (act) {
+      const y = MP.pay(ref, act === 'recusar' ? { status: 'rejected', payment_type_id: 'credit_card' } : {}), h = await getPayHandler();
+      await h(new Request('http://fn/pagamento', { method: 'POST', body: JSON.stringify({ type: 'payment', data: { id: String(y.id) } }) }));
+      res.writeHead(303, { location: back + '&status=' + y.status + '&external_reference=' + ref }); return res.end();
     }
-    res.writeHead(303, { location: '/?pagopar=' + hash }); return res.end();
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><meta name="viewport" content="width=device-width"><body style="font-family:sans-serif;padding:24px"><h2>Mercado Pago (simulado)</h2><p>${pref.items[0].title}</p><p><b>R$ ${pref.items[0].unit_price.toFixed(2).replace('.', ',')}</b></p><p><a id="ppPay" href="?acao=pagar">Pagar com Pix</a></p><p><a id="ppNo" href="?acao=recusar">Cartão recusado</a></p><a id="ppBack" href="${back}">Voltar sem pagar</a></body>`);
   }
   if (p === '/__login') {
     const b = JSON.parse((await body(req)).toString());

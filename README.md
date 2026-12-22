@@ -23,19 +23,19 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
 
 ## Novo na v0.4: pagamento pelo app
-- O aluno paga ao app pelo **Pagopar**; o acesso é liberado assim que o pagamento é confirmado.
+- O aluno paga ao app pelo **Mercado Pago** (Pix ou cartão); o acesso é liberado assim que o pagamento é confirmado.
 - O app fica com a **comissão** (20% por padrão) e o resto vira **saldo do vendedor**, "a liberar" por 7 dias (cobre estornos).
 - Tela **Saldo e saques**: saldo, extrato e pedido de saque por Pix, conta bancária ou carteira digital (dados criptografados).
 - **Painel > Pagamentos** (só admin): ligar/desligar, comissão, dias, saque mínimo, totais e saques para transferir.
-- Função `supabase/functions/pagamento` (Edge Function): começa o pagamento, recebe o aviso do Pagopar, confere o token e consulta o Pagopar antes de liberar.
+- Função `supabase/functions/pagamento` (Edge Function): começa o pagamento, recebe o aviso do Mercado Pago e sempre consulta o Mercado Pago antes de liberar.
 - Para ligar: **[PAGAMENTO-PELO-APP.md](PAGAMENTO-PELO-APP.md)**. Desligado, tudo funciona como na v0.3 (pagamento combinado pelo chat).
-- Testes: `npm test` (20 testes do banco, incluindo a função de pagamento com Pagopar simulado) e `supabase/test/local/e2e-pagamento.js` (navegador).
+- Testes: `npm test` (27 testes do banco, incluindo a função de pagamento com Mercado Pago simulado) e `supabase/test/local/e2e-pagamento.js` (navegador).
 
 ## Novo na v0.3
 - **Materiais de estudo (loja):** o aluno anuncia resumo, mapa mental, questões comentadas, flashcards, aula gravada ou monitoria, com preço em reais (guardado em centavos), prévia (capa e trecho) e o arquivo ou link. Pode anunciar com o nome ou anônimo. A compra abre uma conversa com o vendedor para combinar o pagamento; o vendedor libera o acesso; o comprador avalia (1 a 5 estrelas) e o vendedor ganha reputação. A compra só é vista pelo comprador e pelo vendedor. Denúncia, ocultação automática e moderação também na loja.
 - **Ponto de novidades:** bolinha em Início (posts novos), em Materiais (anúncios novos, pedidos e acessos liberados) e número em Mensagens. No feed aparece o aviso "1 publicação nova".
 - **Fluidez:** barra inferior com nomes, botão Publicar/Anunciar, transições entre telas, Gostei/Fofoca/enquete respondem na hora, mensagem aparece na hora ao enviar, carregamento em esqueleto, erro com "Tentar de novo", rolagem mantida ao voltar, foto ampliada, aviso sem internet, carregar mais automático.
-- **Pagamento dentro do app (futuro):** a tabela `orders` já tem `payment_method`, `payment_ref`, `payment_status` e `fee_amount`; a função `_release_order` é a que o retorno do gateway (Pagopar ou Bancard) deve chamar. A comissão fica em `settings.shop_fee_percent`.
+- **Pagamento dentro do app (feito na v0.4):** a tabela `orders` já tem `payment_method`, `payment_ref`, `payment_status` e `fee_amount`; a função `_release_order` é a que o retorno do gateway (Mercado Pago) chama. A comissão fica em `settings.shop_fee_percent`.
 
 ## Como atualizar um site que já está no ar
 1. Supabase > SQL Editor: rode o `supabase/schema.sql` novo inteiro (não apaga dados).
@@ -68,5 +68,4 @@ Precisa de um PostgreSQL local e `npm install`.
 - Nome, logo e domínio definitivos.
 - App nas lojas (empacotar com Capacitor), com login Apple, notificações push e aviso de print.
 - Revisão jurídica dos Termos, excluir conta pelo app, rotina de backup.
-- Pagamento dentro do app (Pagopar ou Bancard) com comissão.
 - Backlog: filtro do feed por faculdade e por matéria/semestre (na loja já existe), comunidades/grupos, chat em grupo.

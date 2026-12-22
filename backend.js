@@ -196,6 +196,16 @@ const routes = [
     catch (e) { if (e.status === 401) throw e; return rpc('ping'); }
   }],
 
+  // Notificações
+  ['GET', /^\/notices$/, () => rpc('notices_list')],
+  ['GET', /^\/push\/key$/, async () => {
+    const { data, error } = await sb.functions.invoke('avisos', { body: { action: 'key' } });
+    if (error || !data || !data.key) throw new ApiError(navigator.onLine === false ? 'Sem conexão com o servidor. Confira sua internet.' : 'Não deu para ativar agora. Tente de novo em instantes.');
+    return data.key;
+  }],
+  ['POST', /^\/push$/, (m, b) => rpc('push_on', { p_endpoint: b.endpoint, p_p256dh: b.keys.p256dh, p_auth: b.keys.auth, p_hello: !!b.hello })],
+  ['DELETE', /^\/push$/, (m, b) => rpc('push_off', { p_endpoint: b.endpoint })],
+
   // Publicações
   ['GET', /^\/posts$/, async (m, b, q) => { const d = await rpc('feed', { p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   ['GET', /^\/posts\/(\d+)$/, async ([, id]) => fixPost(await rpc('get_post', { p_id: +id }))],

@@ -703,7 +703,10 @@ const DRF = new Map(); let cinOf = ''; // texto não enviado de cada conversa, e
 const TIMERS = [[0, 'Desligado'], [3600, '1 hora'], [86400, '24 horas'], [604800, '7 dias']];
 const tLabel = s => (TIMERS.find(t => t[0] === s) || [0, 'Desligado'])[1];
 const atBottom = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 120;
-const toBottom = () => requestAnimationFrame(() => scrollTo(0, document.documentElement.scrollHeight));
+let cvEnd = false; // a pessoa está no fim da conversa: a foto que termina de carregar não empurra a última mensagem para fora da tela
+const toBottom = () => { cvEnd = true; requestAnimationFrame(() => scrollTo(0, document.documentElement.scrollHeight)); };
+addEventListener('scroll', () => { if (CUR === 'conversa') cvEnd = atBottom(); }, { passive: true });
+$('#msgs').addEventListener('load', () => { if (CUR === 'conversa' && cvEnd) toBottom(); }, true); // "load" de imagem não sobe: precisa da captura
 async function rConv(id) {
   stopConv(); cv = null;
   const n = cvReq;

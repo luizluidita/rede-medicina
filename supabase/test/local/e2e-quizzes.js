@@ -51,13 +51,30 @@ const has = (pg, t) => pg.waitForSelector(`#feedL .post:not(.sk):has-text("${t}"
   await diego.route(/__rpc\/quiz_list/, async r => { if ((r.request().postData() || '').includes('"ended"')) await new Promise(x => setTimeout(x, 900)); await r.continue(); });
   await chip(diego, 'open'); await chip(diego, 'ended'); await chip(diego, 'open'); await has(diego, 'Quantos ossos'); await diego.waitForTimeout(1200); assert.strictEqual(await diego.locator('#feedL .po.ok').count(), 0); await diego.unroute(/__rpc\/quiz_list/);
 
+  // Meus quizzes: trocar de aba ou de pessoa com internet lenta não mistura as telas
+  await diego.route(/__rpc\/quiz_list/, async r => { await new Promise(x => setTimeout(x, 900)); await r.continue(); });
+  await diego.click('.nav a[href="#perfil"]'); await diego.click('[data-a="pt"][data-k="q"]'); await diego.waitForTimeout(300); await diego.click('[data-a="pt"][data-k="g"]'); await diego.waitForTimeout(1500);
+  assert.strictEqual(await diego.locator('.mq').count(), 0); assert.ok(await diego.locator('#pfC .grid').count());
+  const uid = await sofia.evaluate(() => window.M_API('GET', '/me').then(m => (m.user || m).id));
+  await diego.click('[data-a="pt"][data-k="q"]'); await diego.waitForTimeout(300); await diego.evaluate(u => { location.hash = '#perfil/' + u; }, uid); await diego.waitForTimeout(1500);
+  assert.strictEqual(await diego.locator('.mq').count(), 0); assert.match(await diego.textContent('#pfC'), /Sof/); await diego.unroute(/__rpc\/quiz_list/);
+  // O tempo acaba com "Meus quizzes" na tela: o resultado aparece sozinho
+  await diego.click('.nav a[href="#feed"]'); await chip(diego, 'open'); await diego.locator(`#p${q3} .po`, { hasText: '27' }).click(); await diego.waitForSelector(`#p${q3} .qz-a`);
+  await db.query('update posts set quiz_ends_at = _now() + 4000 where id = $1', [q3]); await diego.click(`#p${q3} .qz-a`); await diego.waitForSelector('.mq:has-text("Quantos ossos"):has-text("resultado em")');
+  await diego.waitForSelector('.mq:has-text("Quantos ossos"):has-text("Você acertou")', { timeout: 15000 }); await diego.waitForSelector('.mq-s:has-text("2 de 3")');
+  // Apagar o único item do filtro mostra o aviso de vazio
+  await db.query("update posts set removed = true where type = 'quiz' and id <> $1", [q3]);
+  await sofia.click('.nav a[href="#feed"]'); await chip(sofia, 'ended'); await sofia.waitForFunction(() => document.querySelectorAll('#feedL .post:not(.sk)').length === 1);
+  await sofia.click(`#p${q3} [data-a="more"]`); await sofia.click('[data-a="delPost"]'); await sofia.click('[data-a="delPostOk"]'); await sofia.waitForSelector('#feedL .empty:has-text("Nenhum quiz encerrado")');
+  await diego.click('.nav a[href="#feed"]');
+
   // Mais de 20: carrega o resto ao rolar; telas pequenas não estouram
   for (let i = 0; i < 22; i++) await mk('Pergunta de paginação ' + i, ['Sim', 'Não'], 0);
   await chip(diego, 'open'); await diego.waitForFunction(() => document.querySelectorAll('#feedL .post:not(.sk)').length >= 20);
-  for (let i = 0; i < 12 && await diego.locator('#feedL .post').count() < 24; i++) { await diego.evaluate(() => scrollTo(0, document.body.scrollHeight)); await diego.waitForTimeout(300); }
-  assert.strictEqual(await diego.locator('#feedL .post').count(), 24);
-  await sofia.click('.nav a[href="#perfil"]'); await sofia.click('[data-a="pt"][data-k="q"]'); await sofia.waitForSelector('.mq'); await sofia.click('[data-a="qzMore"]'); await sofia.waitForFunction(() => document.querySelectorAll('.mq').length === 26);
-  for (const w of [320, 360]) { await sofia.setViewportSize({ width: w, height: 640 }); assert.ok(await wide(sofia) <= 0, 'perfil em ' + w); await diego.setViewportSize({ width: w, height: 640 }); assert.ok(await wide(diego) <= 0, 'feed em ' + w); }
+  for (let i = 0; i < 12 && await diego.locator('#feedL .post').count() < 22; i++) { await diego.evaluate(() => scrollTo(0, document.body.scrollHeight)); await diego.waitForTimeout(300); }
+  assert.strictEqual(await diego.locator('#feedL .post').count(), 22);
+  await sofia.click('.nav a[href="#perfil"]'); await sofia.click('[data-a="pt"][data-k="q"]'); await sofia.waitForSelector('.mq'); await sofia.click('[data-a="qzMore"]'); await sofia.waitForFunction(() => document.querySelectorAll('.mq').length === 22);
+  for (const w of [320, 360]) { await sofia.setViewportSize({ width: w, height: 640 }); assert.ok(await wide(sofia) <= 0, 'perfil em ' + w); await diego.setViewportSize({ width: w, height: 640 }); assert.ok(await wide(diego) <= 0, 'feed em ' + w); assert.ok(await diego.evaluate(() => { const c = document.querySelector('#fdC'); return c.scrollWidth <= c.clientWidth; }), 'filtros em ' + w); }
   await diego.evaluate(() => scrollTo(0, 0)); await shot(diego, '6-320');
   await browser.close(); await db.end(); assert.deepStrictEqual(errors, []); console.log('ok');
 })().catch(e => { console.error(e, errors); process.exit(1); });

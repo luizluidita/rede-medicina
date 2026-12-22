@@ -204,8 +204,13 @@ async function answer(q, o, b) {
 }
 // Quando o tempo acaba com o quiz na tela, busca o resultado e abre os comentários sozinho.
 const qzAsk = new Set();
+let mqAsk = false;
 async function qzTick() {
   if (document.hidden || !ME) return;
+  const W = $('#mqW'); // "Meus quizzes" na tela: quando o tempo de um acaba, busca o resultado e o placar
+  if (W && !mqAsk && CUR === 'perfil' && [...W.querySelectorAll('[data-mq]')].some(x => { const q = PC.get(+x.dataset.mq); return q && q.quiz && !q.quiz.ended && q.quiz.until <= Date.now(); })) {
+    mqAsk = true; api('GET', '/quizzes/mine').then(d => { if (W.isConnected) W.innerHTML = myQzIn(d); }).catch(() => { /* tenta de novo no próximo ciclo */ }).finally(() => { mqAsk = false; });
+  }
   const put = (x, t) => { if (x.textContent !== t) x.textContent = t; };
   for (const el of document.querySelectorAll('.qz[data-q]')) {
     const id = +el.dataset.q, q = PC.get(id); if (!q || !q.quiz || q.quiz.ended) continue;
@@ -282,20 +287,21 @@ async function optimistic(q, next, pop, call) {
 
 let feedMore = false, feedLast = 0, feedLoaded = false;
 let fdK = ''; // filtro do início: '' (tudo), 'open' (quizzes para responder) ou 'ended' (encerrados)
+let fdReq = 0; // só a última carga do início pode desenhar a tela
 const fdUrl = () => fdK ? '/quizzes/' + fdK : '/posts';
-function setFd(k) { fdK = k; feedLoaded = false; document.querySelectorAll('#fdC .chip').forEach(x => { const on = x.dataset.k === k; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); }
+function setFd(k) { fdK = k; fdReq++; feedLoaded = false; document.querySelectorAll('#fdC .chip').forEach(x => { const on = x.dataset.k === k; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); }
 const fdEmpty = () => fdK === 'open' ? empty('Nenhum quiz para responder agora', 'Você já respondeu todos os que estão abertos, ou ninguém publicou um novo.', 'help', '<button class="btn sm" data-a="pubQz">Publicar um quiz</button><button class="btn gh sm" data-a="myQz">Ver meus quizzes</button>')
   : fdK === 'ended' ? empty('Nenhum quiz encerrado ainda', 'Quando o tempo de um quiz acabar, ele aparece aqui com a resposta certa.', 'help')
     : empty('Nada por aqui ainda', 'Seja a primeira pessoa a compartilhar um resumo, uma dúvida ou uma dica.', 'edit', '<a class="btn sm" href="#novo">Criar publicação</a>');
 async function rFeed() {
-  const L = $('#feedL'), k = fdK; if (!feedLoaded) L.innerHTML = skel('post');
+  const L = $('#feedL'), k = fdK, n = ++fdReq; if (!feedLoaded) L.innerHTML = skel('post');
   rOnlineStrip();
   try {
-    const d = await api('GET', fdUrl()); if (k !== fdK) return; // trocou de filtro enquanto carregava
+    const d = await api('GET', fdUrl()); if (n !== fdReq) return; // trocou de filtro ou atualizou enquanto carregava
     feedMore = d.more; feedLast = d.posts.length ? d.posts[d.posts.length - 1].id : 0;
     L.innerHTML = d.posts.length ? d.posts.map(postH).join('') + moreBtn() : fdEmpty();
     feedLoaded = true; if (!k) markSeen('feed', d.posts.length ? d.posts[0].id : 0); autoMore();
-  } catch (e) { if (k !== fdK) return; if (feedLoaded) fail(e); else L.innerHTML = errH(e); }
+  } catch (e) { if (n !== fdReq) return; if (feedLoaded) fail(e); else L.innerHTML = errH(e); }
 }
 const moreBtn = () => feedMore ? '<button class="btn gh sm more" data-a="feedMore">Carregar mais</button>' : '';
 async function feedMoreLoad(b) {
@@ -595,16 +601,18 @@ const myQzRow = q => {
   PC.set(q.id, keepQz(q)); const Z = q.quiz, ok = Z.options.find(o => o.correct), hit = ok && ok.id === Z.my_vote;
   const st = q.mine ? ['', `Seu quiz${q.anon ? ' anônimo' : ''} · ${Z.ended ? 'encerrado' : 'termina em ' + leftT(Z)} · ${Z.total === 1 ? '1 resposta' : fmt(Z.total || 0) + ' respostas'}`]
     : !Z.ended ? ['', `Respondido · resultado em ${leftT(Z)}`] : hit ? ['ok', 'Você acertou'] : ['no', `Você errou. A certa é ${esc(ok ? ok.label : '')}`];
-  return `<a class="mq" href="#post/${q.id}"><span class="mq-i ${st[0]}">${ic(st[0] === 'ok' ? 'check' : st[0] === 'no' ? 'x' : q.mine ? 'help' : 'timer', 20)}</span><span><b>${esc(brief(q))}</b><small class="${st[0]}">${st[1]}</small></span></a>`;
+  return `<a class="mq" data-mq="${q.id}" href="#post/${q.id}"><span class="mq-i ${st[0]}">${ic(st[0] === 'ok' ? 'check' : st[0] === 'no' ? 'x' : q.mine ? 'help' : 'timer', 20)}</span><span><b>${esc(brief(q))}</b><small class="${st[0]}">${st[1]}</small></span></a>`;
 };
 let mqLast = 0;
 const mqList = d => { if (d.posts.length) mqLast = d.posts[d.posts.length - 1].id; return d.posts.map(myQzRow).join('') + (d.more ? '<button class="btn gh sm more" data-a="qzMore">Carregar mais</button>' : ''); };
-const myQzH = d => `<div class="gnote">${ic('lock', 16)}Só você vê esta lista.</div>${d.answered ? `<div class="mq-s">Você acertou <b>${fmt(d.hits)} de ${fmt(d.answered)}</b> ${d.answered === 1 ? 'quiz encerrado' : 'quizzes encerrados'}</div>` : ''}`
+const myQzH = d => `<div id="mqW">${myQzIn(d)}</div>`;
+const myQzIn = d => `<div class="gnote">${ic('lock', 16)}Só você vê esta lista.</div>${d.answered ? `<div class="mq-s">Você acertou <b>${fmt(d.hits)} de ${fmt(d.answered)}</b> ${d.answered === 1 ? 'quiz encerrado' : 'quizzes encerrados'}</div>` : ''}`
   + (d.posts.length ? `<div class="mqs">${mqList(d)}</div>` : empty('Nenhum quiz ainda', 'Os quizzes que você responder ou publicar aparecem aqui com o resultado.', 'help', '<button class="btn sm" data-a="goQz">Ver quizzes abertos</button>'));
 async function myQzMore(b) {
   if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
   try { const d = await api('GET', '/quizzes/mine?before=' + mqLast); if (b.isConnected) b.outerHTML = mqList(d); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
+let pfReq = 0; // só a última carga do perfil pode desenhar a tela
 let pfTab = 'g', pfUser = null, pfLast = '';
 async function rProf(id) {
   const own = !id || id === String(ME.id);
@@ -615,15 +623,17 @@ async function rProf(id) {
   if (!own && pfLast !== id) pfTab = 'g';
   if (!own && 'saq'.includes(pfTab)) pfTab = 'g';
   pfLast = own ? 'me' : id;
+  const req = ++pfReq;
   try {
     const d = await api('GET', '/users/' + (own ? ME.id : id));
+    if (req !== pfReq) return;
     pfUser = d.user;
     if (!own) $('#pfUn').textContent = d.user.username;
     let list = d.posts;
     if (own && pfTab === 'a') list = await api('GET', '/me/anon-posts');
     if (own && pfTab === 's') list = await api('GET', '/me/saved');
     const mq = own && pfTab === 'q' ? await api('GET', '/quizzes/mine') : null;
-    if (location.hash.slice(1).split('/')[0] !== 'perfil') return;
+    if (req !== pfReq || location.hash.slice(1).split('/')[0] !== 'perfil') return; // trocou de aba, de pessoa ou de tela
     const sr = d.seller_rating || { count: 0 }, mats = d.listings || [];
     const u = d.user;
     const TB = ['linear-gradient(140deg,#efe4ff,#ffd9ea)', 'linear-gradient(140deg,#ffe3f0,#fff)', 'linear-gradient(140deg,#dcd0ff,#f6efff)', 'linear-gradient(140deg,#ffd2e6,#ead9ff)'];
@@ -640,7 +650,7 @@ async function rProf(id) {
       ${mq ? myQzH(mq) : pfTab === 'm' ? (mats.length ? `<div class="lgrid">${mats.map(l => cardH(l)).join('')}</div>` : empty('Nenhum material anunciado', own ? 'Anuncie um resumo, mapa mental ou monitoria.' : '', 'bag', own ? '<a class="btn sm" href="#anunciar">Anunciar material</a>' : ''))
         : list.length ? `<div class="grid">${tiles}</div>` : empty(pfTab === 's' ? 'Nada salvo ainda' : pfTab === 'a' ? 'Nenhuma publicação anônima' : 'Nenhuma publicação ainda', pfTab === 's' ? 'Toque nos três pontinhos de uma publicação para salvar.' : '', pfTab === 's' ? 'bookmark' : pfTab === 'a' ? 'eyeoff' : 'grid', own && pfTab === 'g' ? '<a class="btn sm" href="#novo">Criar publicação</a>' : '')}`;
     C.dataset.u = key;
-  } catch (e) { C.innerHTML = empty('Perfil indisponível', esc(e.message), 'user', '<a class="btn gh sm" href="#feed">Ir para o início</a>'); C.dataset.u = ''; }
+  } catch (e) { if (req !== pfReq) return; C.innerHTML = empty('Perfil indisponível', esc(e.message), 'user', '<a class="btn gh sm" href="#feed">Ir para o início</a>'); C.dataset.u = ''; }
 }
 
 function rEditar() {
@@ -1358,7 +1368,7 @@ document.addEventListener('click', e => {
   case 'save': act(async () => { const n = await api('POST', `/posts/${id}/save`); close(); PC.set(n.id, keepQz(n)); toast(n.saved ? 'Salvo no seu perfil' : 'Removido dos salvos'); if (CUR === 'perfil' && pfTab === 's') rProf(); }, b); break;
   case 'link': close(); copy(BASE + '#post/' + id, 'Link copiado'); break;
   case 'delPost': sheet(`<h3>Apagar publicação?</h3><p class="mut">Ela some do feed e do seu perfil.</p><button class="btn w" data-a="delPostOk" data-id="${id}">Apagar</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`); break;
-  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll('#p' + id).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); }, b); break;
+  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll('#p' + id).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); else if (CUR === 'feed' && !$('#feedL .post')) rFeed(); }, b); break;
   case 'closeSheet': close(); break;
   case 'rep': sheet(`<h3>Denunciar publicação</h3><p class="mut">Sua denúncia é anônima. Publicações com muitas denúncias ficam ocultas até a moderação revisar.</p>${radios(REASONS_DEF, 'rep')}<button class="btn w" data-a="repok" data-id="${id}">Enviar denúncia</button>`); break;
   case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;

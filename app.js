@@ -291,22 +291,60 @@ async function optimistic(q, next, pop, call) {
 
 let feedMore = false, feedLast = 0, feedLoaded = false;
 let fdReq = 0; // só a última carga do início pode desenhar a tela
-const fdPosts = d => d.posts.filter(q => q.type !== 'quiz'); // quizzes ficam em Comunidade > Quizzes
+const fdPosts = d => d.posts.filter(q => q.type !== 'quiz' && !feedHot.has(q.id)); // quizzes ficam em Comunidade > Quizzes
 const fdEmpty = () => empty('Nada por aqui ainda', 'Seja a primeira pessoa a compartilhar um resumo, uma dúvida ou uma dica.', 'edit', '<a class="btn sm" href="#novo">Criar publicação</a>');
+// ---------- Em alta no Início ----------
+// Posts mais úteis da semana que a pessoa ainda não viu entram logo abaixo dos novos.
+// O que já foi visto fica guardado só no aparelho.
+const HOT_MAX = 2, HOT_MIN = 2, HOT_AFTER = 5; // quantos entram, saldo mínimo de Gostei e no máximo quantos novos ficam antes deles
+let feedHot = new Set(); // ids em destaque agora, para não repetir na lista
+let VIEWED = { uid: null, ids: new Set() };
+const viewedKey = () => 'm_viewed_' + ME.id;
+function viewed() {
+  if (VIEWED.uid !== ME.id) {
+    let l = []; try { l = JSON.parse(localStorage.getItem(viewedKey()) || '[]'); } catch { /* sem armazenamento */ }
+    VIEWED = { uid: ME.id, ids: new Set(Array.isArray(l) ? l : []) };
+  }
+  return VIEWED.ids;
+}
+function markViewed(id) {
+  if (!ME || !id) return;
+  const v = viewed(); if (v.has(id)) return;
+  v.add(id);
+  try { localStorage.setItem(viewedKey(), JSON.stringify([...v].slice(-400))); } catch { /* sem armazenamento */ }
+}
+// Conta como visto depois de 1 segundo com metade do post (ou metade da tela) aparecendo.
+const vwT = new Map();
+const VIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  const el = e.target, on = e.isIntersecting && (e.intersectionRatio >= .5 || e.intersectionRect.height >= innerHeight / 2);
+  if (!on) { clearTimeout(vwT.get(el)); vwT.delete(el); if (!el.isConnected) VIO.unobserve(el); return; }
+  if (!vwT.has(el)) vwT.set(el, setTimeout(() => { vwT.delete(el); if (el.isConnected) { markViewed(+el.id.slice(1)); VIO.unobserve(el); } }, 1000));
+}), { threshold: [0, .1, .25, .5] }) : null;
+const watchPosts = () => { if (VIO) document.querySelectorAll('#feedL .post[id]').forEach(el => VIO.observe(el)); };
+// Se o ranking falhar ou demorar, o Início abre sem o destaque.
+const getHot = () => Promise.race([api('GET', '/ranking?period=week'), new Promise(r => setTimeout(r, 2500, []))]).catch(() => []);
+const pickHot = (l, top) => l.filter(q => q.type !== 'quiz' && !q.hidden && !q.mine && !q.my && q.up - q.dn >= HOT_MIN && !(q.id > top) && !viewed().has(q.id)).slice(0, HOT_MAX);
+const hotH = l => `<section class="hot"><div class="olh"><span>${ic('star', 18)}Em alta na semana</span><a href="#ranking">Ver todos</a></div>${l.map(postH).join('')}</section>`;
+
 async function rFeed() {
   const L = $('#feedL'), n = ++fdReq; if (!feedLoaded) L.innerHTML = skel('post');
   rOnlineStrip();
   try {
-    const d = await api('GET', '/posts'); if (n !== fdReq) return; // atualizou de novo enquanto carregava
+    const [d, rank] = await Promise.all([api('GET', '/posts'), getHot()]); if (n !== fdReq || !ME) return; // atualizou de novo enquanto carregava
+    const first = SEEN.feed === null, top = first ? Infinity : SEEN.feed; // até onde a pessoa já tinha visto
     feedMore = d.more; feedLast = d.posts.length ? d.posts[d.posts.length - 1].id : 0;
-    L.innerHTML = fdPosts(d).map(postH).join('') + moreBtn() || fdEmpty();
-    feedLoaded = true; markSeen('feed', d.posts.length ? d.posts[0].id : 0); autoMore();
+    const hot = pickHot(rank, top); feedHot = new Set(hot.map(q => q.id));
+    const l = fdPosts(d), news = l.filter(q => q.id > top).length, at = Math.min(first ? 3 : news, HOT_AFTER);
+    const rest = l.slice(at).map(postH).join('');
+    L.innerHTML = (hot.length ? l.slice(0, at).map(postH).join('') + hotH(hot) + (rest ? '<div class="olh rec"><span>Mais recentes</span></div>' : '') + rest : l.map(postH).join('')) + moreBtn() || fdEmpty();
+    feedLoaded = true; markSeen('feed', d.posts.length ? d.posts[0].id : 0); autoMore(); watchPosts();
+    return { news, hot: hot.length };
   } catch (e) { if (n !== fdReq) return; if (feedLoaded) fail(e); else L.innerHTML = errH(e); }
 }
 const moreBtn = () => feedMore ? '<button class="btn gh sm more" data-a="feedMore">Carregar mais</button>' : '';
 async function feedMoreLoad(b) {
   if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
-  try { const d = await api('GET', '/posts?before=' + feedLast); if (!b.isConnected) return; feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = fdPosts(d).map(postH).join('') + moreBtn(); autoMore(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
+  try { const d = await api('GET', '/posts?before=' + feedLast); if (!b.isConnected) return; feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = fdPosts(d).map(postH).join('') + moreBtn(); autoMore(); watchPosts(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
 async function rOnlineStrip() {
   try {
@@ -1320,7 +1358,7 @@ function route() {
   if (!document.getElementById('s-' + h)) h = ME ? 'feed' : 'inicio';
   if (!HST.length) HST.push(location.hash || '#');
   if (h !== 'conversa') { stopConv(); cv = null; }
-  CUR = h;
+  CUR = h; document.documentElement.classList.toggle('ptr', h === 'feed'); // no Início quem atualiza é o app, não o navegador
   document.querySelectorAll('.scr').forEach(s => {
     const on = s.id === 's-' + h;
     if (on && s.hidden) { s.classList.remove('in-fwd', 'in-back', 'in-tab'); void s.offsetWidth; s.classList.add('in-' + DIR); }
@@ -1516,6 +1554,38 @@ document.addEventListener('click', e => {
   case 'anPub': anPub(); break;
   }
 });
+// ---------- Puxar para baixo atualiza o Início ----------
+{
+  const F = $('#s-feed'), P = $('#ptr'), GO = 64, MAX = 96;
+  let x0 = 0, y0 = 0, on = null, d = 0, busy = false; // on: null = ainda não sabe a direção
+  const put = v => { d = v; P.style.transform = `translate(-50%,${v}px) rotate(${v * 3}deg)`; P.style.opacity = Math.min(1, v / 40); P.classList.toggle('go', v >= GO); };
+  const rest = () => { P.classList.remove('drag', 'spin'); put(0); };
+  F.addEventListener('touchstart', e => {
+    on = busy || e.touches.length > 1 || scrollY > 0 || !shw.hidden || !$('#lbx').hidden ? false : null;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    if (!busy) d = 0;
+  }, { passive: true });
+  F.addEventListener('touchmove', e => {
+    if (on === false) return;
+    const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+    if (e.touches.length > 1) { on = false; rest(); return; }
+    if (on === null) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      on = dy > Math.abs(dx) && scrollY <= 0; if (!on) return;
+      P.classList.add('drag');
+    }
+    if (e.cancelable) e.preventDefault();
+    put(Math.max(0, Math.min(MAX, dy * .5)));
+  }, { passive: false });
+  const end = async e => {
+    if (on !== true) return;
+    on = false;
+    if (e.type === 'touchcancel' || d < GO) { rest(); return; }
+    busy = true; buzz(); P.classList.remove('drag'); put(GO); P.classList.add('spin');
+    try { const r = await rFeed(); if (r && !r.news && !r.hot && CUR === 'feed') toast('Você já viu tudo por aqui'); } finally { busy = false; rest(); }
+  };
+  F.addEventListener('touchend', end); F.addEventListener('touchcancel', end);
+}
 // Tocar na aba em que você já está: volta ao topo e atualiza.
 $('#nav').addEventListener('click', e => {
   const a = e.target.closest('a[data-n]'); if (!a) return;

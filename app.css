@@ -683,3 +683,7 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .hot:not(:has(.post)){display:none}
 .hot .olh,.olh.rec{padding:4px 16px 8px}
 .hot .olh span{display:flex;align-items:center;gap:6px}.hot .olh .i{color:var(--pink)}
+/* Nomes e links compridos quebram a linha em vez de sair do cartão */
+.st .m,.cl div,.cm div,.rk li>div{min-width:0}
+.st b,.cl b,.cm b,.cm p,.rk p,.pf h3,.st small,.fac{overflow-wrap:anywhere}
+.st .nb{white-space:normal}

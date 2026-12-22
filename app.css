@@ -564,3 +564,50 @@ button.rad{border:0;width:100%;text-align:left;color:inherit;font-size:15px}
 .steps em{display:inline-grid;vertical-align:-4px;margin-left:8px;color:var(--pink)}
 /* tela baixa com o aviso aberto: órbita menor para "Criar conta" e "Já tenho conta" continuarem à vista */
 .inst:not([hidden])~#s-inicio .stage{--S:clamp(150px,calc(100svh - 450px),min(86vw,370px))}
+
+/* ---- revisão visual de 22/12: textos cortados, espaços e tamanhos ---- */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* o celular não aumenta letras por conta própria */
+/* selo ao lado do nome, nunca sozinho na linha de baixo */
+.pn .vb{margin-left:-2px}
+.nb{white-space:nowrap}
+/* linhas com interruptor: respiro entre texto e divisória */
+.row{padding:9px 0;border-bottom:0}
+.row:not([hidden])~.row{border-top:1px solid var(--line)}
+/* fileira de quem está online: a primeira foto não encosta na borda */
+.olst{scroll-padding-left:12px}
+.chips{scroll-padding:0 12px}
+/* comunidade */
+.st .ct{display:grid;justify-items:end;gap:4px;width:64px}
+.st .ct span{line-height:1.2}
+/* conversas: número de não lidas sempre branco */
+.cl a.unr .un{color:#fff}
+.tmr.off{background:none;color:var(--mut);padding:0;width:44px;min-height:44px;justify-content:center}
+.cv-h .vb{vertical-align:-2px}
+/* perfil: endereço comprido quebra dentro do quadrado */
+.tile span{overflow-wrap:anywhere}
+/* aviso: usa a largura da tela antes de quebrar a linha */
+.toast{width:max-content}
+/* espaços que estavam colados */
+.hero .note{margin-top:16px}
+#s-carteira .btn[disabled]+.hint{margin-top:10px!important}
+.legal .top h2{margin:0}
+/* tamanhos */
+.hero h1{font-size:clamp(28px,8vw,36px);text-wrap:balance}
+.pos{font-size:22px;width:34px}
+.mt-r strong{font-size:20px}
+.wlb>b{font-size:28px}
+.legal h1{font-size:24px}.legal h2{font-size:18px}
+.cov.nocov{aspect-ratio:auto;height:120px}
+/* setas dos campos de escolha longe da borda */
+.fld select{background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' fill='none' stroke='%238a7d9e' stroke-width='2'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 16px center;appearance:none;-webkit-appearance:none;padding-right:38px}
+#shFac{flex:1.2}
+@media(max-width:359px){
+  .top h2{font-size:19px}
+  .inst b{font-size:14px}.inst .btn{padding:0 12px}
+  .shf{gap:6px}.shf select{padding:0 17px 0 7px;background-position:right 6px center}
+}
+/* modo escuro: aba escolhida mais clara que o fundo e capas menos fortes */
+@media(prefers-color-scheme:dark){
+  .seg button.on,.sg a.on,.sg button.on{background:#4a3673}
+  .cov:not(:has(img)),.tile:not(.ph){filter:brightness(.82)}
+}

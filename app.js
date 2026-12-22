@@ -88,12 +88,21 @@ let CUR = '';         // tela atual
 
 // ---------- Folha (sheet), aviso, carregamento e erro ----------
 const shw = $('#shw'), sh = $('#sheet');
+// Botão ou gesto de voltar do Android: fecha a folha ou a foto em vez de trocar de tela (onde o navegador tem CloseWatcher).
+const watchers = {};
+function watchBack(k, fn) {
+  if (!('CloseWatcher' in window) || watchers[k]) return;
+  try { const w = watchers[k] = new CloseWatcher(); w.onclose = () => { delete watchers[k]; fn(); }; } catch { /* o voltar segue como antes */ }
+}
+function unwatchBack(k) { const w = watchers[k]; if (w) { delete watchers[k]; w.onclose = null; w.destroy(); } }
 let shT;
 function sheet(h, focus) {
+  watchBack('sheet', close);
   clearTimeout(shT); sh.innerHTML = h; shw.classList.remove('out'); shw.hidden = false; document.body.classList.add('lock');
   const f = focus ? sh.querySelector(focus) : null; if (f) f.focus(); else sh.scrollTop = 0;
 }
 function close() {
+  unwatchBack('sheet');
   if (shw.hidden || shw.classList.contains('out')) return;
   shw.classList.add('out'); document.body.classList.remove('lock');
   shT = setTimeout(() => { shw.hidden = true; shw.classList.remove('out'); sh.innerHTML = ''; }, 190);
@@ -114,8 +123,8 @@ const SKL = {
 const skel = (k, n = 3) => `<div class="${k === 'card' ? 'lgrid' : ''}" aria-label="Carregando" aria-busy="true">${SKL[k].repeat(n)}</div>`;
 const empty = (t, s = '', icon = '', cta = '') => `<div class="empty">${icon ? `<span class="em-i">${ic(icon, 28)}</span>` : ''}<b>${t}</b>${s ? `<span>${s}</span>` : ''}${cta}</div>`;
 const errH = e => `<div class="empty"><span class="em-i">${ic(navigator.onLine === false ? 'wifi' : 'refresh', 28)}</span><b>Não foi possível carregar</b><span>${esc(e && e.message || e)}</span><button class="btn gh sm" data-a="retry">Tentar de novo</button></div>`;
-function lbxOpen(src) { $('#lbxI').src = src; $('#lbx').hidden = false; document.body.classList.add('lock'); }
-function lbxClose() { if ($('#lbx').hidden) return; $('#lbx').hidden = true; $('#lbxI').removeAttribute('src'); if (shw.hidden) document.body.classList.remove('lock'); }
+function lbxOpen(src) { watchBack('foto', lbxClose); $('#lbxI').src = src; $('#lbx').hidden = false; document.body.classList.add('lock'); }
+function lbxClose() { unwatchBack('foto'); if ($('#lbx').hidden) return; $('#lbx').hidden = true; $('#lbxI').removeAttribute('src'); if (shw.hidden) document.body.classList.remove('lock'); }
 // Carrega mais sozinho quando o botão "Carregar mais" aparece na tela.
 const IO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && !e.target.disabled) e.target.click(); }), { rootMargin: '300px' }) : null;
 const autoMore = () => { if (IO) document.querySelectorAll('.more').forEach(b => IO.observe(b)); };
@@ -176,7 +185,7 @@ function postH(q) {
   if (q.type === 'photo' && q.file) m = `<button class="zoom" data-a="zoom" data-src="${esc(q.file.url)}" aria-label="Ampliar foto"><img class="ph-img" src="${esc(q.file.url)}" alt="Foto publicada" loading="lazy"></button>`;
   else if (q.file) m = fileH(q.file);
   if (q.type === 'poll' && q.poll) m += pollH(q);
-  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}<span class="fofw">${fofH(q)}</span></div><div class="ps">${w.sub} · <a href="#post/${q.id}" style="color:inherit;text-decoration:none">${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${q.text ? `<div class="pt">${esc(q.text)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
+  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}<span class="fofw">${fofH(q)}</span></div><div class="ps">${w.sub} <a href="#post/${q.id}" style="color:inherit;text-decoration:none;white-space:nowrap">· ${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${q.text ? `<div class="pt">${esc(q.text)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
 }
 const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q); }); };
 // Atualiza só os botões (sem recarregar foto nem piscar o post).
@@ -263,7 +272,7 @@ async function rRank() {
     L.innerHTML = l.length ? l.map((q, i) => {
       PC.set(q.id, q);
       const w = whoH(q, 28), pc = Math.round(q.up / ((q.up + q.dn) || 1) * 100);
-      return `<li><span class="pos">${i + 1}º</span><div><div class="ps" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(q.text || (q.file ? q.file.name : ''))}</p></a><div class="bar"><i style="width:${pc}%"></i></div><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei · ${pc}% acharam útil</small></div></li>`;
+      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(q.text || (q.file ? q.file.name : ''))}</p></a><div class="bar"><i style="width:${pc}%"></i></div><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei · ${pc}% acharam útil</small></div></li>`;
     }).join('') : `<li class="plain">${empty('Ainda sem ranking neste período', 'Os posts com mais Gostei (menos Não gostei) aparecem aqui.', 'up')}</li>`;
   } catch (e) { L.innerHTML = `<li class="plain">${errH(e)}</li>`; }
 }
@@ -278,7 +287,7 @@ async function rTurma() {
     const num = tu === 'top';
     const you = tu !== 'top' ? `<div class="you">${ic(ME.show_online ? 'users' : 'eyeoff', 20)}<div>${ME.show_online ? 'Você aparece como <b>online</b> para os outros estudantes.' : 'Seu status online está <b>oculto</b>. Você também não vê quando os outros foram vistos por último.'}</div><a href="#ajustes">Mudar</a></div>` : '';
     const l = d.users;
-    L.innerHTML = you + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${esc(u.name)}${u.me ? ' (você)' : ''}${u.verified ? badge() : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Faculdade não informada'}</small>${u.presence ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><br><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
+    L.innerHTML = you + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
       : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users'));
   } catch (e) { L.innerHTML = errH(e); }
 }
@@ -351,7 +360,7 @@ const atBottom = () => innerHeight + scrollY >= document.documentElement.scrollH
 const toBottom = () => requestAnimationFrame(() => scrollTo(0, document.documentElement.scrollHeight));
 async function rConv(id) {
   stopConv(); cv = null;
-  $('#msgs').innerHTML = '<span class="ldr"></span>'; $('#cvH').innerHTML = ''; $('#cvO').innerHTML = ''; $('#tmrB').innerHTML = '';
+  $('#msgs').innerHTML = '<span class="ldr"></span>'; $('#cvH').innerHTML = ''; $('#cvO').innerHTML = ''; $('#tmrB').hidden = true; $('#cbar').hidden = false;
   try {
     const c = await api('GET', '/conversations/' + id);
     if (location.hash !== '#conversa/' + id) return;
@@ -359,11 +368,11 @@ async function rConv(id) {
     $('#msgs').innerHTML = ''; cvLast = 0; cvDay = '';
     await pollConv(true);
     cvPoll = setInterval(() => pollConv(false), 3000);
-  } catch (e) { $('#msgs').innerHTML = empty('Conversa indisponível', esc(e.message), 'chat', '<a class="btn gh sm" href="#chat">Ver conversas</a>'); }
+  } catch (e) { if (location.hash !== '#conversa/' + id) return; $('#cbar').hidden = true; $('#msgs').innerHTML = empty('Conversa indisponível', esc(e.message), 'chat', '<a class="btn gh sm" href="#chat">Ver conversas</a>'); }
 }
 function drawConvHead() {
   const u = cv.other, sn = u.anon ? '' : seen(u).replace('Online agora', 'online');
-  const sub = u.anon ? (cv.listing ? cv.listing.title : 'Materiais de estudo') : [u.faculty, sn].filter(Boolean).join(' · ');
+  const sub = u.anon ? (cv.listing ? cv.listing.title : 'Materiais de estudo') : sn || u.faculty || '';
   $('#cvH').innerHTML = (u.anon ? anonAv(40) : `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, 40)}</a>`) + `<div><b>${esc(u.name)}${u.verified ? badge() : ''}</b><small>${esc(sub)}</small></div>`;
   $('#cvO').innerHTML = (cv.anon_me ? `<div class="obn">${ic('eyeoff', 16)}Nesta conversa você aparece como <b>Vendedor anônimo</b>${cv.listing ? ` (${esc(cv.listing.title)})` : ''}.</div>` : '') + (cv.orders || []).map(orderBar).join('');
 }
@@ -386,7 +395,7 @@ async function pollConv(first) {
   try {
     const d = await api('GET', `/conversations/${id}/messages?after=${cvLast}`);
     if (!cv || cv.id !== id) return;
-    cv.timer = d.timer; $('#tmrB').innerHTML = ic('timer', 16) + tLabel(d.timer);
+    cv.timer = d.timer; const tb = $('#tmrB'); tb.hidden = false; tb.innerHTML = ic('timer', d.timer ? 16 : 20) + (d.timer ? tLabel(d.timer) : ''); tb.classList.toggle('off', !d.timer); tb.setAttribute('aria-label', 'Mensagens temporárias: ' + tLabel(d.timer));
     const vis = new Set(d.visible);
     document.querySelectorAll('#msgs [data-m]').forEach(el => { if (!vis.has(+el.dataset.m)) el.remove(); });
     const fresh = d.messages.filter(m => m.id > cvLast);
@@ -439,7 +448,7 @@ async function rProf(id) {
   const C = $('#pfC'), key = own ? 'me' : id; if (C.dataset.u !== key) { C.innerHTML = '<div class="pf">' + skel('row', 1) + '</div>' + skel('post', 1); C.dataset.u = ''; }
   $('#pfTop').innerHTML = own
     ? `<h2 style="font:700 20px Inter,sans-serif">${esc(ME.username)}</h2><a class="ib" href="#novo" aria-label="Nova publicação">${ic('plusq')}</a><a class="ib" href="#ajustes" aria-label="Menu e configurações">${ic('menu')}</a>`
-    : `<button class="ib" data-a="back" aria-label="Voltar">${ic('back')}</button><h2 style="font:700 20px Inter,sans-serif" id="pfUn"></h2><button class="ib" data-a="share" aria-label="Compartilhar perfil">${ic('send')}</button>`;
+    : `<button class="ib" data-a="back" aria-label="Voltar">${ic('back')}</button><h2 style="font:700 20px Inter,sans-serif" id="pfUn"></h2><button class="ib" data-a="share" aria-label="Compartilhar perfil">${ic('share')}</button>`;
   if (!own && pfLast !== id) pfTab = 'g';
   if (!own && (pfTab === 's' || pfTab === 'a')) pfTab = 'g';
   pfLast = own ? 'me' : id;
@@ -458,10 +467,10 @@ async function rProf(id) {
     const tiles = list.map((q, i) => { PC.set(q.id, q); return q.hidden ? `<a class="tile" href="#post/${q.id}" style="background:var(--lil)">${ic('eyeoff', 20)}<span>Ocultada</span></a>`
       : q.type === 'photo' && q.file ? `<a class="tile ph" href="#post/${q.id}"><img src="${esc(q.file.url)}" alt="" loading="lazy"></a>`
         : `<a class="tile" href="#post/${q.id}" style="background:${TB[i % 4]}">${ic(ik[q.type], 20)}<span>${esc(q.text || (q.file ? q.file.name : ''))}</span></a>`; }).join('');
-    C.innerHTML = `<div class="pf"><div class="pf-h"><div class="pf-av">${av(u, 86)}${own ? `<label aria-label="Trocar foto">${ic('camera', 16)}<input type="file" id="avIn" accept="image/jpeg,image/png,image/webp"></label>` : ''}</div><div class="stats"><div><b>${fmt(d.stats.posts)}</b><span>publicações</span></div><div><b>${fmt(d.stats.likes)}</b><span>gostei recebidos</span></div><div><b>${d.stats.rank ? d.stats.rank + 'º' : '–'}</b><span>no ranking da semana</span></div></div></div>
+    C.innerHTML = `<div class="pf"><div class="pf-h"><div class="pf-av">${av(u, 86)}${own ? `<label aria-label="Trocar foto">${ic('camera', 16)}<input type="file" id="avIn" accept="image/jpeg,image/png,image/webp"></label>` : ''}</div><div class="stats"><div><b>${fmt(d.stats.posts)}</b><span>${d.stats.posts === 1 ? 'publicação' : 'publicações'}</span></div><div><b>${fmt(d.stats.likes)}</b><span>gostei recebidos</span></div><div><b>${d.stats.rank ? d.stats.rank + 'º' : '–'}</b><span>no ranking da semana</span></div></div></div>
       <h3>${esc(u.name)}${u.verified ? badge() : ''}</h3>${u.faculty || u.semester ? `<div class="fac">${ic('school', 16)}${esc([u.faculty, u.semester].filter(Boolean).join(' · '))}</div>` : ''}${u.bio ? `<p>${esc(u.bio)}</p>` : ''}${!own && seen(u) ? `<p class="hint">${esc(seen(u))}</p>` : ''}${sr.count ? `<button class="srt" data-a="pt" data-k="m">${star(true, 16)}<b>${dec(sr.avg)}</b> como vendedor · ${sr.count} ${sr.count === 1 ? 'avaliação' : 'avaliações'}</button>` : ''}
       ${own && ME.verify_status === 'pending' ? `<a class="pend" href="#selo" style="text-decoration:none">${ic('timer', 16)}Pedido de selo enviado. Aguardando análise.</a>` : ''}
-      <div class="pfb">${own ? '<a class="btn gh" href="#editar">Editar perfil</a><button class="btn gh" data-a="share">Compartilhar perfil</button>' : `<button class="btn" data-a="chatWith" data-id="${u.id}">${ic('chat', 18)}Mensagem</button><button class="btn gh" data-a="share">Compartilhar</button>`}</div></div>
+      <div class="pfb">${own ? '<a class="btn gh" href="#editar">Editar perfil</a><button class="btn gh" data-a="share">Compartilhar</button>' : `<button class="btn" data-a="chatWith" data-id="${u.id}">${ic('chat', 18)}Mensagem</button><button class="btn gh" data-a="share">Compartilhar</button>`}</div></div>
       <div class="tabs" style="grid-template-columns:repeat(${own ? 4 : 2},1fr)"><button class="${pfTab === 'g' ? 'on' : ''}" data-a="pt" data-k="g" aria-label="Publicações">${ic('grid')}</button><button class="${pfTab === 'm' ? 'on' : ''}" data-a="pt" data-k="m" aria-label="Materiais de estudo">${ic('bag')}</button>${own ? `<button class="${pfTab === 's' ? 'on' : ''}" data-a="pt" data-k="s" aria-label="Salvos">${ic('bookmark')}</button><button class="${pfTab === 'a' ? 'on' : ''}" data-a="pt" data-k="a" aria-label="Minhas anônimas">${ic('eyeoff')}</button>` : ''}</div>
       ${pfTab === 'a' ? `<div class="gnote">${ic('lock', 16)}Só você vê suas publicações anônimas aqui.</div>` : pfTab === 's' ? `<div class="gnote">${ic('lock', 16)}Só você vê o que salvou.</div>` : pfTab === 'm' && own ? `<div class="gnote">${ic('eyeoff', 16)}Anúncios anônimos não aparecem aqui. Veja todos em Materiais > Vendas.</div>` : ''}
       ${pfTab === 'm' ? (mats.length ? `<div class="lgrid">${mats.map(l => cardH(l)).join('')}</div>` : empty('Nenhum material anunciado', own ? 'Anuncie um resumo, mapa mental ou monitoria.' : '', 'bag', own ? '<a class="btn sm" href="#anunciar">Anunciar material</a>' : ''))
@@ -587,9 +596,9 @@ function rSenha() { $('#pwCur').hidden = !ME.has_password || !!window.M_RECOVERY
 
 function rSelo() {
   const p = ME.verify_status === 'pending', v = ME.verified;
-  const st = [['Faça o pedido aqui', 'Um toque no botão abaixo.'], ['Envie seus documentos por e-mail', 'Carteirinha de estudante ou comprovante de matrícula, e um documento com foto.'], ['A administração analisa', 'Conferência manual, normalmente em poucos dias.'], ['Selo liberado', 'O selo aparece ao lado do seu nome em todo o app.']];
+  const st = [['Faça o pedido aqui', v || p ? 'Pedido enviado.' : 'Um toque no botão abaixo.'], ['Envie seus documentos por e-mail', 'Carteirinha de estudante ou comprovante de matrícula, e um documento com foto.'], ['A administração analisa', 'Conferência manual, normalmente em poucos dias.'], ['Selo liberado', 'O selo aparece ao lado do seu nome em todo o app.']];
   const done = v ? 4 : p ? 1 : 0;
-  $('#seloC').innerHTML = `<div class="seal">${badge(64)}<h3 style="font-size:24px">${v ? 'Seu perfil é verificado' : 'Mostre que você é estudante de verdade'}</h3><p class="mut">Perfis verificados passam mais confiança nos resumos e provas que compartilham.</p></div>
+  $('#seloC').innerHTML = `<div class="seal">${badge(64)}<h3>${v ? 'Seu perfil é verificado' : 'Mostre que você é estudante de verdade'}</h3><p class="mut">Perfis verificados passam mais confiança nos resumos e provas que compartilham.</p></div>
   <ol class="steps">${st.map((s, i) => `<li class="${i < done ? 'ok' : ''}"><i>${i < done ? ic('check', 16) : i + 1}</i><div><b>${s[0]}</b><span>${s[1]}</span></div></li>`).join('')}</ol>
   ${v ? '' : p ? `<div class="box"><div class="row">${ic('mail')}<div><b>Envie para ${esc(CFG.verifyEmail)}</b><small>Use o e-mail da sua conta (${esc(ME.email)}) no assunto.</small></div></div></div><button class="btn gh w" data-a="selo0">Cancelar pedido</button>`
     : `${ME.verify_status === 'rejected' ? '<p class="err">Seu último pedido foi recusado. Você pode pedir de novo com outros documentos.</p>' : ''}<button class="btn w" data-a="selo1">Pedir selo de verificado</button>`}`;
@@ -648,6 +657,7 @@ async function admUsers(q, target = '#auL', pick = false) {
 const CATS = [['resumo', 'Resumos', 'text', 'Resumo'], ['mapa', 'Mapas mentais', 'map', 'Mapa mental'], ['questoes', 'Questões', 'help', 'Questões comentadas'], ['flashcards', 'Flashcards', 'cards', 'Flashcards'], ['videoaula', 'Aulas gravadas', 'play', 'Aula gravada'], ['monitoria', 'Monitoria', 'school', 'Aula particular ou monitoria'], ['outro', 'Outros', 'file', 'Outro material']];
 const catOf = k => CATS.find(c => c[0] === k) || CATS[6];
 const catName = k => catOf(k)[3];
+const catShort = k => ({ questoes: 'Questões', monitoria: 'Monitoria' }[k] || catName(k));
 const coverH = (l, cls = '') => `<span class="cov ${cls} ${l.cover_url ? '' : 'c-' + esc(l.category)}">${l.cover_url ? `<img src="${esc(l.cover_url)}" alt="" loading="lazy">` : ic(catOf(l.category)[2], cls === 'sm' ? 22 : 36)}</span>`;
 const rateH = r => r && r.count ? `<span class="rate">${star(true, 14)}<b>${dec(r.avg)}</b> (${r.count})</span>` : '';
 const sellerLine = l => l.anon ? `${ic('eyeoff', 13)}Anônimo${l.anon_faculty ? ' · ' + esc(l.anon_faculty) : ''}` : l.seller ? esc(l.seller.name) + (l.seller.verified ? badge(13) : '') : '';
@@ -656,7 +666,7 @@ const semName = n => `${n}º semestre`;
 const semOpts = (sel, none) => `<option value="">${none}</option>` + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${+sel === i + 1 ? 'selected' : ''}>${semName(i + 1)}</option>`).join('');
 function cardH(l, isNew) {
   LC.set(l.id, l);
-  return `<a class="lc ${l.status === 'paused' ? 'off' : ''}" href="#material/${l.id}">${coverH(l)}${l.status === 'paused' ? '<i class="nwt g">Pausado</i>' : isNew ? '<i class="nwt">Novo</i>' : ''}<div class="lc-b"><small class="lc-c">${catName(l.category)}${l.subject ? ' · ' + esc(l.subject) : ''}</small><b>${esc(l.title)}</b><div class="lc-f"><strong>${gs(l.price)}</strong>${rateH(l.rating)}</div><small class="lc-d">${l.semester ? semName(l.semester) + ' · ' : ''}${ago(l.created_at)}</small><small class="lc-s">${sellerLine(l)}</small></div></a>`;
+  return `<a class="lc ${l.status === 'paused' ? 'off' : ''}" href="#material/${l.id}">${coverH(l)}${l.status === 'paused' ? '<i class="nwt g">Pausado</i>' : isNew ? '<i class="nwt">Novo</i>' : ''}<div class="lc-b"><small class="lc-c">${catShort(l.category)}${l.subject ? ' · ' + esc(l.subject) : ''}</small><b>${esc(l.title)}</b><div class="lc-f"><strong>${gs(l.price)}</strong>${rateH(l.rating)}</div><small class="lc-d">${l.semester ? semName(l.semester) + ' · ' : ''}${ago(l.created_at)}</small><small class="lc-s">${sellerLine(l)}</small></div></a>`;
 }
 
 let shTab = 'x', shCat = '', shQ = '', shSort = 'new', shMore = false, shLast = 0, shLoaded = false, shqT;
@@ -750,7 +760,7 @@ function matH(l) {
   const full = l.description !== undefined, r = l.rating || { count: 0 }, sr = l.seller_rating;
   const who = l.anon ? `<div class="ph">${anonAv(40)}<div class="pm"><div class="pn"><b>Vendedor anônimo</b></div><div class="ps">${l.anon_faculty ? esc(l.anon_faculty) : 'Faculdade oculta'}</div></div></div>`
     : l.seller ? `<a class="ph" href="#perfil/${l.seller.id}" style="color:inherit;text-decoration:none">${av(l.seller, 40)}<div class="pm"><div class="pn"><b>${esc(l.seller.name)}</b>${l.seller.verified ? badge() : ''}</div><div class="ps">${l.seller.faculty ? esc(l.seller.faculty) : '@' + esc(l.seller.username)}${sr && sr.count ? ` · ${dec(sr.avg)} ★ em ${sr.count} ${sr.count === 1 ? 'avaliação' : 'avaliações'}` : ''}</div></div>${ic('chev', 18)}</a>` : '';
-  return `${l.cover_url ? `<button class="zoom mt-cov" data-a="zoom" data-src="${esc(l.cover_url)}" aria-label="Ampliar capa">${coverH(l, 'big')}</button>` : `<div class="mt-cov">${coverH(l, 'big')}</div>`}
+  return `${l.cover_url ? `<button class="zoom mt-cov" data-a="zoom" data-src="${esc(l.cover_url)}" aria-label="Ampliar capa">${coverH(l, 'big')}</button>` : `<div class="mt-cov">${coverH(l, 'big nocov')}</div>`}
     <div class="mtx"><div class="mt-p"><span class="pill">${ic(catOf(l.category)[2], 13)}${catName(l.category)}</span>${l.subject ? `<span class="pill g">${esc(l.subject)}</span>` : ''}${l.semester ? `<span class="pill g">${semName(l.semester)}</span>` : ''}${l.status === 'paused' ? '<span class="pill g">Pausado</span>' : l.status === 'removed' ? '<span class="pill g">Anúncio encerrado</span>' : ''}${l.hidden ? '<span class="pill g">Oculto pela moderação</span>' : ''}</div>
     <h3>${esc(l.title)}</h3>
     <p class="hint">Publicado em ${new Date(l.created_at).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}</p>

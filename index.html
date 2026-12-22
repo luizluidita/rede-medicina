@@ -14,6 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="tema.js"></script>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -79,22 +80,27 @@
   <button class="newp" id="newPill" data-a="feedNew" hidden></button>
   <a class="cmp" href="#novo" id="cmpAv"><span>Compartilhe uma dúvida, um resumo ou uma dica…</span></a>
   <div id="olWrap" hidden><div class="olh"><span>Online agora</span><a href="#turma">Ver todos</a></div><div class="olst" id="olS"></div></div>
-  <div class="chips" id="fdC" role="group" aria-label="Filtrar publicações"><button class="chip on" data-a="fd" data-k="" aria-pressed="true">Tudo</button><button class="chip" data-a="fd" data-k="open" aria-pressed="false">Quizzes abertos</button><button class="chip" data-a="fd" data-k="ended" aria-pressed="false" aria-label="Quizzes encerrados">Encerrados</button></div>
   <div id="feedL"></div>
 </section>
 
 <section class="scr" id="s-ranking" hidden>
   <div class="top"><span class="lg">M</span><h2>Comunidade</h2></div>
-  <div class="sg"><a href="#turma">Estudantes</a><a href="#ranking" class="on">Posts mais úteis</a></div>
+  <div class="sg sg3"><a href="#turma">Estudantes</a><a href="#ranking" class="on">Mais úteis</a><a href="#quizzes">Quizzes</a></div>
   <div class="chips" id="rkC"><button class="chip on" data-a="rk" data-k="week">Esta semana</button><button class="chip" data-a="rk" data-k="month">Este mês</button><button class="chip" data-a="rk" data-k="all">Sempre</button></div>
   <ol class="rk" id="rkL"></ol>
 </section>
 
 <section class="scr" id="s-turma" hidden>
   <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
-  <div class="sg"><a href="#turma" class="on">Estudantes</a><a href="#ranking">Posts mais úteis</a></div>
+  <div class="sg sg3"><a href="#turma" class="on">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes">Quizzes</a></div>
   <div class="chips" id="tuC"><button class="chip on" data-a="tu" data-k="online">Online agora</button><button class="chip" data-a="tu" data-k="recent">Vistos recentemente</button><button class="chip" data-a="tu" data-k="top">Top da semana</button></div>
   <div id="tuL"></div>
+</section>
+
+<section class="scr" id="s-quizzes" hidden>
+  <div class="top"><span class="lg">M</span><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
+  <div class="sg sg3"><a href="#turma">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes" class="on">Quizzes</a></div>
+  <div id="qzL"></div>
 </section>
 
 <section class="scr" id="s-buscar" hidden>
@@ -218,7 +224,7 @@
 
 <nav class="nav" id="nav" hidden aria-label="Navegação principal">
   <a href="#feed" data-n="feed"><span data-i="home" data-s="24"></span><b>Início</b><i class="bd" id="bdFeed" hidden></i></a>
-  <a href="#turma" data-n="turma"><span data-i="users" data-s="24"></span><b>Comunidade</b></a>
+  <a href="#turma" data-n="turma"><span data-i="users" data-s="24"></span><b>Comunidade</b><i class="bd n" id="bdQz" hidden></i></a>
   <a href="#loja" data-n="loja"><span data-i="bag" data-s="24"></span><b>Materiais</b><i class="bd" id="bdLoja" hidden></i></a>
   <a href="#chat" data-n="chat"><span data-i="chat" data-s="24"></span><b>Mensagens</b><i class="bd n" id="navBd" hidden></i></a>
   <a href="#perfil" data-n="perfil"><span id="navMe"></span><b>Perfil</b></a>

@@ -103,8 +103,11 @@ test('quiz: listas de abertos, encerrados e meus quizzes', async () => {
   const a = await mk(ana), b = await mk(ana), c = await mk(ana), ids = async (u, k) => (await as(u, 'quiz_list', k, null)).posts.map(p => p.id);
   assert.deepStrictEqual(await ids(bia, 'open'), [c.id, b.id, a.id]); assert.deepStrictEqual(await ids(ana, 'open'), []); // o próprio não entra em abertos
   assert.deepStrictEqual(await ids(ana, 'mine'), [c.id, b.id, a.id]); assert.deepStrictEqual(await ids(bia, 'mine'), []);
+  // fora do início: quiz não entra no feed nem em "publicações novas"; o app recebe quantos faltam responder
+  assert.ok((await as(bia, 'feed', null)).posts.every(p => p.type !== 'quiz')); const pg = await as(bia, 'ping', 0, 0);
+  assert.deepStrictEqual([pg.quiz_open, (await as(ana, 'ping', 0, 0)).quiz_open], [3, 0]); assert.ok(pg.feed_top < a.id); assert.strictEqual((await as(bia, 'ping', pg.feed_top, 0)).feed_new, 0);
   await as(bia, 'vote', a.id, a.quiz.options[0].id); await as(bia, 'vote', b.id, b.quiz.options[1].id);
-  assert.deepStrictEqual(await ids(bia, 'open'), [c.id]); assert.deepStrictEqual(await ids(bia, 'ended'), []);
+  assert.deepStrictEqual(await ids(bia, 'open'), [c.id]); assert.strictEqual((await as(bia, 'ping', 0, 0)).quiz_open, 1); assert.deepStrictEqual(await ids(bia, 'ended'), []);
   let m = await as(bia, 'quiz_list', 'mine', null);
   assert.deepStrictEqual(m.posts.map(p => p.id), [b.id, a.id]); assert.deepStrictEqual([m.answered, m.hits], [0, 0]); // o placar não entrega o resultado antes da hora
   assert.ok(m.posts.every(p => !p.quiz.done && p.quiz.options.every(o => !('correct' in o))));

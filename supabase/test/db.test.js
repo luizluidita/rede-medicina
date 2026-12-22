@@ -850,7 +850,19 @@ test('Edge Function pagamento: começa, recebe aviso do Mercado Pago, sempre con
   assert.ok((await access(l)).file, 'o outro pagamento continua valendo');
   // devolução parcial e contestação aberta não tiram o acesso
   pix.transaction_amount_refunded = 5; await hook(pix); assert.deepStrictEqual(await issues(ref), ['partial', 'twice']);
-  pix.status = 'in_mediation'; again.status = 'cancelled'; await hook(pix); assert.ok((await access(l)).file);
+  // depois de "Já conferi", uma devolução maior aparece de novo; a mesma, não
+  const done = async (r, why) => { for (const i of (await as(admin, 'admin_wallet')).issues) if (i.hash === r && i.reason === why) await as(admin, 'admin_pay_issue_done', i.id); };
+  await done(ref, 'partial'); await hook(pix); assert.deepStrictEqual(await issues(ref), ['twice']);
+  pix.transaction_amount_refunded = 9; await hook(pix); assert.deepStrictEqual(await issues(ref), ['partial', 'twice']);
+  // contestação aberta: mantém o acesso, avisa e segura o valor do vendedor; decidida a favor, solta
+  const avail = async () => Number((await as(vend, 'wallet_get')).available);
+  await ageEntries(vend); const free = await avail();
+  for (const x of [{ status: 'in_mediation' }, { status: 'charged_back', status_detail: 'in_process' }]) {
+    Object.assign(pix, x); await hook(pix); await hook(pix);
+    assert.ok((await access(l)).file, x.status); assert.strictEqual(await avail(), free - 2840); assert.ok((await issues(ref)).includes('dispute'));
+  }
+  Object.assign(pix, { status: 'charged_back', status_detail: 'reimbursed' }); await hook(pix);
+  assert.ok((await access(l)).file); assert.strictEqual(await avail(), free);
   // estorno total
   Object.assign(pix, { status: 'refunded', transaction_amount_refunded: 35.5 }); await hook(pix); await hook(pix);
   assert.strictEqual(await access(l), null); assert.strictEqual(await wallet(), w0);
@@ -878,10 +890,58 @@ test('Edge Function pagamento: começa, recebe aviso do Mercado Pago, sempre con
   assert.strictEqual((await call({ type: 'payment', data: { id: String(pix.id) } })).status, 502, 'pede para reenviar');
   mp.setDown(false);
   assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, C)).body.status, 'none');
+  // aviso atrasado: leu "aprovado", mas o estorno foi gravado antes; não credita de novo
+  const buy = async (title, price) => { const x = await mk(title, price); return { l: x, ref: (await call({ action: 'start', listing_id: x.id }, C)).body.hash }; };
+  const one = await buy('Atlas de Histologia', 2000), w1 = await wallet(), a1 = mp.pay(one.ref), old = { ...a1 };
+  await hook(a1); assert.strictEqual(await wallet() - w1, 1600);
+  Object.assign(a1, { status: 'refunded', transaction_amount_refunded: 20 }); await hook(a1); assert.strictEqual(await wallet(), w1);
+  const late = summarize([old]); await svc('_pay_update', one.ref, late.paid, false, late.amount, 'Pix', late.raw);
+  assert.strictEqual(await access(one.l), null, 'continua sem acesso'); assert.strictEqual(await wallet(), w1);
+  // o contrário: estorno atrasado de um pagamento não derruba outro que passou a valer
+  const a2 = mp.pay(one.ref); await hook(a2); assert.strictEqual(await wallet() - w1, 1600, 'pagou de novo');
+  const lateBack = summarize([a1]); await svc('_pay_update', one.ref, lateBack.paid, false, 0, 'Pix', lateBack.raw); assert.ok((await access(one.l)).file);
+  // estorno que chega antes do "aprovado" atrasado, sem crédito nenhum ainda
+  const zero = await buy('Atlas de Parasitologia', 2000), z = mp.pay(zero.ref), zOld = summarize([{ ...z }]);
+  Object.assign(z, { status: 'refunded', transaction_amount_refunded: 20 });
+  c = await call({ action: 'check', hash: zero.ref }, C); assert.deepStrictEqual([c.body.status, c.body.state], ['waiting', 'refunded']);
+  await svc('_pay_update', zero.ref, true, false, 2000, 'Pix', zOld.raw); assert.strictEqual(await access(zero.l), null);
+  // dois pagos no mesmo link, os dois devolvidos, com a busca atrasada mostrando ambos aprovados
+  const two = await buy('Atlas de Neuro II', 2000), w2 = await wallet(), p1 = mp.pay(two.ref), p2 = mp.pay(two.ref); await hook(p1); await hook(p2);
+  p1.stale = { ...p1 }; p2.stale = { ...p2 };
+  Object.assign(p1, { status: 'refunded', transaction_amount_refunded: 20 }); await hook(p1); assert.ok((await access(two.l)).file, 'ainda há um pago');
+  Object.assign(p2, { status: 'refunded', transaction_amount_refunded: 20 }); await hook(p2);
+  assert.strictEqual(await access(two.l), null); assert.strictEqual(await wallet(), w2);
+  // primeiro devolvido em parte antes do crédito, segundo inteiro: vale o inteiro
+  const half = await buy('Atlas de Micro', 2000); mp.pay(half.ref, { transaction_amount_refunded: 5 }); await hook(mp.pay(half.ref));
+  assert.ok((await access(half.l)).file);
+  // pagamento de teste não vale; chave de teste não liga
+  const tst = await buy('Atlas de Teste', 2000); await hook(mp.pay(tst.ref, { live_mode: false })); assert.strictEqual(await access(tst.l), null);
+  assert.match((await send(makeHandler({ ...env, MP_ACCESS_TOKEN: 'TEST-1' }, fakeFetch), { action: 'ready' }, { Authorization: 'Bearer ' + C })).body.error, /de teste/);
+  // antes do saque: um estorno sem aviso é descoberto na reconferência
+  await as(admin, 'admin_pay_settings', { min_payout: 100 });
+  await ageEntries(vend); const has = await avail();
+  const po = (await as(vend, 'wallet_payout', { amount: has, method: 'pix', dest: { holder: 'Vera Vendedora', key: 'vera@pix.com' } })).open_payout.id;
+  Object.assign(a2, { status: 'refunded', transaction_amount_refunded: 20 });
+  assert.strictEqual((await call({ action: 'recheck', payout_id: po }, C)).status, 403, 'só administração');
+  mp.setDown(true); assert.strictEqual((await call({ action: 'recheck', payout_id: po }, 'tok-' + admin)).status, 502); mp.setDown(false);
+  assert.strictEqual((await call({ action: 'recheck', payout_id: po }, 'tok-' + admin)).status, 200);
+  await rejects(as(admin, 'admin_payout_set', po, 'processing', ''), /ficou negativo/);
   // com a assinatura secreta configurada, aviso sem assinatura válida é recusado
   const hs = makeHandler({ ...env, MP_WEBHOOK_SECRET: 'segredo' }, fakeFetch), b = { type: 'payment', data: { id: String(pix.id) } }, q = '?source_news=webhooks&data.id=' + pix.id;
   assert.strictEqual((await send(hs, b, {}, q)).status, 401);
   assert.strictEqual((await send(hs, b, { 'x-request-id': 'r1', 'x-signature': 'ts=1,v1=' + '0'.repeat(64) }, q)).status, 401);
   assert.strictEqual((await send(hs, b, { 'x-request-id': 'r1', 'x-signature': 'ts=1,v1=' + await signature('segredo', String(pix.id), 'r1', '1') }, q)).status, 200);
-  await as(admin, 'admin_pay_settings', { pay_online: false });
+  // dois links abertos: pagou o antigo e o aviso se perdeu; o anúncio e a compra nova descobrem
+  const lk = await buy('Atlas de Pele', 2000), ref2 = (await call({ action: 'start', listing_id: lk.l.id }, C)).body.hash;
+  mp.pay(lk.ref);
+  assert.match((await call({ action: 'start', listing_id: lk.l.id }, C)).body.error, /já tem acesso/);
+  assert.ok((await access(lk.l)).file);
+  // pagou também o outro, já cancelado: a tela avisa que recebeu e não diz "nada foi cobrado"
+  mp.pay(ref2); assert.strictEqual((await call({ action: 'check', hash: ref2 }, C)).body.status, 'duplicate');
+  const lk3 = await buy('Atlas de Osso', 2000); await call({ action: 'start', listing_id: lk3.l.id }, C); mp.pay(lk3.ref);
+  assert.strictEqual((await call({ action: 'check', listing_id: lk3.l.id }, C)).body.status, 'paid');
+  // emoji no limite do texto não é cortado ao meio
+  const em = await as(vend, 'shop_save', { ...base, title: 'Resumo com emoji', description: 'a'.repeat(199) + '🩺' + 'b'.repeat(20), price: 2000 });
+  await call({ action: 'start', listing_id: em.id }, C); assert.ok(mp.last().items[0].description.isWellFormed());
+  await as(admin, 'admin_pay_settings', { pay_online: false, min_payout: 50000 });
 });

@@ -22,7 +22,7 @@ module.exports = function fakeMP(token = 'APP_USR-teste', checkout = 'https://mp
         const id = '123-' + (++n); prefs.set(id, b); log.push(b);
         return res({ id, init_point: checkout + id }, 201);
       }
-      if (u.pathname === '/v1/payments/search') { const ref = u.searchParams.get('external_reference'), l = [...pays.values()].filter(p => p.external_reference === ref && !p.lag); return res({ paging: { total: l.length }, results: l }); }
+      if (u.pathname === '/v1/payments/search') { const ref = u.searchParams.get('external_reference'), l = [...pays.values()].filter(p => p.external_reference === ref && !p.lag).map(p => p.stale || p); return res({ paging: { total: l.length }, results: l }); }
       const m = u.pathname.match(/^\/v1\/payments\/(\d+)$/);
       if (m) return pays.has(+m[1]) ? res(pays.get(+m[1])) : res({ message: 'Payment not found' }, 404);
       throw new Error('rota inesperada ' + url);

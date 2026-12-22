@@ -268,6 +268,11 @@ create index if not exists payouts_user on public.payouts(user_id, id);
 alter table public.payouts drop constraint if exists payouts_status_check;
 alter table public.payouts add constraint payouts_status_check check (status in ('requested','processing','paid','rejected','cancelled'));
 alter table public.payments alter column provider set default 'mercadopago';
+-- mp_id: número do pagamento que valeu. refunded_ids: números já devolvidos (um aviso
+-- atrasado dizendo "aprovado" não vale mais). disputed: valor segurado por contestação.
+alter table public.payments add column if not exists mp_id text;
+alter table public.payments add column if not exists refunded_ids text[] not null default '{}';
+alter table public.payments add column if not exists disputed boolean not null default false;
 -- Pagamentos que precisam ser conferidos à mão (código desconhecido, valor menor,
 -- pago duas vezes no mesmo link, devolvido só em parte).
 create table if not exists public.pay_issues (
@@ -1609,38 +1614,81 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
+-- Aviso para a administração conferir. Volta a aparecer depois de "Já conferi" se o valor
+-- aumentar ou se for outro pagamento.
+create or replace function public._pay_issue(p_hash text, p_reason text, p_amount bigint, p_key text, p_raw jsonb) returns void language sql security definer set search_path = public as $$
+  insert into pay_issues(hash, reason, amount, raw, created_at) values (left(p_hash, 200), p_reason, p_amount, coalesce(p_raw, '{}') || jsonb_build_object('key', coalesce(p_key, '')), _now())
+  on conflict (hash, reason) do update set amount = excluded.amount, raw = excluded.raw, resolved = false, created_at = excluded.created_at
+    where coalesce(excluded.amount, 0) > coalesce(pay_issues.amount, 0)
+      or (excluded.raw->>'key' is distinct from pay_issues.raw->>'key' and coalesce(excluded.amount, 0) = coalesce(pay_issues.amount, 0))
+$$;
+
+-- Vendas pagas dos últimos 180 dias do vendedor de um saque (reconferidas antes de transferir).
+create or replace function public._pay_recheck_list(p_payout bigint, p_admin uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not exists(select 1 from profiles where id = p_admin and role = 'admin' and not banned) then perform _fail('Apenas a administração pode fazer isso.'); end if;
+  return coalesce((select jsonb_agg(y.hash order by y.id desc) from payments y join orders o on o.id = y.order_id
+    where o.seller_id = (select user_id from payouts where id = p_payout) and y.status = 'paid' and y.provider = 'mercadopago'
+      and y.hash is not null and y.paid_at > _now() - 180 * 86400000::bigint), '[]');
+end $$;
+
 -- Recebe a situação do pagamento vinda do Mercado Pago (aviso automático ou consulta).
 -- Pode ser chamada várias vezes para o mesmo pagamento sem duplicar nada.
 create or replace function public._pay_update(p_hash text, p_paid boolean, p_cancelled boolean, p_amount bigint, p_method text, p_raw jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare pay payments; other_pay payments; o orders; other orders; l listings; cid bigint; net bigint; v_avail bigint;
+  mid text := nullif(p_raw->>'mp_id', ''); won boolean := coalesce((p_raw->>'won')::boolean, false);
 begin
   select * into pay from payments where hash = p_hash for update;
   if pay.id is null then
-    insert into pay_issues(hash, reason, amount, raw, created_at) values (left(p_hash, 200), 'unknown', p_amount, p_raw, _now()) on conflict (hash, reason) do nothing;
+    perform _pay_issue(p_hash, 'unknown', p_amount, mid, p_raw);
     return jsonb_build_object('ok', false, 'reason', 'unknown');
   end if;
   select * into o from orders where id = pay.order_id for update;
   select * into l from listings where id = o.listing_id;
   net := pay.amount - pay.fee;
-  -- O mesmo link foi pago duas vezes, ou parte do valor foi devolvida: a administração confere.
-  if p_paid and coalesce((p_raw->>'extra')::bigint, 0) > 0 then
-    insert into pay_issues(hash, reason, amount, raw, created_at) values (p_hash, 'twice', (p_raw->>'extra')::bigint, p_raw, _now()) on conflict (hash, reason) do nothing;
+  -- Guarda os números já devolvidos (contestação ganha sai da lista: o dinheiro voltou).
+  update payments set refunded_ids = array(
+      select x from (select unnest(refunded_ids) x union select jsonb_array_elements_text(coalesce(p_raw->'refunded_ids', '[]'))) t
+      where not (won and x = mid) order by x)
+    where id = pay.id returning * into pay;
+  -- Pago duas vezes no mesmo link, devolvido em parte ou contestado: a administração confere.
+  if coalesce((p_raw->>'extra')::bigint, 0) > 0 then perform _pay_issue(p_hash, 'twice', (p_raw->>'extra')::bigint, p_raw->>'extra_ids', p_raw); end if;
+  if pay.status = 'paid' and coalesce((p_raw->>'partial')::bigint, 0) > 0 then perform _pay_issue(p_hash, 'partial', (p_raw->>'partial')::bigint, p_raw->>'partial_ids', p_raw); end if;
+  if coalesce((p_raw->>'dispute')::bigint, 0) > 0 then
+    perform _pay_issue(p_hash, 'dispute', (p_raw->>'dispute')::bigint, p_raw->>'dispute_ids', p_raw);
+    -- Só há dinheiro contestado neste link: segura a venda até a decisão do Mercado Pago.
+    if p_paid is null and pay.status = 'paid' and not pay.disputed then
+      update wallet_entries set available_at = available_at + 3650 * 86400000::bigint where order_id = o.id and kind = 'sale';
+      update payments set disputed = true, updated_at = _now() where id = pay.id returning * into pay;
+    end if;
   end if;
-  if p_paid and pay.status = 'paid' and coalesce((p_raw->>'refunded')::bigint, 0) > 0 then
-    insert into pay_issues(hash, reason, amount, raw, created_at) values (p_hash, 'partial', (p_raw->>'refunded')::bigint, p_raw, _now()) on conflict (hash, reason) do nothing;
+  if pay.disputed and p_paid is not null then -- decidido: a venda volta ao prazo normal (ou é estornada abaixo)
+    update wallet_entries set available_at = available_at - 3650 * 86400000::bigint where order_id = o.id and kind = 'sale';
+    update payments set disputed = false, updated_at = _now() where id = pay.id returning * into pay;
   end if;
+  -- Avisos podem chegar fora de ordem. "Aprovado" de um pagamento já devolvido e "devolvido"
+  -- que não é do pagamento que valeu não mudam nada.
+  if p_paid and mid = any(pay.refunded_ids) then return jsonb_build_object('ok', true, 'status', pay.status); end if;
+  if p_paid is false and pay.mp_id is not null and not (pay.mp_id = any(pay.refunded_ids)) then return jsonb_build_object('ok', true, 'status', pay.status); end if;
   if p_paid then
-    if pay.status in ('paid','duplicate') then return jsonb_build_object('ok', true, 'status', pay.status); end if;
+    if pay.status in ('paid','duplicate') then
+      -- O pagamento que valia foi devolvido, mas há outro no mesmo link: ele passa a valer.
+      if mid is not null and pay.mp_id = any(pay.refunded_ids) then
+        if coalesce(p_amount, 0) >= pay.amount then update payments set mp_id = mid, raw = p_raw, updated_at = _now() where id = pay.id;
+        else perform _pay_issue(p_hash, 'amount', p_amount, mid, p_raw); end if;
+      end if;
+      return jsonb_build_object('ok', true, 'status', pay.status);
+    end if;
     if coalesce(p_amount, 0) < pay.amount then
       update payments set raw = p_raw, updated_at = _now() where id = pay.id;
-      insert into pay_issues(hash, reason, amount, raw, created_at) values (p_hash, 'amount', p_amount, p_raw, _now()) on conflict (hash, reason) do nothing;
+      perform _pay_issue(p_hash, 'amount', p_amount, mid, p_raw);
       perform _log(o.buyer_id, 'pay_amount_mismatch', pay.id::text);
       return jsonb_build_object('ok', false, 'reason', 'amount');
     end if;
     if o.status <> 'released' and (o.cancelled_by = 'moderation' or l.hidden or l.hidden_reason = 'moderacao_removido') then
       -- Anúncio oculto ou removido pela moderação: não libera nem credita; fica para a administração devolver.
-      update payments set status = 'duplicate', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+      update payments set status = 'duplicate', mp_id = mid, paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
       perform _log(o.buyer_id, 'pay_refund_moderated', pay.id::text);
       return jsonb_build_object('ok', true, 'status', 'duplicate');
     end if;
@@ -1659,7 +1707,7 @@ begin
     end if;
     if o.status <> 'pending' then
       -- Já tinha acesso (pagou duas vezes): fica para a administração devolver.
-      update payments set status = 'duplicate', order_id = o.id, paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+      update payments set status = 'duplicate', mp_id = mid, order_id = o.id, paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
       perform _log(o.buyer_id, 'pay_duplicate', pay.id::text);
       return jsonb_build_object('ok', true, 'status', 'duplicate');
     end if;
@@ -1667,7 +1715,7 @@ begin
     update orders set conv_id = cid, price = pay.amount, fee_amount = pay.fee where id = o.id returning * into o;
     perform _order_note(o, o.buyer_id, 'Pagamento de ' || _brl(pay.amount) || ' confirmado pelo app.');
     o := _release_order(o, 'mercadopago', p_hash);
-    update payments set status = 'paid', paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
+    update payments set status = 'paid', mp_id = mid, paid_at = _now(), method = left(coalesce(p_method, ''), 80), raw = p_raw, updated_at = _now() where id = pay.id;
     update payments set status = 'cancelled', updated_at = _now() where order_id = o.id and id <> pay.id and status in ('created','waiting');
     insert into wallet_entries(user_id, kind, amount, order_id, available_at, created_at)
     values (o.seller_id, 'sale', net, o.id, _now() + _setting_int('shop_hold_days', 7) * 86400000, _now());
@@ -1723,11 +1771,14 @@ begin
   return jsonb_build_object('status', pay.status, 'listing_id', o.listing_id, 'amount', pay.amount, 'order_status', o.status);
 end $$;
 
--- Último pagamento em aberto de um anúncio (o app confere sozinho na página do material).
-create or replace function public._pay_last_hash(p_listing bigint, p_user uuid) returns text language sql stable security definer set search_path = public as $$
-  select y.hash from payments y join orders o on o.id = y.order_id
-  where o.listing_id = p_listing and o.buyer_id = p_user and o.status = 'pending' and y.status = 'waiting' and y.hash is not null
-  order by y.id desc limit 1
+-- Links de pagamento de um anúncio ainda não resolvidos (o comprador pode ter aberto mais de um).
+drop function if exists public._pay_last_hash(bigint, uuid);
+create or replace function public._pay_open_hashes(p_listing bigint, p_user uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(hash order by id desc), '[]') from (
+    select y.hash, y.id from payments y join orders o on o.id = y.order_id
+    where o.listing_id = p_listing and o.buyer_id = p_user and o.status <> 'released' and y.status in ('waiting','cancelled')
+      and y.hash is not null and y.created_at > _now() - 30 * 86400000::bigint
+    order by y.id desc limit 10) x
 $$;
 
 -- Carteira do vendedor
@@ -1915,7 +1966,8 @@ end $$;
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     grant execute on function public._pay_begin(bigint, uuid), public._pay_set_hash(bigint, text),
-      public._pay_update(text, boolean, boolean, bigint, text, jsonb), public._pay_status(text, uuid), public._pay_last_hash(bigint, uuid) to service_role;
+      public._pay_update(text, boolean, boolean, bigint, text, jsonb), public._pay_status(text, uuid), public._pay_open_hashes(bigint, uuid),
+      public._pay_recheck_list(bigint, uuid) to service_role;
   end if;
 end $$;
 

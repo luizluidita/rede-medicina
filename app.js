@@ -1184,6 +1184,10 @@ async function pyCheck(hash, n) {
     pyT = setTimeout(() => pyCheck(hash, n + 1), 4000);
   } else if (st.status === 'waiting' && (st.state === 'none' || st.state === 'rejected')) {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>${st.state === 'none' ? 'Pagamento não concluído' : 'Pagamento não aprovado'}</h3><p class="mut">${st.state === 'none' ? 'O Mercado Pago ainda não recebeu nenhum pagamento. Se você acabou de pagar, verifique de novo em instantes.' : 'O Mercado Pago não aprovou o pagamento e nada foi cobrado. Tente de novo com Pix ou outro cartão.'}</p></div><a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Voltar ao material</a><button class="btn gh w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button>`;
+  } else if (st.status === 'waiting' && (st.state === 'paid' || st.state === 'dispute')) {
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento em conferência</h3><p class="mut">O Mercado Pago recebeu um pagamento, mas ele não pôde ser liberado sozinho. A administração vai conferir.</p></div>${go}`;
+  } else if (st.status === 'reversed' || ((st.status === 'waiting' || st.status === 'cancelled') && st.state === 'refunded')) {
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('refresh', 32)}</span><h3>Pagamento devolvido</h3><p class="mut">O valor foi devolvido pelo Mercado Pago. Para ter acesso, é só comprar de novo.</p></div>${go}`;
   } else if (st.status === 'waiting') {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (no cartão em análise, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#material/${st.listing_id}">Voltar ao material</a>`;
   } else if (st.status === 'duplicate') {
@@ -1207,7 +1211,7 @@ function entryH(e) {
   const later = e.kind === 'sale' && e.available_at > Date.now();
   const t = { sale: 'Venda', reversal: 'Estorno', payout: 'Saque', payout_back: 'Saque devolvido' }[e.kind];
   const days = Math.max(1, Math.ceil((e.available_at - Date.now()) / 86400000));
-  return `<li class="wle"><span class="wli ${e.amount < 0 ? 'neg' : ''}">${ic(e.kind === 'sale' ? 'bag' : e.kind === 'reversal' ? 'refresh' : 'wallet', 18)}</span><div><b>${t}${e.title ? ': ' + esc(e.title) : ''}</b><small>${rel(e.created_at)}${later ? ` · libera em ${days} ${days === 1 ? 'dia' : 'dias'}` : ''}</small></div><strong class="${e.amount < 0 ? 'neg' : ''}">${e.amount > 0 ? '+ ' : e.amount < 0 ? '− ' : ''}${brl(Math.abs(e.amount))}</strong></li>`;
+  return `<li class="wle"><span class="wli ${e.amount < 0 ? 'neg' : ''}">${ic(e.kind === 'sale' ? 'bag' : e.kind === 'reversal' ? 'refresh' : 'wallet', 18)}</span><div><b>${t}${e.title ? ': ' + esc(e.title) : ''}</b><small>${rel(e.created_at)}${later ? (days > 365 ? ' · segurado: o comprador contestou o pagamento' : ` · libera em ${days} ${days === 1 ? 'dia' : 'dias'}`) : ''}</small></div><strong class="${e.amount < 0 ? 'neg' : ''}">${e.amount > 0 ? '+ ' : e.amount < 0 ? '− ' : ''}${brl(Math.abs(e.amount))}</strong></li>`;
 }
 function drawWallet() {
   const w = WL, op = w.open_payout, can = !op && w.available >= w.min_payout;
@@ -1251,7 +1255,7 @@ function destH(p) {
 }
 function admPayH(d) {
   const s = d.settings, t = d.totals, open = d.payouts.filter(p => p.status === 'requested' || p.status === 'processing'), done = d.payouts.filter(p => p.status !== 'requested' && p.status !== 'processing');
-  const ISS = { unknown: 'Aviso de um pedido que o app não reconhece', amount: 'Valor pago menor que o do pedido', twice: 'Pago duas vezes no mesmo link: devolva um dos pagamentos', partial: 'Parte do valor foi devolvida ao comprador (o saldo do vendedor não mudou)' };
+  const ISS = { unknown: 'Aviso de um pedido que o app não reconhece', amount: 'Valor pago menor que o do pedido', twice: 'Pago duas vezes no mesmo link: devolva um dos pagamentos', partial: 'Parte do valor foi devolvida ao comprador (o saldo do vendedor não mudou)', dispute: 'O comprador contestou o pagamento: responda no Mercado Pago (o valor do vendedor fica segurado até a decisão)' };
   return `<div class="ad"><label class="cfgsw" style="padding:0">${ic('card')}<span>Pagamento pelo app<small>${s.pay_online ? 'Ligado: as compras passam pelo Mercado Pago.' : 'Desligado: as compras são combinadas pelo chat. Ligue só depois de configurar o Mercado Pago.'}</small></span><span class="sw" style="flex:none"><input type="checkbox" id="apOn" ${s.pay_online ? 'checked' : ''} aria-label="Pagamento pelo app"><span></span></span></label>
       <div class="apg"><label class="fld">Comissão do app (%)<input id="apFee" inputmode="numeric" value="${s.fee_percent}"></label><label class="fld">Dias a liberar<input id="apHold" inputmode="numeric" value="${s.hold_days}"></label><label class="fld">Saque mínimo (R$)<input id="apMin" data-money inputmode="decimal" autocomplete="off" value="${reais(s.min_payout)}"></label></div>
       <button class="btn sm" data-a="apSave">Salvar</button></div>
@@ -1272,7 +1276,8 @@ async function apSave() {
   if (!/^\d{1,2}$/.test(hv)) throw new Error('Os dias a liberar precisam ser um número inteiro de 0 a 30.');
   if (!cents(mv)) throw new Error('Informe o saque mínimo.');
   const fee = +fv, hold = +hv, min = cents(mv);
-  if ($('#apOn').checked) await api('POST', '/pay/ready'); // só liga se a chave do Mercado Pago estiver instalada e funcionando
+  const on = $('#apOn');
+  if (on.checked && !on.defaultChecked) await api('POST', '/pay/ready'); // só liga se a chave do Mercado Pago estiver instalada e funcionando
   await api('POST', '/admin/pay-settings', { pay_online: $('#apOn').checked, fee_percent: fee, hold_days: hold, min_payout: min });
   toast('Configuração salva'); rAdmin();
 }
@@ -1607,7 +1612,7 @@ document.addEventListener('click', e => {
   case 'apPaid': sheet(`<h3>Confirmar transferência</h3><p class="mut">Marque só depois de transferir ${esc(b.dataset.v)}. O vendedor recebe o aviso no app.</p><label class="fld">Observação (opcional)<input id="apN" maxlength="300" placeholder="Ex.: Pix enviado às 14h"></label><button class="btn w" data-a="apSet" data-k="paid" data-id="${id}">${ic('check', 18)}Já transferi</button><button class="btn gh w" data-a="closeSheet">Voltar</button>`); break;
   case 'apRej': sheet(`<h3>Recusar saque</h3><p class="mut">O valor volta para o saldo do vendedor. Diga o motivo para ele corrigir.</p><label class="fld">Motivo<input id="apN" maxlength="300" placeholder="Ex.: chave Pix não encontrada"></label><button class="btn w" data-a="apSet" data-k="rejected" data-id="${id}">Recusar saque</button><button class="btn gh w" data-a="closeSheet">Voltar</button>`); break;
   case 'apSet': act(async () => { await api('POST', `/admin/payouts/${id}/${b.dataset.k}`, { note: $('#apN').value }); close(); toast(b.dataset.k === 'paid' ? 'Saque marcado como pago' : 'Saque recusado'); rAdmin(); }, b); break;
-  case 'apProc': act(async () => { await api('POST', `/admin/payouts/${id}/processing`); toast('Pode transferir. O vendedor não consegue mais cancelar.'); rAdmin(); }, b); break;
+  case 'apProc': act(async () => { await api('POST', '/pay/recheck', { payout_id: +id }); await api('POST', `/admin/payouts/${id}/processing`); toast('Pode transferir. O vendedor não consegue mais cancelar.'); rAdmin(); }, b); break;
   case 'apIssue': act(async () => { await api('POST', `/admin/pay-issues/${id}/done`); toast('Marcado como conferido'); rAdmin(); }, b); break;
   case 'apCopy': copy(b.dataset.v, 'Copiado'); break;
   case 'buyOk': act(async () => { const o = await api('POST', `/shop/${mt.id}/order`); close(); convsLoaded = false; toast('Pedido enviado ao vendedor'); go('conversa/' + o.conv_id); }, b); break;

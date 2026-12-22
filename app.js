@@ -145,6 +145,7 @@ function paintNews() {
   const b = $('#navBd'); b.hidden = !un; b.textContent = un > 99 ? '99+' : un || '';
   $('#bdFeed').hidden = !(d.feed_new > 0) || CUR === 'feed';
   $('#bdLoja').hidden = !shopN || (CUR === 'loja' && !d.shop_orders && !d.shop_released && !d.wallet_news && !d.shop_sold);
+  const z = d.quiz_open || 0, zb = $('#bdQz'); zb.hidden = !z || CUR === 'quizzes'; zb.textContent = z > 9 ? '9+' : z || '';
   const pill = $('#newPill'); pill.hidden = !(d.feed_new > 0);
   if (d.feed_new > 0) pill.innerHTML = ic('up', 16) + (d.feed_new === 1 ? '1 publicação nova' : `${d.feed_new > 98 ? '99+' : d.feed_new} publicações novas`);
   document.title = (un ? `(${un}) ` : '') + 'M · Rede de estudantes de medicina';
@@ -167,14 +168,15 @@ function pollH(q) {
 const LV = { facil: 'Fácil', media: 'Média', dificil: 'Difícil' };
 const QK = [['abcd', 'Alternativas'], ['vf', 'V ou F'], ['foto', 'Foto'], ['pistas', 'Quem sou eu?']];
 const clues = new Map(); // quantas pistas a pessoa já abriu em cada quiz
+const picks = new Map(); // alternativa marcada e ainda não enviada, por quiz
 const ltr = i => 'ABCDEF'[i];
-const qzTag = (k, lv) => `<div class="qz-t"><span>${ic('help', 15)}${k === 'pistas' ? 'Quem sou eu?' : 'Quiz'}</span>${LV[lv] ? `<em>${LV[lv]}</em>` : ''}</div>`;
+const qzTag = (k, lv) => `<div class="qz-t"><span>${ic('help', 15)}${k === 'pistas' ? 'Quem sou eu?' : 'Quiz'}</span>${LV[lv] ? `<em>Dificuldade ${LV[lv].toLowerCase()}</em>` : ''}</div>`;
 const clueH = (l, n) => `<ol class="qz-p">${l.slice(0, n).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
 const brief = q => q.quiz && q.quiz.kind === 'pistas' ? 'Quem sou eu? ' + (lines(q.text)[0] || '') : q.text; // fora do post, só a primeira pista
 const lines = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
 const leftT = Z => { const m = Math.max(1, Math.ceil((Z.until - Date.now()) / 60000)); return m < 60 ? `${m} min` : m < 1440 && m % 60 && m < 360 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 60)} h`; };
 function quizH(q) {
-  const Z = q.quiz, run = !Z.ended, tot = Z.total || 0, done = Z.done, vf = Z.kind === 'vf', ok = Z.options.find(o => o.correct), mine = Z.my_vote !== null;
+  const Z = q.quiz, run = !Z.ended, tot = Z.total || 0, done = Z.done, vf = Z.kind === 'vf', pk = picks.get(q.id), ok = Z.options.find(o => o.correct), mine = Z.my_vote !== null;
   let h = '';
   if (Z.kind === 'pistas') {
     const l = lines(q.text), n = done ? l.length : Math.min(clues.get(q.id) || 1, l.length);
@@ -183,10 +185,11 @@ function quizH(q) {
   h += `<div class="qz-o ${vf && !done && !mine ? 'two' : ''}">${Z.options.map((o, i) => {
     const l = vf ? '' : `<b class="qz-l">${ltr(i)}</b>`;
     if (!done && mine) return `<div class="po r ${Z.my_vote === o.id ? 'pick' : ''}">${l}<span>${esc(o.label)}${Z.my_vote === o.id ? '<small>Sua resposta</small>' : ''}</span></div>`;
-    if (!done) return `<button class="po" data-a="answer" data-id="${q.id}" data-o="${o.id}">${l}<span>${esc(o.label)}</span></button>`;
+    if (!done) return `<button class="po ${pk === o.id ? 'pick' : ''}" data-a="qzPick" data-id="${q.id}" data-o="${o.id}" aria-pressed="${pk === o.id}">${l}<span>${esc(o.label)}</span></button>`;
     const pc = tot ? Math.round(o.votes / tot * 100) : 0, c = o.correct ? 'ok' : Z.my_vote === o.id ? 'no' : '';
     return `<div class="po r ${c}"><i style="width:${pc}%"></i>${c ? `<b class="qz-l">${ic(c === 'ok' ? 'check' : 'x', 16)}</b>` : l}<span>${esc(o.label)}${c === 'ok' ? '<u class="sr"> (resposta certa)</u>' : c ? '<u class="sr"> (sua resposta)</u>' : ''}</span><b>${pc}%</b></div>`;
   }).join('')}</div>`;
+  if (!done && !mine && Z.options.some(o => o.id === pk)) h += `<button class="btn w" data-a="answer" data-id="${q.id}">Enviar resposta</button>`;
   if (!done && mine) h += `<div class="qz-r"><b role="status">Resposta enviada!</b><p>A resposta certa aparece em <span class="qz-left">${leftT(Z)}</span>, aqui e em <button class="qz-a" data-a="myQz">Meus quizzes</button>.</p></div>`;
   if (done) {
     const hit = mine && ok && ok.id === Z.my_vote;
@@ -196,11 +199,11 @@ function quizH(q) {
   const n = tot ? `${fmt(tot)} ${tot === 1 ? 'resposta' : 'respostas'}` : run ? 'Ninguém respondeu ainda' : 'Ninguém respondeu', pct = done && tot ? ` · ${Math.round(Z.hits / tot * 100)}% de acerto` : '';
   return `<div class="qz" data-q="${q.id}">${h}<small>${run ? `<span class="qz-w">${ic('timer', 15)}Termina em <span class="qz-left">${leftT(Z)}</span></span> · ` : 'Encerrado · '}${n}${pct}</small></div>`;
 }
-async function answer(q, o, b) {
-  const box = b.closest('.qz'); if (box.classList.contains('busy')) return;
-  box.classList.add('busy'); b.classList.add('me'); buzz();
-  try { const n = await api('POST', `/posts/${q.id}/vote`, { option_id: o }); reActs(keepQz(n)); if (n.quiz.my_vote === null) toast('O tempo deste quiz acabou.'); }
-  catch (e) { box.classList.remove('busy'); b.classList.remove('me'); fail(e); }
+async function answer(q, b) {
+  const box = b.closest('.qz'), o = picks.get(q.id); if (!o || box.classList.contains('busy')) return;
+  box.classList.add('busy'); buzz();
+  try { const n = await api('POST', `/posts/${q.id}/vote`, { option_id: o }); picks.delete(q.id); reActs(keepQz(n)); if (n.quiz.my_vote === null) toast('O tempo deste quiz acabou.'); }
+  catch (e) { box.classList.remove('busy'); fail(e); }
 }
 // Quando o tempo acaba com o quiz na tela, busca o resultado e abre os comentários sozinho.
 const qzAsk = new Set();
@@ -211,6 +214,7 @@ async function qzTick() {
   if (W && !mqAsk && CUR === 'perfil' && [...W.querySelectorAll('[data-mq]')].some(x => { const q = PC.get(+x.dataset.mq); return q && q.quiz && !q.quiz.ended && q.quiz.until <= Date.now(); })) {
     mqAsk = true; api('GET', '/quizzes/mine').then(d => { if (W.isConnected) W.innerHTML = myQzIn(d); }).catch(() => { /* tenta de novo no próximo ciclo */ }).finally(() => { mqAsk = false; });
   }
+  if (CUR === 'quizzes' && !qzBusy && [...document.querySelectorAll('#qzL [data-end]')].some(x => +x.dataset.end <= Date.now())) rQuizzes(); // um quiz da lista acabou
   const put = (x, t) => { if (x.textContent !== t) x.textContent = t; };
   for (const el of document.querySelectorAll('.qz[data-q]')) {
     const id = +el.dataset.q, q = PC.get(id); if (!q || !q.quiz || q.quiz.ended) continue;
@@ -286,27 +290,23 @@ async function optimistic(q, next, pop, call) {
 }
 
 let feedMore = false, feedLast = 0, feedLoaded = false;
-let fdK = ''; // filtro do início: '' (tudo), 'open' (quizzes para responder) ou 'ended' (encerrados)
 let fdReq = 0; // só a última carga do início pode desenhar a tela
-const fdUrl = () => fdK ? '/quizzes/' + fdK : '/posts';
-function setFd(k) { fdK = k; fdReq++; feedLoaded = false; document.querySelectorAll('#fdC .chip').forEach(x => { const on = x.dataset.k === k; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); }
-const fdEmpty = () => fdK === 'open' ? empty('Nenhum quiz para responder agora', 'Você já respondeu todos os que estão abertos, ou ninguém publicou um novo.', 'help', '<button class="btn sm" data-a="pubQz">Publicar um quiz</button><button class="btn gh sm" data-a="myQz">Ver meus quizzes</button>')
-  : fdK === 'ended' ? empty('Nenhum quiz encerrado ainda', 'Quando o tempo de um quiz acabar, ele aparece aqui com a resposta certa.', 'help')
-    : empty('Nada por aqui ainda', 'Seja a primeira pessoa a compartilhar um resumo, uma dúvida ou uma dica.', 'edit', '<a class="btn sm" href="#novo">Criar publicação</a>');
+const fdPosts = d => d.posts.filter(q => q.type !== 'quiz'); // quizzes ficam em Comunidade > Quizzes
+const fdEmpty = () => empty('Nada por aqui ainda', 'Seja a primeira pessoa a compartilhar um resumo, uma dúvida ou uma dica.', 'edit', '<a class="btn sm" href="#novo">Criar publicação</a>');
 async function rFeed() {
-  const L = $('#feedL'), k = fdK, n = ++fdReq; if (!feedLoaded) L.innerHTML = skel('post');
+  const L = $('#feedL'), n = ++fdReq; if (!feedLoaded) L.innerHTML = skel('post');
   rOnlineStrip();
   try {
-    const d = await api('GET', fdUrl()); if (n !== fdReq) return; // trocou de filtro ou atualizou enquanto carregava
+    const d = await api('GET', '/posts'); if (n !== fdReq) return; // atualizou de novo enquanto carregava
     feedMore = d.more; feedLast = d.posts.length ? d.posts[d.posts.length - 1].id : 0;
-    L.innerHTML = d.posts.length ? d.posts.map(postH).join('') + moreBtn() : fdEmpty();
-    feedLoaded = true; if (!k) markSeen('feed', d.posts.length ? d.posts[0].id : 0); autoMore();
+    L.innerHTML = fdPosts(d).map(postH).join('') + moreBtn() || fdEmpty();
+    feedLoaded = true; markSeen('feed', d.posts.length ? d.posts[0].id : 0); autoMore();
   } catch (e) { if (n !== fdReq) return; if (feedLoaded) fail(e); else L.innerHTML = errH(e); }
 }
 const moreBtn = () => feedMore ? '<button class="btn gh sm more" data-a="feedMore">Carregar mais</button>' : '';
 async function feedMoreLoad(b) {
-  if (b.disabled) return; const k = fdK; b.disabled = true; b.textContent = 'Carregando…';
-  try { const d = await api('GET', fdUrl() + '?before=' + feedLast); if (k !== fdK || !b.isConnected) return; feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = d.posts.map(postH).join('') + moreBtn(); autoMore(); } catch (e) { if (k !== fdK) return; fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
+  if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
+  try { const d = await api('GET', '/posts?before=' + feedLast); if (!b.isConnected) return; feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = fdPosts(d).map(postH).join('') + moreBtn(); autoMore(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
 async function rOnlineStrip() {
   try {
@@ -371,6 +371,30 @@ async function rTurma() {
     L.innerHTML = you + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
       : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users'));
   } catch (e) { L.innerHTML = errH(e); }
+}
+
+// ---------- Quizzes ----------
+let qzBusy = false, qzReq = 0;
+const qzRow = q => {
+  PC.set(q.id, keepQz(q)); const Z = q.quiz, ok = Z.options.find(o => o.correct), who = q.mine ? 'Seu quiz' : q.anon ? 'Anônimo' : esc(q.author.name.split(' ')[0]);
+  return `<a class="mq" href="#post/${q.id}" ${Z.ended ? '' : `data-end="${Z.until}"`}><span class="mq-i">${ic(Z.ended ? 'check' : 'help', 20)}</span><span><b>${esc(brief(q))}</b><small>${Z.ended ? `Resposta certa: ${esc(ok ? ok.label : '')}` : `${who} · termina em ${leftT(Z)}`}</small></span></a>`;
+};
+const qzMoreB = (d, k) => (d.more ? `<button class="btn gh sm more" data-a="qzlMore" data-k="${k}" data-last="${d.posts[d.posts.length - 1].id}">Carregar mais</button>` : '');
+const qzSec = (t, d, k, none) => `<h3 class="qz-hd">${t}${d.posts.length ? `<em>${d.posts.length}${d.more ? '+' : ''}</em>` : ''}</h3>${d.posts.length ? `<div class="mqs">${d.posts.map(qzRow).join('')}${qzMoreB(d, k)}</div>` : none}`;
+async function rQuizzes() {
+  const L = $('#qzL'), n = ++qzReq; if (!L.querySelector('.mq')) L.innerHTML = skel('row', 5);
+  qzBusy = true;
+  try {
+    const [o, e] = await Promise.all([api('GET', '/quizzes/open'), api('GET', '/quizzes/ended')]); if (n !== qzReq || !ME) return;
+    NEWS.quiz_open = o.posts.length; paintNews();
+    L.innerHTML = qzSec('Para responder', o, 'open', empty('Nenhum quiz para responder agora', 'Quando alguém publicar um novo, ele aparece aqui.', 'help'))
+      + `<div class="mqs"><a class="mq" href="#perfil" data-a="myQz"><span class="mq-i">${ic('lock', 20)}</span><span><b>Meus quizzes</b><small>O que você respondeu, com acertos e erros. Só você vê.</small></span></a></div>`
+      + (e.posts.length ? qzSec('Encerrados', e, 'ended', '') : '');
+  } catch (e) { if (n === qzReq) { if (L.querySelector('.mq')) fail(e); else L.innerHTML = errH(e); } } finally { if (n === qzReq) qzBusy = false; }
+}
+async function qzlMore(b) {
+  if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…'; const k = b.dataset.k;
+  try { const d = await api('GET', `/quizzes/${k}?before=${b.dataset.last}`); if (b.isConnected) b.outerHTML = d.posts.map(qzRow).join('') + qzMoreB(d, k); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
 
 let bqT;
@@ -489,8 +513,9 @@ async function publish() {
     if (nv.type === 'quiz') { const miss = await quizData(fd); if (miss) { toast(miss); return; } }
     const an = $('#anon').checked;
     await api('POST', '/posts', fd);
+    const quiz = nv.type === 'quiz';
     const keep = nv.type === 'quiz' && nv.qz.ready ? $('#txt').value : ''; // texto que a pessoa já tinha começado em outra aba
-    resetNovo(); $('#txt').value = keep; setFd(''); SCRL.delete('#feed'); go('feed'); toast(an ? 'Publicado como anônimo' : 'Publicado');
+    resetNovo(); $('#txt').value = keep; feedLoaded = false; SCRL.delete('#feed'); if (quiz) { pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil', true); } else go('feed'); toast(quiz ? 'Quiz publicado. Os outros respondem em Comunidade > Quizzes' : an ? 'Publicado como anônimo' : 'Publicado');
   } catch (e) { fail(e); } finally { b.disabled = false; b.textContent = 'Publicar'; if (big) { big.disabled = nx.disabled = false; big.textContent = 'Publicar este quiz'; } }
 }
 
@@ -1239,7 +1264,7 @@ function orbit() {
 
 // ---------- Rotas ----------
 const PUBLIC = ['inicio', 'entrar'];
-const NAV = ['feed', 'ranking', 'turma', 'loja', 'chat', 'perfil'];
+const NAV = ['feed', 'ranking', 'turma', 'quizzes', 'loja', 'chat', 'perfil'];
 // Pilha das telas visitadas: decide a direção da animação, o "voltar" e a posição da rolagem.
 const HST = [], SCRL = new Map();
 let DIR = 'tab';
@@ -1277,12 +1302,12 @@ function route() {
   });
   $('#nav').hidden = !ME || !NAV.includes(h);
   const own = h === 'perfil' && (!arg || arg === String(ME && ME.id));
-  document.querySelectorAll('#nav a[data-n]').forEach(a => { const on = a.dataset.n === h && (h !== 'perfil' || own) || (h === 'ranking' && a.dataset.n === 'turma'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  const f = !ME ? null : h === 'feed' ? ['novo', 'Publicar'] : h === 'loja' && arg !== 'compras' ? ['anunciar', 'Anunciar'] : null;
-  $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; }
+  document.querySelectorAll('#nav a[data-n]').forEach(a => { const on = a.dataset.n === h && (h !== 'perfil' || own) || ((h === 'ranking' || h === 'quizzes') && a.dataset.n === 'turma'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const f = !ME ? null : h === 'feed' ? ['novo', 'Publicar'] : h === 'quizzes' ? ['novo', 'Criar quiz'] : h === 'loja' && arg !== 'compras' ? ['anunciar', 'Anunciar'] : null;
+  $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else delete $('#fab').dataset.a; }
   document.body.classList.toggle('fabon', !!f);
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
@@ -1320,7 +1345,7 @@ async function boot(goTo) {
 }
 function signedOut() {
   PAYCFG = null;
-  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; setFd(''); an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
+  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; picks.clear(); $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* sem selo */ }
@@ -1357,7 +1382,8 @@ document.addEventListener('click', e => {
   case 'vote': { if (!q || !q.poll) break; const o = +b.dataset.o, P = q.poll; if (P.my_vote === o) break;
     const n = Object.assign({}, q, { poll: { my_vote: o, total: P.total + (P.my_vote === null ? 1 : 0), options: P.options.map(x => Object.assign({}, x, { votes: x.votes + (x.id === o ? 1 : 0) - (x.id === P.my_vote ? 1 : 0) })) } });
     optimistic(q, n, '', () => api('POST', `/posts/${id}/vote`, { option_id: o })); break; }
-  case 'answer': if (q && q.quiz) answer(q, +b.dataset.o, b); break;
+  case 'qzPick': if (q && q.quiz) { picks.set(q.id, +b.dataset.o); reActs(q); } break;
+  case 'answer': if (q && q.quiz) answer(q, b); break;
   case 'qzClue': if (q) { clues.set(q.id, (clues.get(q.id) || 1) + 1); reActs(q); } break;
   case 'cmt': if (q) cmSheet(q); break;
   case 'cmDel': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); cmSheet(n); }, b); break;
@@ -1373,10 +1399,10 @@ document.addEventListener('click', e => {
   case 'rep': sheet(`<h3>Denunciar publicação</h3><p class="mut">Sua denúncia é anônima. Publicações com muitas denúncias ficam ocultas até a moderação revisar.</p>${radios(REASONS_DEF, 'rep')}<button class="btn w" data-a="repok" data-id="${id}">Enviar denúncia</button>`); break;
   case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;
   case 'feedMore': feedMoreLoad(b); break;
-  case 'fd': if (b.dataset.k !== fdK) setFd(b.dataset.k); rFeed(); break;
-  case 'myQz': pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil'); break;
+  case 'myQz': e.preventDefault(); pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil'); break;
+  case 'qzlMore': qzlMore(b); break;
   case 'qzMore': myQzMore(b); break;
-  case 'feedNew': scrollTo({ top: 0, behavior: 'smooth' }); NEWS.feed_new = 0; paintNews(); if (fdK) setFd(''); rFeed(); break;
+  case 'feedNew': scrollTo({ top: 0, behavior: 'smooth' }); NEWS.feed_new = 0; paintNews(); rFeed(); break;
   case 'timer': if (!cv) break; sheet(`<h3>Mensagens temporárias</h3><p class="mut">As novas mensagens somem para as duas pessoas depois do tempo escolhido, contado a partir de quando forem vistas. Por segurança, uma cópia fica guardada no servidor (veja os Termos).</p>${TIMERS.map(([s, l]) => `<button class="rad" data-a="tset" data-v="${s}">${ic('timer')}${l}${cv.timer === s ? ic('check', 18) : ''}</button>`).join('')}`); break;
   case 'tset': act(async () => { await api('POST', `/conversations/${cv.id}/timer`, { seconds: +b.dataset.v }); close(); pollConv(false); }, b); break;
   case 'mMenu': sheet(`<h3>Mensagem</h3><button class="rad red" data-a="mDel" data-id="${id}">${ic('trash')}Apagar para todos</button><button class="rad" data-a="closeSheet">${ic('x')}Cancelar</button>`); break;
@@ -1393,8 +1419,8 @@ document.addEventListener('click', e => {
   case 'qzLv': nv.qz.level = nv.qz.level === b.dataset.k ? '' : b.dataset.k; rNovo(); break;
   case 'pub': publish(); break;
   case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;
-  case 'pubQz': nv.type = 'quiz'; nv.file = null; nv.preview = ''; go('novo'); break;
-  case 'goQz': setFd('open'); SCRL.delete('#feed'); go('feed'); break;
+  case 'pubQz': e.preventDefault(); nv.type = 'quiz'; nv.file = null; nv.preview = ''; go('novo'); break;
+  case 'goQz': SCRL.delete('#quizzes'); go('quizzes'); break;
   case 'saved': pfTab = 's'; $('#pfC').dataset.u = ''; go('perfil'); break;
   case 'share': { const u = BASE + '#perfil/' + (pfUser ? pfUser.id : ME.id); (navigator.share ? navigator.share({ url: u }) : copy(u, 'Link do perfil copiado')).catch(() => {}); break; }
   case 'saveProf': saveProf(); break;

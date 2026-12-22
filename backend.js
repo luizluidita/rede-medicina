@@ -198,6 +198,7 @@ const routes = [
   ['POST', /^\/posts$/, async (m, fd) => {
     const type = fd.get('type'), file = fd.get('file');
     let f = null;
+    if (type === 'quiz') await rpc('quiz_used'); // banco sem o quiz: avisa em vez de publicar só a pergunta
     if ((type === 'photo' || type === 'file' || type === 'quiz') && file && file.size) f = await upload('posts', '', file, type !== 'file');
     const bool = k => fd.get(k) === '1';
     return fixPost(await rpc('create_post', { p: { type, text: fd.get('text') || '', anon: bool('anon'), show_faculty: bool('show_faculty'),

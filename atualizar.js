@@ -25,7 +25,7 @@ function onEdit(e) {
 }
 const drop = id => { drafts.delete(id); withFile.delete(id); };
 // Rascunho que a pessoa apagou por inteiro não segura mais a atualização.
-const empty = id => !withFile.has(id) && ![...document.querySelectorAll(`#${id} textarea, #${id} input`)]
+const empty = id => !withFile.has(id) && !(id === 's-novo' && window.M_DRAFT && window.M_DRAFT()) && ![...document.querySelectorAll(`#${id} textarea, #${id} input`)]
   .some(x => !['checkbox', 'radio', 'file'].includes(x.type) && x.value.trim());
 document.addEventListener('input', onEdit, true);
 document.addEventListener('change', onEdit, true);

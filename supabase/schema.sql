@@ -584,10 +584,10 @@ begin
   if v_type = 'quiz' then
     v_kind := coalesce(z->>'kind', '');
     if v_kind not in ('abcd','vf','foto','pistas') then perform _fail('Modelo de quiz inválido.'); end if;
-    if v_text = '' then perform _fail(case when v_kind = 'pistas' then 'Escreva as pistas.' else 'Escreva a pergunta do quiz.' end); end if;
+    if v_text !~ '[^[:space:]\u200b-\u200f\ufeff]' then perform _fail(case when v_kind = 'pistas' then 'Escreva as pistas.' else 'Escreva a pergunta do quiz.' end); end if;
     if v_kind = 'vf' then v_opts := array['Verdadeiro','Falso'];
     else select array_agg(btrim(x) order by n) into v_opts from jsonb_array_elements_text(coalesce(p->'options', '[]')) with ordinality t(x, n); end if;
-    if coalesce(array_length(v_opts, 1), 0) not between 2 and 6 or '' = any(v_opts) then perform _fail('O quiz precisa de 2 a 6 alternativas preenchidas.'); end if;
+    if coalesce(array_length(v_opts, 1), 0) not between 2 and 6 or exists(select 1 from unnest(v_opts) x where x !~ '[^[:space:]\u200b-\u200f\ufeff]') then perform _fail('O quiz precisa de 2 a 6 alternativas preenchidas.'); end if;
     if (select count(distinct lower(left(x, 80))) from unnest(v_opts) x) < array_length(v_opts, 1) then perform _fail('Há alternativas repetidas.'); end if;
     v_ans := case when z->>'answer' ~ '^[0-5]$' then (z->>'answer')::int end;
     if v_ans is null or v_ans >= array_length(v_opts, 1) then perform _fail('Marque qual é a resposta certa.'); end if;
@@ -602,13 +602,14 @@ begin
     case when v_anon and coalesce((p->>'show_faculty')::boolean, false) then me.faculty else '' end,
     coalesce((p->>'comments_open')::boolean, not v_anon),
     case when v_type in ('photo','file') or v_kind = 'foto' then left(f->>'path', 300) end,
-    case when v_type in ('photo','file') or v_kind = 'foto' then left(f->>'name', 160) end,
+    case when v_kind = 'foto' then 'quiz' || coalesce(substring(f->>'path' from '\.[A-Za-z0-9]{1,5}$'), '')  -- o nome original poderia entregar a resposta
+      when v_type in ('photo','file') then left(f->>'name', 160) end,
     case when v_type in ('photo','file') or v_kind = 'foto' then (f->>'size')::bigint end,
     case when v_type in ('photo','file') or v_kind = 'foto' then left(f->>'mime', 120) end,
     v_kind,
     case when v_type = 'quiz' and z->>'level' in ('facil','media','dificil') then z->>'level' else '' end,
     v_exp,
-    case when v_type = 'quiz' then left(coalesce(z->>'ref', ''), 40) else '' end,
+    case when v_type = 'quiz' and z->>'ref' ~ '^(abcd|vf|foto|pistas)-[0-9]{1,4}$' then z->>'ref' else '' end,
     _now())
   returning id into v_id;
   if v_type in ('poll','quiz') then
@@ -665,7 +666,7 @@ end $$;
 create or replace function public.quiz_used() returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me();
 begin
-  return coalesce((select jsonb_agg(distinct quiz_ref) from posts where quiz_ref <> '' and not removed and created_at > _now() - 30*86400000::bigint), '[]');
+  return coalesce((select jsonb_agg(r) from (select distinct quiz_ref as r from posts where quiz_ref <> '' and not removed and created_at > _now() - 30*86400000::bigint limit 1000) x), '[]');
 end $$;
 
 create or replace function public.toggle_save(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$

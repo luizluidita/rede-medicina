@@ -119,8 +119,9 @@ test('quiz: resposta escondida até responder, uma tentativa só', async () => {
   await rejects(mk({ options: ['a', 'A'] }), /repetidas/);
   await rejects(mk({ text: ' ' }), /pergunta/);
   await rejects(mk({}, { kind: 'foto' }), /foto/);
-  const f = await mk({ file: { path: 'x.webp', name: 'quiz.webp', size: 9, mime: 'image/webp' } }, { kind: 'foto' });
-  assert.strictEqual(f.file.path, 'x.webp');
+  const f = await mk({ file: { path: 'x.webp', name: 'baço.webp', size: 9, mime: 'image/webp' } }, { kind: 'foto' });
+  assert.strictEqual(f.file.path, 'x.webp'); assert.strictEqual(f.file.name, 'quiz.webp');
+  await rejects(mk({ options: ['a', '\u200b'] }), /preenchidas/); await rejects(mk({ text: '\n' }, { kind: 'pistas' }), /pistas/);
   const vf = await mk({ options: [], anon: true }, { kind: 'vf', answer: 0 });
   assert.deepStrictEqual(vf.quiz.options.map(o => o.label), ['Verdadeiro', 'Falso']);
   assert.strictEqual((await as(bia, 'get_post', vf.id)).author, null);

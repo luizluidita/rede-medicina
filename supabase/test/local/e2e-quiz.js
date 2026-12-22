@@ -40,7 +40,7 @@ const first = '#feedL .post:not(.sk) >> nth=0';
   await sofia.click('#pubB'); await sofia.waitForSelector('#toast:has-text("Escreva a pergunta")');
   await type(sofia, '#txt', 'Qual nervo inerva o diafragma?');
   await type(sofia, '.qzo[data-i="0"]', 'Vago'); await type(sofia, '.qzo[data-i="2"]', 'Frênico'); await type(sofia, '.qzo[data-i="3"]', 'Ulnar');
-  await sofia.click('#pubB'); await sofia.waitForSelector('#toast:has-text("resposta certa")');
+  await sofia.click('#pubB'); await sofia.waitForSelector('#toast:has-text("círculo da resposta certa")');
   await tap(sofia, '.qz-ok[data-i="2"]'); await sofia.click('[data-a="qzLv"][data-k="facil"]'); await sofia.fill('#qzE', 'C3, C4 e C5 mantêm o diafragma vivo.');
   assert.strictEqual(await sofia.inputValue('#txt'), 'Qual nervo inerva o diafragma?'); await shot(sofia, '4-escrever', true);
   await tap(sofia, '#pubB'); await sofia.waitForSelector('#feedL .post:has-text("Qual nervo inerva") .po.ok:has-text("Frênico")'); console.log('escrever: toques', taps, 'letras', keys);
@@ -56,8 +56,21 @@ const first = '#feedL .post:not(.sk) >> nth=0';
   assert.ok(await diego.evaluate(() => document.querySelector('#feedL .ph-img').naturalWidth > 100));
   await start(); await sofia.click('[data-a="qzOwn"]'); await sofia.click('[data-a="qzK"][data-k="foto"]'); await sofia.setInputFiles('#nvImg', { name: 'f.png', mimeType: 'image/png', buffer: PNG });
   await sofia.fill('.qzo[data-i="0"]', 'Rim'); await sofia.fill('.qzo[data-i="1"]', 'Baço'); await sofia.click('.qz-ok[data-i="0"]'); await sofia.click('#pubB'); await sofia.waitForSelector(first + ' >> .po.ok:has-text("Rim")');
-  await start(); await sofia.click('[data-a="qzK"][data-k="vf"]'); await sofia.waitForSelector('.qz-c .two'); await shot(sofia, '9-vf', true); await sofia.locator('label.sw:has(#anon)').click(); await sofia.click('#pubB');
+  await start(); await sofia.click('[data-a="qzK"][data-k="vf"]'); await sofia.waitForSelector('.qz-c .po:has-text("Verdadeiro")'); await shot(sofia, '9-vf', true); await sofia.locator('label.sw:has(#anon)').click(); await sofia.click('#pubB');
   await sofia.waitForSelector(first + ' >> .anav'); await see(); assert.strictEqual(await diego.locator(first).locator('.po').count(), 2); await shot(diego, '10-vf-anonimo');
+  // Quiz respondido não volta atrás quando uma reação falha ou chega atrasada; ranking mostra só a primeira pista
+  await diego.locator(first).locator('.po').first().click(); await diego.waitForSelector(first + ' >> .qz-r'); await shot(diego, '13-vf-respondido');
+  await diego.route(/__rpc\/toggle_fofoca/, async r => { await new Promise(x => setTimeout(x, 800)); await r.abort(); });
+  const ph = '#feedL .post:has(.ph-img):has(.qz [data-a="answer"]) >> nth=0', pid = '#' + await diego.locator(ph).getAttribute('id');
+  await diego.locator(pid + ' [data-a="fo"]').click(); await diego.locator(pid + ' .po').first().click(); await diego.waitForSelector(pid + ' .qz-r'); await diego.waitForTimeout(1200);
+  assert.strictEqual(await diego.locator(pid + ' .qz-r').count(), 1); await diego.unroute(/__rpc\/toggle_fofoca/);
+  await diego.goto(URL + '#ranking'); const rk = diego.locator('#rkL li:has-text("Quem sou eu?")').first(); await rk.waitFor(); rk.t = await rk.textContent();
+  assert.ok(!BANK.filter(x => x.kind === 'pistas').some(x => (rk.t || '').includes(x.q.split('\n')[1]))); await diego.goto(URL + '#feed');
+  // Modelo trocado e trazido de volta mantém a resposta marcada; banco sem o quiz não publica pela metade
+  await start(); await sofia.click('[data-a="qzOwn"]'); await sofia.click('.qz-ok[data-i="1"]'); await sofia.click('[data-a="qzK"][data-k="vf"]'); await sofia.click('[data-a="qzK"][data-k="abcd"]');
+  assert.strictEqual(await sofia.getAttribute('.qz-ok[data-i="1"]', 'aria-pressed'), 'true'); await sofia.click('[data-a="qzReady"]');
+  await sofia.route(/__rpc\/quiz_used/, r => r.fulfill({ json: { data: null, error: { message: 'Could not find the function public.quiz_used' } } }));
+  await sofia.click('#qzP'); await sofia.waitForSelector('#toast:has-text("ainda não foi ativada")'); await sofia.unroute(/__rpc\/quiz_used/); await sofia.click('#s-novo [data-a="back"]');
   for (const w of [320, 360]) for (const pg of [sofia, diego]) { await pg.setViewportSize({ width: w, height: 640 }); assert.ok(await wide(pg) <= 0, 'feed cabe em ' + w); }
   await sofia.click('#fab'); await sofia.click('#types [data-k="quiz"]'); await sofia.waitForSelector('.qz-c'); assert.ok(await wide(sofia) <= 0); await shot(sofia, '11-tela-320', true);
   await sofia.click('[data-a="qzOwn"]'); assert.ok(await wide(sofia) <= 0); await shot(sofia, '12-escrever-320', true);

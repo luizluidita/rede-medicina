@@ -170,6 +170,7 @@ const clues = new Map(); // quantas pistas a pessoa já abriu em cada quiz
 const ltr = i => 'ABCDEF'[i];
 const qzTag = (k, lv) => `<div class="qz-t"><span>${ic('help', 15)}${k === 'pistas' ? 'Quem sou eu?' : 'Quiz'}</span>${LV[lv] ? `<em>${LV[lv]}</em>` : ''}</div>`;
 const clueH = (l, n) => `<ol class="qz-p">${l.slice(0, n).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
+const brief = q => q.quiz && q.quiz.kind === 'pistas' ? 'Quem sou eu? ' + (lines(q.text)[0] || '') : q.text; // fora do post, só a primeira pista
 const lines = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
 function quizH(q) {
   const Z = q.quiz, tot = Z.total || 0, done = Z.done, vf = Z.kind === 'vf', ok = Z.options.find(o => o.correct), mine = Z.my_vote !== null;
@@ -178,7 +179,7 @@ function quizH(q) {
     const l = lines(q.text), n = done ? l.length : Math.min(clues.get(q.id) || 1, l.length);
     h += clueH(l, n) + (n < l.length ? `<button class="qz-m" data-a="qzClue" data-id="${q.id}">${ic('plus', 18)}Ver mais uma pista (${n} de ${l.length})</button>` : '');
   }
-  h += `<div class="qz-o ${vf ? 'two' : ''}">${Z.options.map((o, i) => {
+  h += `<div class="qz-o ${vf && !done ? 'two' : ''}">${Z.options.map((o, i) => {
     const l = vf ? '' : `<b class="qz-l">${ltr(i)}</b>`;
     if (!done) return `<button class="po" data-a="answer" data-id="${q.id}" data-o="${o.id}">${l}<span>${esc(o.label)}</span></button>`;
     const pc = tot ? Math.round(o.votes / tot * 100) : 0, c = o.correct ? 'ok' : Z.my_vote === o.id ? 'no' : '';
@@ -237,15 +238,17 @@ function reActs(q, pop) {
   });
 }
 // Resposta na hora: muda a tela primeiro, confirma com o servidor depois e desfaz se der erro.
+// Uma resposta atrasada do servidor nunca desfaz um quiz que a pessoa já respondeu.
+const keepQz = n => { const c = PC.get(n.id); return c && c.quiz && n.quiz && c.quiz.done && !n.quiz.done ? Object.assign({}, n, { quiz: c.quiz }) : n; };
 async function optimistic(q, next, pop, call) {
   const old = PC.get(q.id) || q;
   reActs(next, pop); buzz();
   try {
-    const real = await call(), cur = PC.get(q.id);
-    const same = ['up', 'dn', 'my', 'fofoca', 'my_fofoca'].every(k => real[k] === cur[k]) && JSON.stringify(real.poll) === JSON.stringify(cur.poll);
+    const real = keepQz(await call()), cur = PC.get(q.id);
+    const same = ['up', 'dn', 'my', 'fofoca', 'my_fofoca'].every(k => real[k] === cur[k]) && ['poll', 'quiz'].every(k => JSON.stringify(real[k]) === JSON.stringify(cur[k]));
     if (same) PC.set(q.id, real); else reActs(real);
     return real;
-  } catch (e) { reActs(old); fail(e); }
+  } catch (e) { reActs(keepQz(old)); fail(e); }
 }
 
 let feedMore = false, feedLast = 0, feedLoaded = false;
@@ -309,7 +312,7 @@ async function rRank() {
     L.innerHTML = l.length ? l.map((q, i) => {
       PC.set(q.id, q);
       const w = whoH(q, 28), pc = Math.round(q.up / ((q.up + q.dn) || 1) * 100);
-      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(q.text || (q.file ? q.file.name : ''))}</p></a><div class="bar"><i style="width:${pc}%"></i></div><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei · ${pc}% acharam útil</small></div></li>`;
+      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(brief(q) || (q.file ? q.file.name : ''))}</p></a><div class="bar"><i style="width:${pc}%"></i></div><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei · ${pc}% acharam útil</small></div></li>`;
     }).join('') : `<li class="plain">${empty('Ainda sem ranking neste período', 'Os posts com mais Gostei (menos Não gostei) aparecem aqui.', 'up')}</li>`;
   } catch (e) { L.innerHTML = `<li class="plain">${errH(e)}</li>`; }
 }
@@ -341,13 +344,16 @@ async function rBuscar() {
 
 // ---------- Nova publicação ----------
 // Quiz: "ready" mostra uma pergunta pronta (é só publicar); sem ele, a pessoa escreve a sua no mesmo modelo.
-const newQz = () => ({ ready: true, kind: 'abcd', item: null, opts: ['', '', '', ''], ans: null, explain: '', level: '', clues: ['', '', ''] });
+const newQz = () => ({ ready: true, kind: 'abcd', item: null, opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''] });
 const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz() };
+const ansK = Q => Q.kind === 'vf' ? 'ansVf' : 'ans';
+// Há quiz escrito e ainda não publicado? (usado por atualizar.js, porque os campos podem estar fora da tela)
+window.M_DRAFT = () => { const Q = nv.qz; return !!(nv.file || Q.explain.trim() || [...nv.opts, ...Q.opts, ...Q.clues].some(x => x.trim())); };
 let QB = null, qbLoad = null, qbErr = false; const qbSeen = new Set(); // perguntas prontas e as já mostradas ou publicadas
 function loadQB() {
   return qbLoad || (qbLoad = Promise.all([
     fetch('quiz/prontos.json').then(r => { if (!r.ok) throw new Error('quiz'); return r.json(); }),
-    api('GET', '/quiz-used').catch(() => []),
+    Promise.race([api('GET', '/quiz-used').catch(() => []), new Promise(r => setTimeout(r, 2500, []))]), // sem isso só pode repetir uma pergunta
   ]).then(([l, used]) => { QB = l; qbErr = false; used.forEach(x => qbSeen.add(x)); }).catch(() => { qbLoad = null; qbErr = true; }));
 }
 function pickQz() {
@@ -355,25 +361,24 @@ function pickQz() {
   if (!l.length) { all.forEach(x => qbSeen.delete(x.id)); l = all.filter(x => !Q.item || x.id !== Q.item.id); } // acabou: recomeça
   Q.item = l[Math.floor(Math.random() * l.length)] || all[0]; if (Q.item) qbSeen.add(Q.item.id);
 }
-const qzKinds = Q => QK.map(([k, l]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${l}</button>`).join('');
-function qzForm() {
-  const Q = nv.qz;
+const qzTop = Q => `<div class="seg"><button type="button" class="${Q.ready ? 'on' : ''}" data-a="qzReady" aria-pressed="${Q.ready}">Pergunta pronta</button><button type="button" class="${Q.ready ? '' : 'on'}" data-a="qzOwn" aria-pressed="${!Q.ready}">Escrever a minha</button></div><div class="qz-k">` + QK.map(([k, l]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${l}</button>`).join('') + '</div>';
+function qzBody(Q) {
   if (Q.ready) {
     if (!QB) {
       if (!qbErr) { loadQB().then(() => { if (nv.type === 'quiz') rNovo(); }); return '<span class="ldr" aria-label="Carregando"></span>'; }
-      return `<div class="empty"><b>Não foi possível carregar as perguntas prontas</b><button type="button" class="btn gh sm" data-a="qzRetry">Tentar de novo</button><button type="button" class="btn gh sm" data-a="qzOwn">${ic('edit', 18)}Escrever a minha</button></div>`;
+      return `<div class="empty"><b>Não foi possível carregar as perguntas prontas</b><button type="button" class="btn gh sm" data-a="qzRetry">Tentar de novo</button></div>`;
     }
     if (!Q.item || Q.item.kind !== Q.kind) pickQz();
     const it = Q.item;
-    return `<div class="qz-c">${qzTag(it.kind, it.level)}${it.kind === 'pistas' ? clueH(lines(it.q), 9) : `<div class="pt">${esc(it.q)}</div>`}${it.img ? `<img class="ph-img qz-i" src="${esc(it.img)}" alt="Imagem do quiz">` : ''}<div class="qz"><div class="qz-o ${it.kind === 'vf' ? 'two' : ''}">${it.options.map((o, i) => `<div class="po r ${i === it.answer ? 'ok' : ''}">${i === it.answer ? `<b class="qz-l">${ic('check', 16)}</b>` : it.kind === 'vf' ? '' : `<b class="qz-l">${ltr(i)}</b>`}<span>${esc(o)}</span></div>`).join('')}</div><small>Só você vê a resposta. Os outros veem depois de responder.</small></div></div>
-      <button type="button" class="btn w" data-a="pub">Publicar este quiz</button>
-      <div class="qz-b"><button type="button" class="btn gh sm" data-a="qzNext">${ic('refresh', 18)}Outra pergunta</button><button type="button" class="btn gh sm" data-a="qzOwn">${ic('edit', 18)}Escrever a minha</button></div>`;
+    return `<div class="qz-c">${qzTag(it.kind, it.level)}${it.kind === 'pistas' ? clueH(lines(it.q), 9) : `<div class="pt">${esc(it.q)}</div>`}${it.img ? `<img class="ph-img qz-i" src="${esc(it.img)}" alt="Imagem do quiz">` : ''}<div class="qz"><div class="qz-o">${it.options.map((o, i) => `<div class="po r ${i === it.answer ? 'ok' : ''}">${i === it.answer ? `<b class="qz-l">${ic('check', 16)}</b>` : it.kind === 'vf' ? '<b class="qz-l"></b>' : `<b class="qz-l">${ltr(i)}</b>`}<span>${esc(o)}</span></div>`).join('')}</div><small>Só você vê a resposta. Os outros veem depois de responder.</small></div></div>
+      <button type="button" class="btn w" data-a="pub" id="qzP">Publicar este quiz</button>
+      <button type="button" class="btn gh w" data-a="qzNext">${ic('refresh', 18)}Outra pergunta</button>`;
   }
-  const mark = i => `<button type="button" class="qz-ok ${Q.ans === i ? 'on' : ''}" data-a="qzAns" data-i="${i}" aria-pressed="${Q.ans === i}" aria-label="Marcar ${Q.kind === 'vf' ? ['Verdadeiro', 'Falso'][i] : 'a alternativa ' + ltr(i)} como certa">${ic('check', 18)}</button>`;
-  let h = `<button type="button" class="btn gh sm" data-a="qzReady">${ic('refresh', 18)}Usar uma pergunta pronta</button>`;
+  const an = Q[ansK(Q)], mark = i => `<button type="button" class="qz-ok ${an === i ? 'on' : ''}" data-a="qzAns" data-i="${i}" aria-pressed="${an === i}" aria-label="Marcar ${Q.kind === 'vf' ? ['Verdadeiro', 'Falso'][i] : 'a alternativa ' + ltr(i)} como certa">${ic('check', 18)}</button>`;
+  let h = '';
   if (Q.kind === 'foto') h += `<label class="drop">${nv.preview ? `<img src="${nv.preview}" alt="Prévia da foto">` : ic('image', 32)}<span>${nv.preview ? 'Toque para trocar a foto' : 'Toque para escolher uma foto'}</span><small>Nunca publique foto de paciente.</small><input type="file" id="nvImg" accept="image/jpeg,image/png,image/webp,image/gif"></label>`;
   if (Q.kind === 'pistas') h += `<div class="opts">${Q.clues.map((c, i) => `<label class="fld">Pista ${i + 1}${i === 0 ? ' (a mais difícil)' : i === 2 ? ' (a mais fácil)' : ''}<input type="text" class="qzc" data-i="${i}" value="${esc(c)}" maxlength="160" autocomplete="off"></label>`).join('')}</div>`;
-  h += `<div class="opts"><div class="lbl">Toque no ✓ da resposta certa</div>${Q.kind === 'vf' ? ['Verdadeiro', 'Falso'].map((o, i) => `<div class="qz-e">${mark(i)}<button type="button" class="qz-v" data-a="qzAns" data-i="${i}" tabindex="-1">${o}</button></div>`).join('')
+  h += `<div class="opts"><div class="lbl">Toque no círculo da resposta certa</div>${Q.kind === 'vf' ? ['Verdadeiro', 'Falso'].map((o, i) => `<div class="qz-e">${mark(i)}<button type="button" class="qz-v" data-a="qzAns" data-i="${i}" tabindex="-1">${o}</button></div>`).join('')
     : Q.opts.map((o, i) => `<div class="qz-e">${mark(i)}<input type="text" class="qzo" data-i="${i}" value="${esc(o)}" placeholder="Alternativa ${ltr(i)}" aria-label="Alternativa ${ltr(i)}" maxlength="80" autocomplete="off"></div>`).join('')}</div>`;
   h += `<label class="fld">Explicação (opcional)<input type="text" id="qzE" value="${esc(Q.explain)}" maxlength="500" placeholder="Aparece depois que a pessoa responde" autocomplete="off"></label>
     <div class="qz-n"><span class="lbl">Nível (opcional)</span>${Object.entries(LV).map(([k, l]) => `<button type="button" class="chip ${Q.level === k ? 'on' : ''}" data-a="qzLv" data-k="${k}" aria-pressed="${Q.level === k}">${l}</button>`).join('')}</div>`;
@@ -385,7 +390,7 @@ async function quizData(fd) {
   if (Q.ready) {
     const it = Q.item; if (!it) return 'Espere a pergunta carregar.';
     o = it.options; text = it.q; z = { kind: it.kind, level: it.level, answer: it.answer, explain: it.explain, ref: it.id };
-    if (it.img) { const r = await fetch(it.img); if (!r.ok) throw new Error('Não foi possível carregar a imagem. Tente de novo.'); f = new File([await r.blob()], 'quiz.webp', { type: 'image/webp' }); }
+    if (it.img) { const r = await fetch(it.img).catch(() => null); if (!r || !r.ok) return 'Não foi possível carregar a imagem. Confira sua internet e tente de novo.'; f = new File([await r.blob()], 'quiz.webp', { type: 'image/webp' }); }
   } else {
     const vf = Q.kind === 'vf', all = vf ? ['Verdadeiro', 'Falso'] : Q.opts.map(s => s.trim()), keep = all.map((s, i) => i).filter(i => all[i]);
     o = keep.map(i => all[i]); text = Q.kind === 'pistas' ? Q.clues.map(s => s.trim()).filter(Boolean).join('\n') : $('#txt').value.trim();
@@ -393,8 +398,8 @@ async function quizData(fd) {
     if (Q.kind === 'foto' && !text) text = 'Que estrutura é essa?';
     if (!text) return Q.kind === 'pistas' ? 'Escreva pelo menos uma pista.' : 'Escreva a pergunta.';
     if (o.length < 2) return 'Escreva pelo menos 2 alternativas.';
-    if (Q.ans === null || !all[Q.ans]) return 'Toque no ✓ da resposta certa.';
-    z = { kind: Q.kind, level: Q.level, answer: keep.indexOf(Q.ans), explain: Q.explain.trim() };
+    const an = Q[ansK(Q)]; if (an === null || !all[an]) return 'Toque no círculo da resposta certa.';
+    z = { kind: Q.kind, level: Q.level, answer: keep.indexOf(an), explain: Q.explain.trim() };
     if (Q.kind === 'foto') f = nv.file;
   }
   fd.set('text', text); fd.append('options', JSON.stringify(o)); fd.append('quiz', JSON.stringify(z)); if (f) fd.append('file', f);
@@ -408,12 +413,12 @@ function rNovo() {
   $('#txt').placeholder = !Q ? 'Escreva aqui…' : Q.kind === 'vf' ? 'Ex.: O baço fica do lado esquerdo.' : Q.kind === 'foto' ? 'Que estrutura é essa?' : 'Ex.: Qual nervo inerva o diafragma?';
   $('#txt').parentElement.hidden = !!Q && (Q.ready || Q.kind === 'pistas');
   $('#prev').parentElement.hidden = !!Q;
-  $('#qzK').hidden = !Q; $('#qzK').innerHTML = Q ? qzKinds(Q) : '';
+  $('#qzK').hidden = !Q; $('#qzK').innerHTML = Q ? qzTop(Q) : '';
   let x = '';
   if (nv.type === 'photo') x = `<label class="drop">${nv.preview ? `<img src="${nv.preview}" alt="Prévia da foto">` : ic('image', 32)}<span>${nv.preview ? 'Toque para trocar a foto' : 'Toque para escolher uma foto'}</span><input type="file" id="nvImg" accept="image/jpeg,image/png,image/webp,image/gif"></label>`;
   if (nv.type === 'file') x = `<label class="drop">${nv.file ? fileH({ name: nv.file.name, size: nv.file.size }, false) : ic('file', 32)}<span>${nv.file ? 'Toque para trocar o arquivo' : `PDF, Word, PowerPoint ou Excel, até ${CFG.maxFileMb} MB`}</span><input type="file" id="nvFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></label>`;
   if (nv.type === 'poll') x = `<div class="opts">${nv.opts.map((o, i) => `<label class="fld">Opção ${i + 1}<input type="text" class="opt" data-i="${i}" value="${esc(o)}" placeholder="Escreva a opção" maxlength="80"></label>`).join('')}${nv.opts.length < 6 ? '<button type="button" class="btn gh" data-a="addopt">Adicionar opção</button>' : ''}</div>`;
-  if (Q) x = `<div class="qz-f">${qzForm()}</div>`;
+  if (Q) x = `<div class="qz-f">${qzBody(Q)}</div>`;
   $('#extra').innerHTML = x;
   $('#facS').textContent = ME.faculty ? `Aparece “Anônimo · ${ME.faculty}”.` : 'Você não informou faculdade no perfil.';
   rPrev();
@@ -435,12 +440,14 @@ async function publish() {
   if (nv.type === 'poll') fd.append('options', JSON.stringify(nv.opts.map(s => s.trim()).filter(Boolean)));
   if ((nv.type === 'photo' || nv.type === 'file') && nv.file) fd.append('file', nv.file);
   const b = $('#pubB'); if (b.disabled) return; b.disabled = true; b.textContent = 'Enviando…';
+  const big = $('#qzP'), nx = document.querySelector('[data-a="qzNext"]'); if (big) { big.disabled = nx.disabled = true; big.textContent = 'Enviando…'; }
   try {
     if (nv.type === 'quiz') { const miss = await quizData(fd); if (miss) { toast(miss); return; } }
     const an = $('#anon').checked;
     await api('POST', '/posts', fd);
-    resetNovo(); feedLoaded = false; SCRL.delete('#feed'); go('feed'); toast(an ? 'Publicado como anônimo' : 'Publicado');
-  } catch (e) { fail(e); } finally { b.disabled = false; b.textContent = 'Publicar'; }
+    const keep = nv.type === 'quiz' && nv.qz.ready ? $('#txt').value : ''; // texto que a pessoa já tinha começado em outra aba
+    resetNovo(); $('#txt').value = keep; feedLoaded = false; SCRL.delete('#feed'); go('feed'); toast(an ? 'Publicado como anônimo' : 'Publicado');
+  } catch (e) { fail(e); } finally { b.disabled = false; b.textContent = 'Publicar'; if (big) { big.disabled = nx.disabled = false; big.textContent = 'Publicar este quiz'; } }
 }
 
 // ---------- Chat ----------
@@ -569,7 +576,7 @@ async function rProf(id) {
     const ik = { file: 'file', poll: 'poll', text: 'text', photo: 'image', quiz: 'help' };
     const tiles = list.map((q, i) => { PC.set(q.id, q); return q.hidden ? `<a class="tile" href="#post/${q.id}" style="background:var(--lil)">${ic('eyeoff', 20)}<span>Ocultada</span></a>`
       : q.type === 'photo' && q.file ? `<a class="tile ph" href="#post/${q.id}"><img src="${esc(q.file.url)}" alt="" loading="lazy"></a>`
-        : `<a class="tile" href="#post/${q.id}" style="background:${TB[i % 4]}">${ic(ik[q.type], 20)}<span>${esc(q.text || (q.file ? q.file.name : ''))}</span></a>`; }).join('');
+        : `<a class="tile" href="#post/${q.id}" style="background:${TB[i % 4]}">${ic(ik[q.type], 20)}<span>${esc(brief(q) || (q.file ? q.file.name : ''))}</span></a>`; }).join('');
     C.innerHTML = `<div class="pf"><div class="pf-h"><div class="pf-av">${av(u, 86)}${own ? `<label aria-label="Trocar foto">${ic('camera', 16)}<input type="file" id="avIn" accept="image/jpeg,image/png,image/webp"></label>` : ''}</div><div class="stats"><div><b>${fmt(d.stats.posts)}</b><span>${d.stats.posts === 1 ? 'publicação' : 'publicações'}</span></div><div><b>${fmt(d.stats.likes)}</b><span>gostei recebidos</span></div><div><b>${d.stats.rank ? d.stats.rank + 'º' : '–'}</b><span>no ranking da semana</span></div></div></div>
       <h3>${esc(u.name)}${u.verified ? badge() : ''}</h3>${u.faculty || u.semester ? `<div class="fac">${ic('school', 16)}${esc([u.faculty, u.semester].filter(Boolean).join(' · '))}</div>` : ''}${u.bio ? `<p>${esc(u.bio)}</p>` : ''}${!own && seen(u) ? `<p class="hint">${esc(seen(u))}</p>` : ''}${sr.count ? `<button class="srt" data-a="pt" data-k="m">${star(true, 16)}<b>${dec(sr.avg)}</b> como vendedor · ${sr.count} ${sr.count === 1 ? 'avaliação' : 'avaliações'}</button>` : ''}
       ${own && ME.verify_status === 'pending' ? `<a class="pend" href="#selo" style="text-decoration:none">${ic('timer', 16)}Pedido de selo enviado. Aguardando análise.</a>` : ''}
@@ -722,7 +729,7 @@ async function rAdmin() {
       C.innerHTML = (isAdmin ? `<div class="ad"><label class="rng" for="lim"><b>Ocultar automaticamente com <span id="limV">${sum.report_threshold}</span> denúncias</b><input type="range" id="lim" min="2" max="30" value="${sum.report_threshold}"></label></div>` : '')
         + (list.length ? list.map(d => { const q = d.post; PC.set(q.id, q); const who = q.anon ? 'Anônimo' : '@' + q.author.username;
           return `<div class="ad"><div class="ad-h"><span class="tag p">${d.count} ${d.count === 1 ? 'denúncia' : 'denúncias'}</span>${d.auto_hidden ? '<span class="tag">Ocultado automaticamente</span>' : q.hidden ? '<span class="tag">Ocultado</span>' : ''}<span class="mut">${esc(Object.entries(d.reasons).map(([r, n]) => n > 1 ? `${r} (${n})` : r).join(', '))}</span></div>
-          <p>${esc(q.text || '')}</p>${q.file ? (q.file.image ? `<img class="ph-img" src="${esc(q.file.url)}" alt="Foto denunciada">` : fileH(q.file)) : ''}
+          <p style="white-space:pre-wrap">${esc(q.text || '')}</p>${q.quiz ? `<p class="mut" style="font-size:14px">${q.quiz.options.map((o, i) => `${ltr(i)}) ${esc(o.label)}${o.correct ? ' ✓' : ''}`).join('<br>')}${q.quiz.explain ? `<br>Explicação: ${esc(q.quiz.explain)}` : ''}</p>` : q.poll ? `<p class="mut" style="font-size:14px">${q.poll.options.map(o => '• ' + esc(o.label)).join('<br>')}</p>` : ''}${q.file ? (q.file.image ? `<img class="ph-img" src="${esc(q.file.url)}" alt="Foto denunciada">` : fileH(q.file)) : ''}
           <p class="mut" style="font-size:14px" id="who${q.id}">Autor: ${esc(who)}</p>
           <div class="ad-b">${q.anon && isAdmin ? `<button class="btn gh sm" data-a="reveal" data-id="${q.id}">Ver autor real</button>` : ''}${q.hidden ? '' : `<button class="btn gh sm" data-a="admHide" data-id="${q.id}">Ocultar</button>`}<button class="btn gh sm" data-a="keep" data-id="${q.id}">${q.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="rm" data-id="${q.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia pendente', 'Tudo em ordem por aqui.', 'shield'));
     } else if (at === 'loja') {
@@ -1309,12 +1316,12 @@ document.addEventListener('click', e => {
   case 'mDel': act(async () => { await api('DELETE', '/messages/' + id); close(); const el = document.querySelector(`[data-m="${id}"]`); if (el) el.remove(); toast('Mensagem apagada'); }, b); break;
   case 'ty': nv.type = b.dataset.k; nv.file = null; nv.preview = ''; rNovo(); break;
   case 'addopt': nv.opts.push(''); rNovo(); break;
-  case 'qzK': nv.qz.kind = b.dataset.k; nv.qz.ans = null; rNovo(); break;
+  case 'qzK': nv.qz.kind = b.dataset.k; rNovo(); break;
   case 'qzNext': if (QB) { pickQz(); rNovo(); } break;
   case 'qzRetry': qbErr = false; rNovo(); break;
   case 'qzOwn': nv.qz.ready = false; rNovo(); break;
   case 'qzReady': nv.qz.ready = true; rNovo(); break;
-  case 'qzAns': nv.qz.ans = +b.dataset.i; document.querySelectorAll('.qz-ok').forEach(x => { const on = +x.dataset.i === nv.qz.ans; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
+  case 'qzAns': nv.qz[ansK(nv.qz)] = +b.dataset.i; document.querySelectorAll('.qz-ok').forEach(x => { const on = +x.dataset.i === +b.dataset.i; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
   case 'qzLv': nv.qz.level = nv.qz.level === b.dataset.k ? '' : b.dataset.k; rNovo(); break;
   case 'pub': publish(); break;
   case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;

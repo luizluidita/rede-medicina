@@ -1980,8 +1980,7 @@ begin
   return null;
 exception when others then raise warning 'aviso: %', sqlerrm; return null;
 end $$;
-drop trigger if exists m_notice on public.comments;
-create trigger m_notice after insert on public.comments for each row execute function public._on_comment();
+create or replace trigger m_notice after insert on public.comments for each row execute function public._on_comment();
 
 create or replace function public._on_like() returns trigger language plpgsql security definer set search_path = public as $$
 declare p posts;
@@ -1991,10 +1990,8 @@ begin
   return null;
 exception when others then raise warning 'aviso: %', sqlerrm; return null;
 end $$;
-drop trigger if exists m_notice on public.reactions;
-create trigger m_notice after insert on public.reactions for each row when (new.value = 1) execute function public._on_like();
-drop trigger if exists m_notice_up on public.reactions;
-create trigger m_notice_up after update on public.reactions for each row when (new.value = 1 and old.value <> 1) execute function public._on_like();
+create or replace trigger m_notice after insert on public.reactions for each row when (new.value = 1) execute function public._on_like();
+create or replace trigger m_notice_up after update on public.reactions for each row when (new.value = 1 and old.value <> 1) execute function public._on_like();
 
 create or replace function public._on_message() returns trigger language plpgsql security definer set search_path = public as $$
 declare c conversations; me profiles;
@@ -2006,8 +2003,7 @@ begin
   return null;
 exception when others then raise warning 'aviso: %', sqlerrm; return null;
 end $$;
-drop trigger if exists m_notice on public.messages;
-create trigger m_notice after insert on public.messages for each row when (new.kind = 'msg') execute function public._on_message();
+create or replace trigger m_notice after insert on public.messages for each row when (new.kind = 'msg') execute function public._on_message();
 
 -- Texto de uma linha do sino; null quando não há mais o que mostrar.
 create or replace function public._notice(n public.notices) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -2053,7 +2049,7 @@ begin
   elsif n.kind = 'payout' then
     select * into po from payouts where id = n.ref;
     if po.status is null or po.status not in ('paid','rejected') then return null; end if;
-    ic := 'wallet'; url := 'carteira'; who := 'Saque de ' || _gs(po.amount); txt := case when po.status = 'paid' then 'transferido' else 'recusado' end; sub := po.admin_note;
+    ic := 'wallet'; url := 'carteira'; who := 'Saque de ' || _brl(po.amount); txt := case when po.status = 'paid' then 'transferido' else 'recusado' end; sub := po.admin_note;
   else
     select * into u from profiles where id = n.user_id;
     if not u.verified and u.verify_status <> 'rejected' then return null; end if;
@@ -2097,8 +2093,7 @@ begin
   return null;
 exception when others then raise warning 'aviso: %', sqlerrm; return null;
 end $$;
-drop trigger if exists m_notice on public.orders;
-create trigger m_notice after insert or update on public.orders for each row execute function public._on_order();
+create or replace trigger m_notice after insert or update on public.orders for each row execute function public._on_order();
 
 create or replace function public._on_payout() returns trigger language plpgsql security definer set search_path = public as $$
 begin
@@ -2107,16 +2102,14 @@ begin
   return null;
 exception when others then raise warning 'aviso: %', sqlerrm; return null;
 end $$;
-drop trigger if exists m_notice on public.payouts;
-create trigger m_notice after update on public.payouts for each row execute function public._on_payout();
+create or replace trigger m_notice after update on public.payouts for each row execute function public._on_payout();
 
 create or replace function public._on_seal() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   perform _notify_push(new.id, 'seal', 0); return null;
 exception when others then raise warning 'aviso: %', sqlerrm; return null;
 end $$;
-drop trigger if exists m_notice on public.profiles;
-create trigger m_notice after update on public.profiles for each row
+create or replace trigger m_notice after update on public.profiles for each row
   when ((new.verified and not old.verified) or (new.verify_status = 'rejected' and old.verify_status = 'pending')) execute function public._on_seal();
 
 create or replace function public._notices_new(uid uuid) returns bigint language sql stable security definer set search_path = public as $$

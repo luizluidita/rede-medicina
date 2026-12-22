@@ -898,6 +898,9 @@ test('notificações da loja: vendedor anônimo nunca aparece para quem compra',
   const b = await as(c, 'notices_list'); assert.strictEqual(b[0].who, 'Monitoria confirmada'); assert.ok(!JSON.stringify(b).includes('Vera')); assert.ok(!JSON.stringify(b).includes(v));
   assert.strictEqual((await as(c, 'ping', null, null)).notices, 0);
   const o2 = await as(await signup('sc2@t.com', 'Duda'), 'shop_order', l.id); await as(v, 'shop_order_action', o2.id, 'refuse');
+  const po = (await db.query("insert into payouts(user_id, amount, method, created_at) values ($1, 5000, 'pix', _now()) returning id", [v])).rows[0].id;
+  await db.query("update payouts set status = 'paid', user_seen = false where id = $1", [po]);
+  r = (await as(v, 'notices_list')).find(x => x.kind === 'payout'); assert.strictEqual(r.who + ' ' + r.text, 'Saque de R$ 50,00 transferido');
   r = (await db.query("select _notice(n) j from notices n where ref = $1 and user_id <> $2", [o2.id, v])).rows[0].j; assert.strictEqual(r.who + ' ' + r.text, 'Pedido cancelado pelo vendedor');
 });
 

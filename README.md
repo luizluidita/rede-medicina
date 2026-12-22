@@ -53,6 +53,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - `index.html`, `app.css`, `app.js`: telas (mesmo visual do protótipo).
 - `backend.js`: liga as telas ao Supabase. `config.js`: endereço e chave pública do seu projeto.
 - `vendor-supabase.js`: biblioteca oficial do Supabase (v2.120.0).
+- `supabase/functions/avisos`: envia as notificações do celular (Web Push). Publicar com "Verify JWT" desligado; não precisa de segredos. O endereço dela fica em `settings.push_url` na primeira vez que alguém ativa. No banco, ver a seção "Notificações" do `schema.sql` (precisa da extensão pg_net).
 - `supabase/schema.sql`: banco completo (rodar no SQL Editor). `supabase/test/`: testes das regras do banco.
 - `manifest.webmanifest`, `sw.js`, ícones: app instalável no celular.
 - `atualizar.js`: ao abrir ou voltar ao app, recarrega sozinho se houver versão nova publicada (espera se a pessoa estiver escrevendo). Não precisa mudar nenhum número de versão.
@@ -62,6 +63,7 @@ Precisa de um PostgreSQL local e `npm install`.
 - Banco: `TEST_DB=postgres://usuario:senha@localhost/banco npm test` (usa `supabase/test/stubs.sql`, que simula o mínimo do Supabase).
 - Comunidade (filtros, busca, comentários e quizzes com internet lenta): `node supabase/test/local/e2e-comunidade.js`, com o servidor local no ar.
 - Aba Veteranos: `node supabase/test/local/e2e-veteranos.js`, com o servidor local no ar.
+- Notificações: `node supabase/test/local/e2e-notificacoes.js`, com o servidor local no ar com `SW=1`.
 - App inteiro no navegador: num banco com `stubs.sql` + `schema.sql` + `demo.sql`, rode `TEST_DB=... npm run dev` (abre em http://localhost:8787 com as funções reais do banco) e depois `npm run e2e` e `node supabase/test/local/e2e-extra.js` (precisam do Playwright). Atualização automática: `node supabase/test/local/e2e-atualizar.js`, com o mesmo servidor no ar.
 
 ## Ainda falta

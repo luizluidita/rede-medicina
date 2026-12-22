@@ -811,3 +811,68 @@ test('Edge Function pagamento: começa, recebe aviso do Pagopar, confere token e
   assert.strictEqual((await call({ action: 'check', listing_id: l3.id }, 'tok-' + comp)).body.status, 'paid');
   await as(admin, 'admin_pay_settings', { pay_online: false });
 });
+
+test('alunos de teste: entram com conteúdo e saem sem tocar em conta real', async () => {
+  const sql = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const tables = ['profiles', 'posts', 'poll_options', 'poll_votes', 'reactions', 'fofocas', 'comments', 'reports', 'saved', 'conversations', 'messages', 'listings', 'orders', 'listing_reviews', 'listing_reports'];
+  const snap = async () => { const o = {}; for (const t of tables) o[t] = (await db.query(`select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) h, count(*)::int n from public.${t} x`)).rows[0]; return o; };
+  const real = await signup('real.demo@t.com', 'Pessoa Real');
+  await db.query("update public.posts set quiz_ref = ''"); // os testes do quiz já usaram as perguntas prontas da fila
+  const before = await snap();
+  await db.query(sql('demo-alunos.sql'));
+  await db.query(sql('demo-alunos.sql')); // rodar 2x não duplica
+  const demo = (await db.query("select p.* from public.profiles p join auth.users u on u.id = p.id where u.raw_app_meta_data->>'demo' = 'alunos-20'")).rows;
+  assert.strictEqual(demo.length, 20);
+  assert.ok(demo.every(p => p.role === 'user' && p.semester && p.faculty));
+  const now = (await db.query('select public._now() n')).rows[0].n;
+  for (const t of ['posts', 'comments', 'reactions', 'messages', 'listings', 'orders', 'listing_reviews'])
+    assert.strictEqual((await db.query(`select count(*)::int n from public.${t} where created_at > $1`, [now])).rows[0].n, 0, t + ' no futuro');
+  assert.strictEqual((await db.query('select count(*)::int n from public.poll_options where length(label) > 80')).rows[0].n, 0);
+  assert.strictEqual((await db.query('select count(*)::int n from public.comments where length(text) > 1000')).rows[0].n, 0);
+  const feed = (await as(real, 'feed', null)).posts;
+  assert.ok(feed.some(p => p.type === 'poll' && p.poll.total > 10));
+  // Uma pessoa real interage com o conteúdo de teste e depois tudo é apagado.
+  await as(real, 'react', feed[0].id, 1);
+  await as(real, 'add_comment', feed[0].id, 'oi');
+  const conv = await as(real, 'open_conversation', demo[0].id);
+  await as(real, 'send_message', conv.id, 'oi', null);
+  // Rodada diária: alunos respondem uns aos outros e à pessoa real.
+  await db.query(sql('demo-agentes.sql'));
+  await db.query(sql('demo-agentes.sql'));
+  const meu = await as(real, 'create_post', { type: 'text', text: 'Alguém acordado?' });
+  const resumo = (await db.query('select demo.resumo() r')).rows[0].r;
+  assert.ok(resumo.includes(`#${meu.id} REAL:Pessoa`) && resumo.length < 9000, 'resumo curto: ' + resumo.length);
+  assert.ok(!resumo.includes('leandro: Alguém mais trava'), 'não mostra autor anônimo');
+  await db.query(sql('demo-alunos-2.sql'));
+  await rejects(db.query(sql('demo-alunos-2.sql')), /já existe/);
+  assert.strictEqual((await db.query('select count(*)::int n from demo.alunos')).rows[0].n, 40);
+  const n2 = (await db.query('select public._now() n')).rows[0].n;
+  for (const t of ['posts', 'comments', 'reactions', 'messages', 'listings', 'orders', 'listing_reviews'])
+    assert.strictEqual((await db.query(`select count(*)::int n from public.${t} where created_at > $1`, [n2])).rows[0].n, 0, t + ' no futuro (2)');
+  const qz = (await db.query("select p.*, (select count(*)::int from public.poll_votes v where v.post_id = p.id) votos from public.posts p where p.type = 'quiz' and p.user_id in (select id from demo.alunos)")).rows;
+  assert.strictEqual(qz.length, 3); assert.ok(qz.every(x => x.votos >= 8));
+  const rodada = j => db.query('select demo.rodada($1) r', [JSON.stringify(j)]);
+  await rejects(rodada({}), /contas de verdade/);
+  await db.query('update demo.limites set max_contas = 1000');
+  await rejects(rodada({ com: [['#' + meu.id, 'pessoa.real', 'oi']] }), /Aluno desconhecido/);
+  await rejects(rodada({ com: [['#' + qz[0].id, 'caio', 'oi']] }), /não aceita comentário/);
+  const r = (await rodada({
+    posts: [{ u: 'rafael', min: 180, t: '🩺 Questão do dia · FÁCIL\n\nTeste?', o: ['A', 'B', 'C'], ok: 1 }],
+    com: [['#' + meu.id, 'caio', 'Eu!'], ['n1', 'beatriz', 'Votei na B'], ['n1', 'rafael', 'Boa']],
+    chat: [['rafael+vinicius', 'rafael', 'Parabéns!'], ['caio+yasmin', 'caio', 'Me passa a tabela?'], ['caio+yasmin', 'yasmin', 'Passo']],
+  })).rows[0].r;
+  assert.deepStrictEqual(r, { posts: 1, comentarios: 3, mensagens: 3, quizzes: 2 });
+  assert.strictEqual((await as(real, 'list_comments', meu.id))[0].author.username, 'caio.menezes');
+  const q = (await as(real, 'feed', null)).posts.find(p => p.type === 'poll');
+  assert.ok(q.poll.total >= 9 && q.up > 0);
+  await rejects(rodada({}), /já foi feita/);
+  await db.query("update demo.rodadas set em = now() - interval '1 day'; update demo.limites set max_rodadas = 1;");
+  await rejects(rodada({}), /já terminaram/);
+  await rejects((async () => { await db.query('begin'); await db.query('set local role authenticated'); try { await db.query('select demo.resumo()'); } finally { await db.query('rollback'); } })(), /permission denied/);
+  await as(real, 'delete_post', meu.id);
+  await db.query('delete from public.comments where post_id = $1', [meu.id]);
+  await db.query('delete from public.reactions where post_id = $1', [meu.id]);
+  await db.query('delete from public.posts where id = $1', [meu.id]);
+  await db.query(sql('demo-remover.sql'));
+  assert.deepStrictEqual(await snap(), before);
+});

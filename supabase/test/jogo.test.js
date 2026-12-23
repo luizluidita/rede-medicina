@@ -234,3 +234,12 @@ test('todos os convites ao vivo aparecem no ping, não só o último', async () 
   const [a, b, id] = await duel(), c = await signup('Outro'), id2 = (await as(c, 'game_challenge', b, '')).id; assert.deepStrictEqual((await as(b, 'ping')).calls.map(x => x.id), [id2, id]);
   await as(c, 'game_decline', id2); await as(a, 'game_leave', id); assert.deepStrictEqual((await as(b, 'ping')).calls, []);
 });
+
+test('nível escolhido vem antes dos outros, avisa quando mistura e o placar do aviso tem separador', async () => {
+  const u = await signup('Mista'), v = await signup('Misto'), lv = q => byId.get(q.id).level;
+  const s = await as(u, 'game_solo', 'Cardiologia', 'dificil'), l = (await one('select qs from game_rounds where id = $1', [s.id])).qs.map(lv);
+  assert.strictEqual(s.mixed, true); const n = l.filter(x => x === 'dificil').length; assert.ok(n > 0 && n < 10); assert.ok(l.slice(0, n).every(x => x === 'dificil'));
+  const t = await as(v, 'game_solo', '', 'dificil'); assert.strictEqual(t.mixed, false);
+  const d = await as(u, 'game_challenge', v, ''); await as(v, 'game_go', d.id); await begin(d.id); await play(v, d.id, 9); await as(u, 'game_go', d.id); await begin(d.id); await play(u, d.id, 1);
+  assert.match(JSON.stringify(await as(v, 'notices_list')), /Placar: \d+\.\d{3}/);
+});

@@ -26,7 +26,7 @@ const rows = pg => pg.locator('#vtL .mq b').allTextContents();
   await sofia.click('label.sw:has(#anon)'); await sofia.fill('#txt', 'Como vocês fizeram para fixar Anatomia no 1º semestre?'); await shot(sofia, '1-perguntar'); await sofia.click('#pubB');
   await sofia.waitForSelector('#vtL .mq:has-text("Sua pergunta anônima")'); assert.strictEqual(await sofia.getAttribute('#vtC [data-k="mine"]', 'aria-pressed'), 'true');
   // Publicar pelo Início volta ao modo normal
-  await sofia.click('.nav a[href="#feed"]'); await sofia.click('#fab'); await sofia.waitForSelector('#types:not([hidden])'); assert.strictEqual(await sofia.textContent('#nvH'), 'Nova publicação'); await sofia.click('#s-novo [data-a="back"]');
+  await sofia.click('.nav a[href="#feed"]'); await sofia.click('#cmpAv'); await sofia.waitForSelector('#types:not([hidden])'); assert.strictEqual(await sofia.textContent('#nvH'), 'Nova publicação'); await sofia.click('#s-novo [data-a="back"]');
   // Pergunta com nome
   await vet(sofia); await sofia.click('#fab'); await sofia.fill('#txt', 'Vale a pena fazer monitoria?'); await sofia.click('#pubB'); await sofia.waitForSelector('#vtL .mq:has-text("monitoria")');
 

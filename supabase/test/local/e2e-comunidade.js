@@ -87,7 +87,7 @@ const shot = async (pg, n) => { await pg.waitForTimeout(350); await pg.screensho
 
   // Nome comprido e sem espaço não invade o contador; outra conta não vê a busca anterior
   await db.query("update profiles set name = 'anacarolinaoliveira2024', last_seen = _now(), show_online = true where id = $1", [ana]);
-  const small = await open(browser, 'diego@exemplo.com', 320); await goto(small, 'turma'); await small.click('#tuC [data-k="online"]');
+  const small = await open(browser, 'diego@exemplo.com', 320); await goto(small, 'turma'); await small.click('#tuC [data-k="top"]');
   const st = small.locator('.st', { hasText: 'anacarolina' }); await st.waitFor();
   assert.ok(await st.evaluate(e => { const r = document.createRange(); r.selectNodeContents(e.querySelector('.m b')); return r.getBoundingClientRect().right <= e.querySelector('.ct').getBoundingClientRect().left; })); await shot(small, 'nome-320');
   await goto(small, 'buscar'); await small.fill('#bq', 'sofia'); await small.waitForSelector('#bL .cl');

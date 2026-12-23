@@ -495,7 +495,6 @@ button.rad{border:0;width:100%;text-align:left;color:inherit;font-size:15px}
 .lc-d{font-size:12px;color:var(--mut)}
 .shf{display:flex;gap:8px;padding:0 12px 12px}
 .shf select{flex:1;min-width:0;min-height:44px;border-radius:14px;border:1.5px solid var(--line);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238a7d9e' stroke-width='2'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 8px center;appearance:none;-webkit-appearance:none;padding:0 20px 0 9px;font-weight:500;text-overflow:ellipsis}
-#shSem{flex:1.2}
 .shf select.on{border-color:var(--pur);color:var(--pur)}
 .lc-f{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .lc-f strong{font-size:16px}
@@ -648,7 +647,6 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* o celular não aume
 .cov.nocov{aspect-ratio:auto;height:120px}
 /* setas dos campos de escolha longe da borda */
 .fld select{background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' fill='none' stroke='%238a7d9e' stroke-width='2'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 16px center;appearance:none;-webkit-appearance:none;padding-right:38px}
-#shFac{flex:1.2}
 @media(max-width:359px){
   .top h2{font-size:19px}
   .inst b{font-size:14px}.inst .btn{padding:0 12px}
@@ -677,7 +675,7 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .ptri{position:fixed;top:calc(14px + env(safe-area-inset-top));left:50%;z-index:20;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--card);color:var(--mut);box-shadow:0 4px 16px rgba(60,20,100,.22);opacity:0;transform:translate(-50%,0);pointer-events:none;transition:transform .2s ease-out,opacity .2s ease-out}
 .ptri.drag{transition:none}.ptri.go{color:var(--pink)}
 .ptri.spin .i{animation:spin .8s linear infinite}
-.hot:not(:has(.post)){display:none}
+.hot:not(:has(.hr)){display:none}
 .hot .olh,.olh.rec{padding:4px 16px 8px}
 .hot .olh span{display:flex;align-items:center;gap:6px}.hot .olh .i{color:var(--pink)}
 /* Nomes e links compridos quebram a linha em vez de sair do cartão */
@@ -739,3 +737,33 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 /* comentários na tela da publicação */
 #poCm{padding:4px 12px 12px}
 #poCm:empty{display:none}
+
+/* Leiaute mais compacto (22/12): menos texto repetido e mais conteúdo por tela */
+.cmp{padding:8px 14px;border-style:solid}
+.ps .fx{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+.fab{width:54px;height:54px;padding:0;justify-content:center}
+.cmpin .fab{display:none}
+/* listas num cartão só, com linha fina no lugar de um cartão por item */
+.hrs,.stl:has(.st),.rk:not(:has(.plain)),.mqs{background:var(--card);border-radius:20px;margin:0 12px 12px;overflow:hidden}
+.hr{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 14px;color:inherit;text-decoration:none}
+.hr+.hr,.stl li+li .st,.rk li+li,.mqs .mq+*{border-top:1px solid var(--line)}
+.hr b{flex:1;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upn{display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-style:normal;font-size:13px;color:var(--mut)}
+.hr .upn{margin:0;flex:none}
+.stl .st{margin:0;width:100%;padding:8px 12px;border:0;border-radius:0;background:none}
+.stl .st .n{color:var(--mut)}.stl .g1 .n{color:light-dark(#8f6a00,#f0c64a)}.stl .g2 .n{color:light-dark(#626a78,#c9cfdb)}.stl .g3 .n{color:light-dark(#98552a,#e39a6b)}
+.st .ct{display:flex;align-items:center;gap:5px;width:auto;color:var(--mut)}.st .ct b{color:var(--ink)}
+.rk li,.rk li:first-child{margin:0;border-width:0;border-radius:0;background:none}
+.rk li+li{border-top-width:1px}
+.rk p{margin:2px 0 4px}
+.mqs{display:block;padding:0}
+.mqs .mq{border-radius:0;background:none}
+.mqs .more{margin:10px auto}
+/* Materiais: filtros e categorias na mesma fila; capa menor */
+.shl>div{display:contents}
+.shl .shf select{flex:none;width:112px;min-height:40px;padding:0 24px 0 14px;border-radius:999px;font-size:14px;font-weight:600;background-position:right 10px center}
+.shl .shf #shSub{width:98px}
+.shl .shf select.on{width:auto;max-width:170px}
+.lgrid .cov{aspect-ratio:auto;height:76px}
+.lgrid .cov:has(img){height:112px}
+@media(max-width:359px){.stl .st{gap:8px;padding:8px 10px}.stl .st .n{width:18px;font-size:19px}}

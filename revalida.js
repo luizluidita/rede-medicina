@@ -105,7 +105,7 @@ function result() {
   const nul = R.questions.filter(x => x.right === null).length, by = c => R.questions.filter(x => cls(x) === c).length; at = 1;
   top('Resultado');
   $('#rvC').innerHTML = `<div class="rv-h"><div class="rv-c rv-r"><small>${esc(R.title)} · ${prova() ? 'prova' : 'treino'}</small><h3>${R.hits} de ${R.valid}</h3><b>${R.valid ? Math.round(100 * R.hits / R.valid) : 0}% de acerto</b>
-      <p class="mut">${n1(by('no'), 'errada', 'erradas')}, ${by('')} em branco${nul ? `, ${n1(nul, 'anulada', 'anuladas')} pelo Inep` : ''}${prova() && R.took ? `. Tempo: ${hm(R.took)}` : ''}.</p>${R.cut != null ? `<p>Nota de corte desta edição: ${String(+R.cut).replace('.', ',')} pontos.</p>` : ''}</div>
+      <p class="mut">${n1(by('no'), 'errada', 'erradas')}, ${by('')} em branco${nul ? `, ${n1(nul, 'anulada', 'anuladas')} pelo Inep` : ''}${prova() && R.took ? `. Tempo: ${hm(R.took)}` : ''}.</p>${R.cut != null ? `<p>Nota de corte desta edição: ${String(+R.cut).replace('.', ',')} de ${R.questions.length} pontos.</p>` : ''}</div>
     <h3>Toque numa questão para rever</h3>${mapH()}<button class="btn gh w" data-rv="home">Voltar às provas</button></div>`;
   $('#rvLive').textContent = `Resultado: ${R.hits} de ${R.valid}`; scrollTo(0, 0);
 }

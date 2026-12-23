@@ -13,7 +13,7 @@ const ex = (key, k) => ({ key, title: `Revalida ${key.replace('-', '/')}`, cut: 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const db = new Client({ connectionString: process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mdev' }); await db.connect();
-  await db.query("delete from reval_runs; delete from app_sales; delete from reval_questions; delete from reval_exams; update settings set value = 'off' where key = 'pay_online'"); await db.query(sql([ex('2099-1', 0), ex('2099-2', 1)]));
+  await db.query("delete from reval_runs; delete from app_sales; delete from reval_questions; delete from reval_exams; update app_products set active = true where key = 'revalida'; update settings set value = 'off' where key = 'pay_online'"); await db.query(sql([ex('2099-1', 0), ex('2099-2', 1)]));
   const browser = await chromium.launch();
   const open = async (email, o = {}) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SCALE, serviceWorkers: 'block', hasTouch: true, isMobile: true, ...o }); await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());

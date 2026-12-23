@@ -3,8 +3,9 @@
 --  * As questões ficam só no banco: node supabase/gera-revalida.js <arquivo.json> escreve o SQL que as carrega.
 --  * Só quem comprou (ou a administração) recebe questões. A certa só sai depois da resposta (treino) ou do fim (prova).
 --  * Texto igual ao do caderno oficial: a licença do site do Inep (CC BY-ND 3.0) pede a fonte e não deixa alterar.
-insert into public.app_products(key, title, description, price) values
-  ('revalida', 'Provas do Revalida', 'Provas objetivas oficiais do Revalida, com simulado cronometrado e treino.', 1990) on conflict (key) do nothing;
+-- Entra fora de venda. Com as questões carregadas e conferidas: update app_products set active = true where key = 'revalida';
+insert into public.app_products(key, title, description, price, active) values
+  ('revalida', 'Provas do Revalida', 'Provas objetivas oficiais do Revalida, com simulado cronometrado e treino.', 1990, false) on conflict (key) do nothing;
 
 create table if not exists public.reval_exams (
   key text primary key check (key ~ '^[0-9]{4}-[12]$'),

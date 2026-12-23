@@ -23,6 +23,7 @@ test.before(async () => {
   const a = new Client({ connectionString: base }); await a.connect(); await a.query(`drop database if exists "${name}"`); await a.query(`create database "${name}"`); await a.end();
   db = new Client({ connectionString: url }); await db.connect();
   for (const q of [read('test/stubs.sql'), read('schema.sql'), read('produtos.sql'), read('revalida.sql'), sql(EX), read('schema.sql'), read('produtos.sql'), read('revalida.sql'), sql(EX)]) await db.query(q);
+  await db.query("update app_products set active = true where key = 'revalida'"); // entra fora de venda
   [adm, ana, bia] = [await signup('adm'), await signup('ana'), await signup('bia')]; // a primeira conta é a da administração
   await db.query("update settings set value = 'on' where key = 'pay_online'");
   const { makeHandler } = await import('../functions/pagamento/index.ts'); mp = require('./fake-mp')();

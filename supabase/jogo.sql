@@ -196,7 +196,7 @@ create or replace function public._game_cfg() returns jsonb language sql immutab
   "mult": {"facil": 1, "media": 1.5, "dificil": 2},
   "size": {"": 10, "facil": 10, "media": 15, "dificil": 20}, "size_one": 10, "size_min": 5, "hard_in_all": 3,
   "master": {"media": 10, "dificil": 20, "min": 15, "miss": 3, "day": 3, "level": 4},
-  "rest_days": 30, "club_days": 7, "pair_day": 3, "swaps": 3, "free": 3, "day_max": 100,
+  "rest_days": 30, "club_days": 7, "pair_day": 3, "day_max": 100,
   "rounds": [[5, 1], [4, 2], [1, 3]], "shop": 10, "xp_max": 150,
   "fichas": {"max": 5, "open": 3},
   "chest": {"base": 0.35, "podium": 0.7, "full": 0.5, "fichas": 4, "extra": 3, "week": 3, "goal": 0.8, "xp": 30, "lives": 2},
@@ -285,6 +285,10 @@ begin
   update game_rounds set paid = 'back' where id = p_round and paid = 'ficha' returning owner_id into u;
   if u is not null then perform _game_add(u, 0, 1); end if;
 end $$;
+-- Mesmo texto, sem contar maiúsculas, pontuação e espaços: impede copiar para a Comunidade uma pergunta do jogo.
+create or replace function public._quiz_same(a text, b text) returns boolean language sql immutable as $$
+  select length(k) > 25 and k = regexp_replace(lower(a), '[^[:alnum:]]', '', 'g') from (select regexp_replace(lower(b), '[^[:alnum:]]', '', 'g') k) x
+$$;
 create or replace function public._game_rnd() returns float language sql volatile as $$ select random() $$; -- os testes trocam esta função
 create or replace function public._game_week0() returns bigint language sql volatile as
 $$ select (extract(epoch from (_game_week()::timestamp at time zone 'America/Sao_Paulo')) * 1000)::bigint $$;
@@ -1009,31 +1013,8 @@ revoke all on public.game_level_check from anon, authenticated;
 -- De graça: a primeira do dia e, depois de publicar, até 3 por dia. Fora isso, cada pedido gasta 1 das 3 trocas do dia.
 -- Só fáceis e médias: as difíceis ficam para o jogo. A trocada também conta como vista.
 create or replace function public.quiz_draw(p_theme text default '', p_level text default '', p_kind text default '', p_from text default '') returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _me(); d quiz_draws; g game_questions; pay text; v_new text; t bigint := _now();
-begin
-  perform _need_terms(me); p_theme := coalesce(p_theme, ''); p_level := case when p_level in ('facil','media') then p_level else '' end; p_kind := coalesce(p_kind, '');
-  insert into quiz_draws(user_id) values (me.id) on conflict do nothing;
-  select * into d from quiz_draws where user_id = me.id for update;
-  if d.day is distinct from _game_day() then d.day := _game_day(); d.first := false; d.swaps := 0; d.free := 0; end if;
-  select * into g from game_questions c where c.id = d.qid and c.active and c.level <> 'dificil' and not exists (select 1 from posts x where x.quiz_ref = c.id and not x.removed and _quiz_running(x));
-  -- 'lost': saiu do banco ou outra pessoa publicou antes; troca sem gastar
-  pay := case when g.id is not null then 'swap' when d.qid is not null then 'lost' when not d.first then 'first' when d.free < _game_n('free') then 'free' else 'swap' end;
-  if p_from = d.qid or (p_from = 'nova' and g.id is null) then
-    if pay = 'swap' and d.swaps >= _game_n('swaps') then perform _fail('Você já usou as ' || _game_n('swaps') || ' trocas de hoje. Amanhã tem mais.'); end if;
-    perform _game_limit(me.id);
-    -- Por último, nesta ordem: as que valem num quiz aberto, as publicadas ou vistas pela pessoa nos últimos 30 dias.
-    select c.id into v_new from game_questions c left join game_seen s on s.user_id = me.id and s.qid = c.id and s.at > t - _game_rest_ms()
-      cross join lateral (select count(*) filter (where _quiz_running(x)) as open, count(*) as n from posts x where x.quiz_ref = c.id and not x.removed and x.created_at > t - _game_rest_ms()) u
-      where _game_theme(c, p_theme) and c.level <> 'dificil' and (p_level = '' or c.level = p_level) and (p_kind = '' or c.kind = p_kind) and c.id is distinct from d.qid
-      order by u.open > 0, (u.n > 0)::int + (s.at is not null)::int, coalesce(s.at, 0), random() limit 1;
-    if v_new is null then perform _fail('Não há outra pergunta com este filtro. Escolha outra matéria ou nível.'); end if;
-    d.qid := v_new; perform _game_mark(me.id, v_new); select * into g from game_questions where id = v_new;
-    if pay = 'swap' then d.swaps := d.swaps + 1; elsif pay = 'free' then d.free := d.free + 1; elsif pay = 'first' then d.first := true; end if;
-  end if;
-  update quiz_draws set qid = d.qid, day = d.day, first = d.first, swaps = d.swaps, free = d.free where user_id = me.id;
-  return jsonb_build_object('swaps', greatest(_game_n('swaps') - d.swaps, 0), 'free', g.id is null and pay <> 'swap',
-    'item', case when g.id is not null then jsonb_build_object('ref', g.id, 'kind', g.kind, 'level', g.level, 'topic', g.topic, 'sem', g.sem, 'text', g.q, 'options', g.options, 'img', g.img) end,
-    'bank', (select coalesce(jsonb_agg(jsonb_build_array(x.topic, x.sem, x.level, x.kind, x.n)), '[]') from (select topic, sem, level, kind, count(*) n from game_questions where active and level <> 'dificil' group by 1, 2, 3, 4) x));
+begin -- só para o app antigo guardado no celular: não há mais sorteio
+  perform _me(); return jsonb_build_object('swaps', 0, 'free', false, 'item', null, 'bank', '[]'::jsonb);
 end $$;
 -- ---------- fim do jogo de quiz ----------
 
@@ -1094,18 +1075,13 @@ create or replace function public.create_post(p jsonb) returns jsonb language pl
 declare me profiles := _me(); v_type text := coalesce(p->>'type', 'text'); v_text text; v_anon boolean := coalesce((p->>'anon')::boolean, false);
   v_opts text[]; v_id bigint; o text; i int := 0; f jsonb := p->'file';
   v_ask boolean := v_type = 'text' and coalesce((p->>'ask')::boolean, false);
-  z jsonb := coalesce(p->'quiz', '{}'); v_kind text := ''; v_ans int; v_exp text := ''; v_ref text := ''; g record;
+  z jsonb := coalesce(p->'quiz', '{}'); v_kind text := ''; v_ans int; v_exp text := '';
 begin
   perform _need_terms(me);
   if v_type not in ('text','photo','file','poll','quiz') then v_type := 'text'; end if;
-  -- Pergunta do banco: o app manda só o código, que tem de ser o sorteado para esta pessoa (quiz_draw), e o texto,
-  -- as alternativas e a resposta saem daqui. Código que vem com alternativas próprias (app antigo) é ignorado.
-  if v_type = 'quiz' and z->>'ref' <> '' and not z ? 'answer' and coalesce(p->'options', '[]') in ('[]', 'null') then
-    select q.* into g from quiz_draws d join game_questions q on q.id = d.qid and q.active and q.level <> 'dificil' where d.user_id = me.id and d.qid = z->>'ref'
-      and not exists (select 1 from posts x where x.quiz_ref = q.id and not x.removed and _quiz_running(x)) for update of d, q; -- a mesma não corre em dois quizzes
-    if not found then perform _fail('Esta pergunta não está mais sorteada para você. Sorteie outra.'); end if;
-    v_ref := g.id; p := p || jsonb_build_object('text', g.q, 'options', g.options); z := z || jsonb_build_object('kind', g.kind, 'level', g.level, 'answer', g.answer, 'explain', g.explain);
-  end if;
+  -- As perguntas do banco só existem no jogo. App antigo que manda só o código sorteado recebe o aviso.
+  if v_type = 'quiz' and z->>'ref' <> '' and not z ? 'answer' then perform _fail('As perguntas prontas agora ficam só no jogo. Escreva a sua.'); end if;
+  if v_type = 'quiz' and exists (select 1 from game_questions where _quiz_same(q, coalesce(p->>'text', ''))) then perform _fail('Esta pergunta é do jogo e não pode ser publicada. Escreva a sua.'); end if;
   v_text := _clip(p->>'text', 5000, 'O texto');
   if v_type = 'poll' then
     select array_agg(btrim(x)) into v_opts from jsonb_array_elements_text(coalesce(p->'options', '[]')) x where btrim(x) <> '';
@@ -1141,7 +1117,7 @@ begin
     v_kind,
     case when v_type = 'quiz' and z->>'level' in ('facil','media','dificil') then z->>'level' else '' end,
     v_exp,
-    v_ref,
+    '',
     case when v_type = 'quiz' then _now() + (case when z->>'hours' in ('1','6','24') then (z->>'hours')::int else 24 end) * 3600000::bigint end,
     v_ask, _now())
   returning id into v_id;
@@ -1150,7 +1126,6 @@ begin
       insert into poll_options(post_id, label, pos, correct) values (v_id, left(o, 80), i, v_type = 'quiz' and i = v_ans); i := i + 1;
     end loop;
   end if;
-  if v_ref <> '' then update quiz_draws set qid = null where user_id = me.id; end if; -- a próxima abertura sorteia outra
   return _post(_get_post(v_id), me);
 end $$;
 

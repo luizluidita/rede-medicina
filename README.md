@@ -16,9 +16,9 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.
 
 ## Quiz
-- Publicar > **Quiz**: a pessoa escolhe matéria, nível e tipo e toca em "Sortear pergunta". O sorteio é do banco (`quiz_draw`): a mesma pergunta fica guardada até publicar ou trocar, com 3 trocas por dia e até 3 sorteios novos por dia depois de publicar. Só entram fáceis e médias: as difíceis ficam para o jogo. "Escrever a minha" abre o mesmo modelo em branco.
-- Quatro modelos: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
-- O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso, nem para quem publicou, se a pergunta é do banco.
+- Publicar > **Quiz**: a pessoa escreve a própria pergunta. As perguntas do sistema só existem no jogo: o servidor recusa o código delas e também a cópia do texto (`_quiz_same`).
+- Quatro modelos em branco: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
+- O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso.
 - **As perguntas e respostas ficam só no banco** (tabela `game_questions`), nunca neste repositório, que é público. As imagens e os créditos estão em `quiz/`.
 - Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
 

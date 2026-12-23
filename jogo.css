@@ -293,3 +293,9 @@ button.jg-ms:active{transform:scale(.98)}
 @media(prefers-reduced-motion:reduce){.jg-shk{animation:none!important}.jg-fsh{display:none}.jg-pa,.jg-pod u,.jg-o,.jg-md i{animation-delay:0s!important}}
 .jg-by{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}.jg-by .jg-nt{margin:6px 0 0}
 .jg-mat{padding:14px 16px;margin-top:12px;text-align:left}.jg-mat>b{display:block;font-size:15px;margin-bottom:4px}.jg-mat a{display:flex;gap:10px;align-items:center;min-height:48px;color:inherit;font-size:15px}.jg-mat a+a{border-top:1px solid var(--line)}.jg-mat .i{flex:none;color:var(--pink)}.jg-mat span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.jg-mat em{font-style:normal;font-weight:700;white-space:nowrap}
+/* Pergunta escondida enquanto o app está sem foco (jogo.js, veil) */
+#s-partida .jg-q{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.veil .jg-card.q>*,.veil .jg-os{visibility:hidden}.veil .jg-card.q::after{content:"Pergunta escondida. Toque para voltar.";position:absolute;inset:0;display:grid;place-items:center;padding:16px;font-weight:600;color:var(--mut)}
+/* Marca discreta com o @ da pessoa */
+.jg-card.q{position:relative}.jg-wm{position:absolute;right:12px;bottom:5px;font-size:11px;line-height:1;color:var(--mut);opacity:.55;pointer-events:none}
+@media print{#s-partida{display:none!important}}

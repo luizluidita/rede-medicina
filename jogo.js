@@ -306,6 +306,13 @@ async function peek() {
   if (alive(t) && P.pk !== 0) { clearTimeout(P.pk); P.pk = setTimeout(peek, peekMs()); }
 }
 function peekOn() { if (P.pk) return; P.pn = 0; P.pk = setTimeout(peek, 700); }
+// Enquanto a pergunta está na tela: sem menu de toque longo, sem copiar, e ela some se o app perder o foco. O tempo
+// continua correndo e a pergunta volta sozinha. Isto só dificulta: site nenhum consegue impedir print ou busca pela tela.
+const veil = on => { if (on && (!P || P.ph !== 'q')) return; $('#s-partida').classList.toggle('veil', on); };
+addEventListener('blur', () => veil(true)); addEventListener('focus', () => veil(document.hidden));
+document.addEventListener('visibilitychange', () => veil(document.hidden));
+for (const n of ['contextmenu', 'copy', 'cut', 'dragstart', 'selectstart']) document.addEventListener(n, e => { if (P && P.ph === 'q' && e.target.nodeType && $('#s-partida').contains(e.target)) e.preventDefault(); });
+addEventListener('keyup', e => { if (e.key === 'PrintScreen' && P && P.ph === 'q') { veil(true); setTimeout(() => veil(!document.hasFocus()), 1500); } });
 document.addEventListener('visibilitychange', () => { if (!P || !P.pk) return; if (document.hidden) gone(); else peek(); });
 function onPeek(d) {
   const old = P.rv; P.rv = d.rival;
@@ -381,10 +388,10 @@ function fit(q) {
 }
 addEventListener('resize', () => { if (P && P.ph === 'q') fit(P.s.q); });
 function question(s) {
-  const q = s.q, tot = q.total || 20000, t = P.t, two = q.options.length === 2; P.ph = 'q'; P.pick = null; P.end = Date.now() + q.left; P.show = s.points; P.low = false;
+  const q = s.q, tot = q.total || 20000, t = P.t, two = q.options.length === 2; P.ph = 'q'; P.pick = null; P.end = Date.now() + q.left; P.show = s.points; P.low = false; veil(document.hidden);
   const clues = q.kind === 'pistas' ? q.text.split('\n').map(x => x.trim()).filter(Boolean) : null;
   put(`${hud()}<div class="jg-q"><div class="jg-t" id="jgT"><b id="jgS">${Math.ceil(q.left / 1000)}</b><span class="jg-b"><i id="jgTb"></i></span></div>
-    <div class="jg-card q" id="jgQ" tabindex="-1">${LVQ[q.level] ? `<small class="jg-ql ${q.level}">${LVS.find(x => x[0] === q.level)[1]}${q.x > 1 ? `<b>x${String(q.x).replace('.', ',')}</b>` : ''}</small>` : ''}${clues ? `<small class="jg-k">Quem sou eu?</small><ol class="jg-cl" lang="pt-BR">${clues.map((c, i) => `<li ${i ? 'class="hid"' : ''} data-at="${i * 4000}">${esc(c)}</li>`).join('')}</ol>` : `<h2>${nb(q.text)}</h2>`}${q.img ? `<img src="${esc(q.img)}" alt="Imagem da pergunta">` : ''}</div>
+    <div class="jg-card q" id="jgQ" tabindex="-1">${LVQ[q.level] ? `<small class="jg-ql ${q.level}">${LVS.find(x => x[0] === q.level)[1]}${q.x > 1 ? `<b>x${String(q.x).replace('.', ',')}</b>` : ''}</small>` : ''}${clues ? `<small class="jg-k">Quem sou eu?</small><ol class="jg-cl" lang="pt-BR">${clues.map((c, i) => `<li ${i ? 'class="hid"' : ''} data-at="${i * 4000}">${esc(c)}</li>`).join('')}</ol>` : `<h2>${nb(q.text)}</h2>`}${q.img ? `<img src="${esc(q.img)}" alt="Imagem da pergunta" draggable="false">` : ''}<small class="jg-wm" aria-hidden="true">@${esc(K.me().username)}</small></div>
     <div class="jg-os ${two ? 'two' : ''}" role="group" aria-label="Alternativas">${q.options.map((o, i) => `<button class="jg-o c${i % 4}" data-j="opt" data-o="${i}" style="--d:${i * 50}ms"><i>${shp(i)}</i><span>${nb(o)}</span></button>`).join('')}</div><p id="jgNet" class="jg-tg w" hidden>Sem conexão. Enviando de novo…</p></div>`, true); fit(q);
   $('#jgQ').focus({ preventScroll: true }); say(`Pergunta ${q.pos + 1} de ${s.n}.`);
   const f = () => {
@@ -404,7 +411,7 @@ async function answer(o) {
   result(s);
 }
 function result(s) {
-  const r = s.res, from = P.s.points; close(); merge(s); P.ph = 'res'; const t = P.t, last = s.done, gain = r.points;
+  const r = s.res, from = P.s.points; close(); merge(s); P.ph = 'res'; veil(false); const t = P.t, last = s.done, gain = r.points;
   document.querySelectorAll('.jg-o').forEach((b, i) => { b.classList.remove('sel', 'dim'); b.classList.add(i === r.right ? 'ok' : i === r.opt ? 'no' : 'out'); if (i === r.right || i === r.opt) b.insertAdjacentHTML('beforeend', `<em>${ic(i === r.right ? 'check' : 'x', 24)}<span class="sr">${i === r.right ? 'Resposta certa' : 'Sua resposta'}</span></em>`); b.setAttribute('aria-disabled', 'true'); });
   document.querySelectorAll('.jg-cl .hid').forEach(x => x.classList.remove('hid'));
   const net = $('#jgNet'); if (net) net.remove(); const tm = $('#jgT'); if (tm) tm.classList.add('off');

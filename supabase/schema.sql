@@ -987,6 +987,7 @@ begin
   return out;
 end $$;
 
+-- Se os dois abrirem ao mesmo tempo, o segundo recebe a conversa do primeiro.
 create or replace function public.open_conversation(p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); a uuid; b uuid; cid bigint;
 begin
@@ -996,7 +997,7 @@ begin
   if me.id < p_user then a := me.id; b := p_user; else a := p_user; b := me.id; end if;
   select id into cid from conversations where a_id = a and b_id = b and listing_id is null;
   if cid is null then insert into conversations(a_id, b_id, last_at, created_at) values (a, b, _now(), _now()) on conflict do nothing returning id into cid; end if;
-  if cid is null then select id into cid from conversations where a_id = a and b_id = b and listing_id is null; end if; -- os dois abriram ao mesmo tempo
+  if cid is null then select id into cid from conversations where a_id = a and b_id = b and listing_id is null; end if;
   return jsonb_build_object('id', cid);
 end $$;
 
@@ -1124,10 +1125,11 @@ begin
     from profiles u where verify_status = 'pending'), '[]');
 end $$;
 
+-- Tirar o selo não é recusar um pedido.
 create or replace function public.admin_verify(p_user uuid, p_approve boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _admin();
 begin
-  update profiles set verified = p_approve, verify_status = case when p_approve then 'none' when verify_status = 'pending' then 'rejected' else verify_status end where id = p_user; -- tirar o selo não é recusar um pedido
+  update profiles set verified = p_approve, verify_status = case when p_approve then 'none' when verify_status = 'pending' then 'rejected' else verify_status end where id = p_user;
   if not found then perform _fail('Usuário não encontrado.'); end if;
   perform _log(me.id, case when p_approve then 'verify_user' else 'reject_verify' end, p_user::text);
   return jsonb_build_object('ok', true);
@@ -1296,6 +1298,7 @@ declare me profiles := _me();
 begin return _listing(_get_listing(p_id, me), me, true); end $$;
 
 -- Cria (p_id nulo) ou edita um anúncio. Categoria e anonimato não mudam depois de criado.
+-- Não aceita o arquivo de outro vendedor.
 create or replace function public.shop_save(p jsonb, p_id bigint default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); l listings; f jsonb; c jsonb; v_price bigint; v_link text; v_anon boolean;
 begin
@@ -1344,7 +1347,7 @@ begin
   if p ? 'file' and p->'file' <> 'null'::jsonb then
     f := p->'file';
     if coalesce(f->>'path', '') !~ '^[0-9a-f-]{36}/[^/]+$' then perform _fail('Arquivo inválido.'); end if;
-    if exists (select 1 from listings where file_path = left(f->>'path', 300) and user_id <> me.id) then perform _fail('Arquivo inválido.'); end if; -- arquivo de outro vendedor
+    if exists (select 1 from listings where file_path = left(f->>'path', 300) and user_id <> me.id) then perform _fail('Arquivo inválido.'); end if;
     l.file_path := left(f->>'path', 300); l.file_name := left(f->>'name', 160); l.file_size := (f->>'size')::bigint; l.file_mime := left(f->>'mime', 120);
     l.link_url := null;
   end if;
@@ -3280,12 +3283,12 @@ create table if not exists public.sent_keys (
 alter table public.sent_keys enable row level security;
 revoke all on public.sent_keys from anon, authenticated;
 
+-- Duas tentativas ao mesmo tempo: a segunda espera a primeira no insert de sent_keys.
 create or replace function public.send_once(p_key text, p_kind text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); s sent_keys; r jsonb; m messages; l listings;
 begin
   if p_kind is null or p_kind not in ('post','comment','message','listing') then perform _fail('Envio inválido.'); end if;
   delete from sent_keys where user_id = me.id and created_at < _now() - 86400000::bigint;
-  -- Duas tentativas ao mesmo tempo: a segunda espera a primeira terminar aqui.
   insert into sent_keys(user_id, key, kind, created_at) values (me.id, p_key, p_kind, _now()) on conflict do nothing;
   if not found then
     select * into s from sent_keys where user_id = me.id and key = p_key;

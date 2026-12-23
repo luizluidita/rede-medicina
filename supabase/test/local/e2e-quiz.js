@@ -30,7 +30,7 @@ const own = async pg => { await pg.waitForSelector('#toast:has-text("Quiz public
   const endIn = ms => db.query('update posts set quiz_ends_at = _now() + $1 where id = (select max(id) from posts)', [ms]); // adianta o fim do último quiz
   const browser = await chromium.launch(), sofia = await open(browser, 'sofia@exemplo.com'), diego = await open(browser, 'diego@exemplo.com', { colorScheme: 'dark' });
   const see = async () => { const id = (await db.query("select max(id) id from posts where type = 'quiz'")).rows[0].id; await diego.goto(URL + '#post/' + id); await diego.reload(); await diego.waitForSelector(first + ' >> .qz'); };
-  const start = async () => { await sofia.goto(URL + '#feed'); taps = keys = 0; await tap(sofia, '#fab'); await tap(sofia, '#types [data-k="quiz"]'); };
+  const start = async () => { await sofia.goto(URL + '#feed'); taps = keys = 0; await tap(sofia, '#cmpAv'); await tap(sofia, '#types [data-k="quiz"]'); };
 
   // Maneira 2: pergunta pronta
   await start(); await sofia.waitForSelector('.qz-c'); await shot(sofia, '1-pronta', true);
@@ -104,7 +104,7 @@ const own = async pg => { await pg.waitForSelector('#toast:has-text("Quiz public
   await sofia.route(/__rpc\/quiz_used/, r => r.fulfill({ json: { data: null, error: { message: 'Could not find the function public.quiz_used' } } }));
   await sofia.click('#qzP'); await sofia.waitForSelector('#toast:has-text("ainda não foi ativada")'); await sofia.unroute(/__rpc\/quiz_used/); await sofia.goto(URL + '#feed');
   for (const w of [320, 360]) for (const pg of [sofia, diego]) { await pg.setViewportSize({ width: w, height: 640 }); assert.ok(await wide(pg) <= 0, 'feed cabe em ' + w); }
-  await sofia.click('#fab'); await sofia.click('#types [data-k="quiz"]'); await sofia.waitForSelector('.qz-c'); assert.ok(await wide(sofia) <= 0); await shot(sofia, '11-tela-320', true);
+  await sofia.click('#cmpAv'); await sofia.click('#types [data-k="quiz"]'); await sofia.waitForSelector('.qz-c'); assert.ok(await wide(sofia) <= 0); await shot(sofia, '11-tela-320', true);
   await sofia.click('[data-a="qzOwn"]'); assert.ok(await wide(sofia) <= 0); await shot(sofia, '12-escrever-320', true);
   await sofia.fill('#txt', 'segredo'); await sofia.evaluate(() => window.M_SB.auth.signOut()); await sofia.waitForFunction(() => document.querySelector('#txt').value === '');
   await browser.close(); await db.end(); assert.deepStrictEqual(errors, []); console.log('ok');

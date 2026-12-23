@@ -58,7 +58,7 @@ const reply = async (pg, id, t) => { await pg.locator(`#postC #p${id} .po`, { ha
   // Autora: o próprio não entra em "Para responder"; criar quiz pelo botão leva a Meus quizzes
   await quizzes(sofia); await sofia.waitForSelector('#qzL .empty:has-text("Nenhum quiz para responder")'); await shot(sofia, '6-vazio');
   await sofia.click('#fab'); await sofia.waitForSelector('.qz-c'); await sofia.click('#qzP'); await sofia.waitForSelector('#mqW .mq:has-text("Seu quiz")'); assert.strictEqual(await sofia.locator('#mqW .mq').count(), 4); await shot(sofia, '7-autora');
-  await sofia.click('.nav a[href="#feed"]'); await sofia.waitForFunction(() => !document.querySelector('#fab').dataset.a); await sofia.click('#fab'); await sofia.waitForSelector('#types'); await sofia.goto(URL + '#feed');
+  await sofia.click('.nav a[href="#feed"]'); await sofia.waitForFunction(() => !document.querySelector('#fab').dataset.a); await sofia.click('#cmpAv'); await sofia.waitForSelector('#types'); await sofia.goto(URL + '#feed');
 
   // Meus quizzes: trocar de aba ou de pessoa com internet lenta não mistura as telas
   await diego.route(/__rpc\/quiz_list/, async r => { await new Promise(x => setTimeout(x, 900)); await r.continue(); });

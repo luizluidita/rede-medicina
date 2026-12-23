@@ -38,7 +38,7 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   const diego = await open(browser, 'diego@exemplo.com');   // tem monitoria
   const sofia = await open(browser, 'sofia@exemplo.com');
   S('publicar enquete e votar (otimista)');
-  await sofia.click('#fab'); await sofia.waitForSelector('#types');
+  await sofia.click('#cmpAv'); await sofia.waitForSelector('#types');
   await sofia.click('#types [data-k="poll"]'); await sofia.fill('#txt', 'Melhor horário para grupo de estudo?');
   await sofia.fill('.opt[data-i="0"]', 'Manhã'); await sofia.fill('.opt[data-i="1"]', 'Noite'); await sofia.click('#pubB');
   await sofia.waitForSelector('#feedL .post:has-text("Melhor horário") .po');
@@ -48,7 +48,7 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await diego.waitForTimeout(400);
   assert.ok(await diego.locator('#feedL .post:has-text("Melhor horário") .po.me').count() === 1);
   S('publicar foto e ampliar');
-  await sofia.click('#fab'); await sofia.click('#types [data-k="photo"]');
+  await sofia.click('#cmpAv'); await sofia.click('#types [data-k="photo"]');
   await sofia.setInputFiles('#nvImg', { name: 'f.png', mimeType: 'image/png', buffer: PNG }); await sofia.fill('#txt', 'Foto do resumo'); await sofia.click('#pubB');
   await sofia.waitForSelector('#feedL .post:has-text("Foto do resumo") .ph-img');
   await sofia.click('#feedL .post:has-text("Foto do resumo") .zoom'); await sofia.waitForSelector('#lbx:not([hidden])'); await sofia.click('#lbx'); await sofia.waitForSelector('#lbx', { state: 'hidden' });

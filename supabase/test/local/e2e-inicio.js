@@ -27,8 +27,8 @@ const S = n => console.log('· ' + n);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const drag = async (x, y, dx, dy, up = true) => { await touch('touchStart', x, y); for (let i = 1; i <= 10; i++) { await touch('touchMove', x + dx * i / 10, y + dy * i / 10); await pg.waitForTimeout(16); } if (up) await touch('touchEnd'); };
   let loads = 0; pg.on('request', r => { if (/rpc\/feed\b/.test(r.url())) loads++; });
-  const order = () => pg.$$eval('#feedL .post[id]', l => l.map(x => +x.id.slice(1)));
-  const hot = () => pg.$$eval('#feedL .hot .post[id]', l => l.map(x => +x.id.slice(1)));
+  const order = () => pg.$$eval('#feedL :is(.post,.hr)[id]', l => l.map(x => +x.id.slice(1)));
+  const hot = () => pg.$$eval('#feedL .hot .hr', l => l.map(x => +x.id.slice(1)));
   const newPost = async (t, likes = 0) => {
     const { rows: [p] } = await db.query("insert into posts (user_id, type, text, created_at) select id, 'text', $1, (extract(epoch from now())*1000)::bigint from profiles where email = 'diego@exemplo.com' returning id", [t]);
     if (likes) await db.query('insert into reactions (user_id, post_id, value, created_at) select id, $1, 1, (extract(epoch from now())*1000)::bigint from profiles limit $2', [p.id, likes]);
@@ -64,7 +64,7 @@ const S = n => console.log('· ' + n);
   await shot('3-novo-e-em-alta');
 
   S('post visto sai do Em alta');
-  for (const id of h2) { await pg.evaluate(i => document.getElementById('p' + i).scrollIntoView({ block: 'center' }), id); await pg.waitForTimeout(1400); }
+  for (const id of h2) { await pg.evaluate(i => document.getElementById('h' + i).scrollIntoView({ block: 'center' }), id); await pg.waitForTimeout(1400); }
   await pull();
   for (const id of h2) assert.ok(!(await hot()).includes(id), 'já visto não volta');
   o = await order(); for (const id of h2) assert.ok(o.includes(id), 'mas continua na lista por data');

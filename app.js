@@ -192,6 +192,8 @@ const ltr = i => 'ABCDEF'[i];
 const qzTag = (k, lv) => `<div class="qz-t"><span>${ic('help', 15)}${k === 'pistas' ? 'Quem sou eu?' : 'Quiz'}</span>${LV[lv] ? `<em>Dificuldade ${LV[lv].toLowerCase()}</em>` : ''}</div>`;
 const clueH = (l, n) => `<ol class="qz-p">${l.slice(0, n).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
 const brief = q => q.quiz && q.quiz.kind === 'pistas' ? 'Quem sou eu? ' + (lines(q.text)[0] || '') : String(q.text || '').trim().replace(/([.!?:;,…])?\s*\n\s*/g, (m, p) => p ? p + ' ' : ' · '); // fora do post, só a primeira pista
+const briefT = q => brief(q) || (q.type === 'photo' ? 'Foto' : q.file ? q.file.name : '');
+const upN = q => `<em class="upn">${ic('up', 16)}${fmt(q.up)}<span class="sr"> gostei</span></em>`;
 const lines = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
 const leftT = Z => { const m = Math.max(1, Math.ceil((Z.until - Date.now()) / 60000)); return m < 60 ? `${m} min` : m < 1440 && m % 60 && m < 360 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 60)} h`; };
 function quizH(q) {
@@ -258,14 +260,15 @@ setInterval(qzTick, 5000);
 function whoH(q, s = 44) {
   if (q.anon) return { img: anonAv(s), name: '<b>Anônimo</b>', sub: q.anon_faculty ? esc(q.anon_faculty) : 'Faculdade oculta' };
   const u = q.author;
-  return { img: `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, s)}</a>`, name: `<a href="#perfil/${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified ? badge() : ''}`, sub: `<span class="us">@${esc(u.username)}</span>` + (u.faculty ? `<span class="fx"> · ${esc(u.faculty)}</span>` : '') };
+  return { img: `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, s)}</a>`, name: `<a href="#perfil/${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified ? badge() : ''}`, sub: u.faculty ? `<span class="fx">${esc(u.faculty)}</span>` : `<span class="us">@${esc(u.username)}</span>` }; // o @usuário fica no perfil
 }
+const some = n => n ? fmt(n) : ''; // zero não aparece
 function actsH(q) {
   const lock = !q.comments_open;
-  return `<button class="ac ${q.my === 1 ? 'on' : ''}" data-a="up" data-id="${q.id}" aria-label="Gostei" aria-pressed="${q.my === 1}">${ic('up', 20)}${fmt(q.up)}</button>`
-  + `<button class="ac dn ${q.my === -1 ? 'on' : ''}" data-a="dn" data-id="${q.id}" aria-label="Não gostei" aria-pressed="${q.my === -1}">${ic('down', 20)}${fmt(q.dn)}</button>`
+  return `<button class="ac ${q.my === 1 ? 'on' : ''}" data-a="up" data-id="${q.id}" aria-label="Gostei" aria-pressed="${q.my === 1}">${ic('up', 20)}${some(q.up)}</button>`
+  + `<button class="ac dn ${q.my === -1 ? 'on' : ''}" data-a="dn" data-id="${q.id}" aria-label="Não gostei" aria-pressed="${q.my === -1}">${ic('down', 20)}${some(q.dn)}</button>`
   + `<button class="ac fo ${q.my_fofoca ? 'on' : ''}" data-a="fo" data-id="${q.id}" aria-label="Marcar como fofoca" aria-pressed="${q.my_fofoca}">${ic('fofoca', 16)}Fofoca${q.fofoca ? ' ' + fmt(q.fofoca) : ''}</button>`
-  + `<button class="ac ${lock ? 'off' : ''}" data-a="cmt" data-id="${q.id}" aria-label="Comentários">${ic(lock ? 'lockc' : 'chat', 20)}${lock ? '' : fmt(q.comment_count)}</button>`
+  + `<button class="ac ${lock ? 'off' : ''}" data-a="cmt" data-id="${q.id}" aria-label="Comentários">${ic(lock ? 'lockc' : 'chat', 20)}${lock ? '' : some(q.comment_count)}</button>`
   + `<button class="ac ${q.anon || q.mine ? 'off' : ''}" data-a="msg" data-id="${q.id}" aria-label="Enviar mensagem ao autor">${ic('send', 20)}</button>`;
 }
 // Pergunte a um veterano: botão de responder no post.
@@ -288,7 +291,7 @@ function postH(q) {
 const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q); }); };
 // Atualiza só os botões (sem recarregar foto nem piscar o post).
 function reActs(q, pop) {
-  PC.set(q.id, q);
+  PC.set(q.id, q); const hr = $('#h' + q.id); if (hr) hr.querySelector('.upn').outerHTML = upN(q);
   document.querySelectorAll('#p' + q.id).forEach(el => {
     const a = el.querySelector('.acts'), f = el.querySelector('.fofw'), pl = el.querySelector('.poll'), qz = el.querySelector('.qz');
     if (!a || q.hidden) { el.outerHTML = postH(q); return; }
@@ -358,11 +361,13 @@ const VIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es
   if (!on) { clearTimeout(vwT.get(el)); vwT.delete(el); if (!el.isConnected) VIO.unobserve(el); return; }
   if (!vwT.has(el)) vwT.set(el, setTimeout(() => { vwT.delete(el); if (el.isConnected) { markViewed(+el.id.slice(1)); VIO.unobserve(el); } }, 1000));
 }), { threshold: [0, .1, .25, .5] }) : null;
-const watchPosts = () => { if (VIO) document.querySelectorAll('#feedL .post[id]').forEach(el => VIO.observe(el)); };
+const watchPosts = () => { if (VIO) document.querySelectorAll('#feedL :is(.post,.hr)[id]').forEach(el => VIO.observe(el)); };
 // Se o ranking falhar ou demorar, o Início abre sem o destaque.
 const getHot = () => Promise.race([api('GET', '/ranking?period=week'), new Promise(r => setTimeout(r, 2500, []))]).catch(() => []);
 const pickHot = (l, top) => l.filter(q => q.type !== 'quiz' && !q.ask && !q.hidden && !q.mine && !q.my && q.up - q.dn >= HOT_MIN && !(q.id > top) && !viewed().has(q.id)).slice(0, HOT_MAX);
-const hotH = l => `<section class="hot"><div class="olh"><span>${ic('star', 18)}Em alta na semana</span><a href="#ranking">Ver todos</a></div>${l.map(postH).join('')}</section>`;
+// Uma linha por post: o destaque chama, e o toque abre a publicação inteira.
+const hotRow = q => { PC.set(q.id, q); return `<a class="hr" id="h${q.id}" href="#post/${q.id}">${q.anon ? anonAv(32) : av(q.author, 32)}<b>${esc(briefT(q))}</b>${upN(q)}</a>`; };
+const hotH = l => `<section class="hot"><div class="olh"><span>${ic('star', 18)}Em alta na semana</span><a href="#ranking">Ver todos</a></div><div class="hrs">${l.map(hotRow).join('')}</div></section>`;
 
 async function rFeed() {
   const L = $('#feedL'), n = ++fdReq; if (!feedLoaded) L.innerHTML = skel('post');
@@ -384,13 +389,16 @@ async function feedMoreLoad(b) {
   if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
   try { const d = await api('GET', '/posts?before=' + feedLast); if (!b.isConnected) return; feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = fdPosts(d).map(postH).join('') + moreBtn(); autoMore(); watchPosts(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
+let OLN = 0; // quantos online: a mesma fila aparece no Início e em Mensagens
+const olChat = () => { $('#olWrap2').hidden = !OLN || !!$('#cs').value.trim(); }; // some enquanto a pessoa busca uma conversa
 async function rOnlineStrip() {
   try {
     const d = await api('GET', '/users?filter=online');
     const l = d.users.filter(u => !u.me);
-    $('#olWrap').hidden = !l.length;
-    $('#olS').innerHTML = l.map(u => `<a href="#perfil/${u.id}">${ringAv(u, 52)}<span>${esc(u.name.split(' ')[0])}</span></a>`).join('');
-  } catch { $('#olWrap').hidden = true; }
+    $('#olWrap').hidden = !l.length; OLN = l.length; olChat();
+    const row = f => l.map(u => `<a href="#perfil/${u.id}"${f(u)}>${ringAv(u, 52)}<span>${esc(u.name.split(' ')[0])}</span></a>`).join('');
+    $('#olS').innerHTML = row(() => ''); $('#olS2').innerHTML = row(u => ` data-a="chatWith" data-id="${u.id}" aria-label="Conversar com ${esc(u.name)}"`); // em Mensagens, o toque já abre a conversa
+  } catch { $('#olWrap').hidden = true; OLN = 0; olChat(); }
 }
 
 const goneH = e => empty('Publicação indisponível', esc(e.message), 'eyeoff', '<a class="btn gh sm" href="#feed">Ir para o início</a>');
@@ -455,7 +463,7 @@ async function rRank() {
     L.innerHTML = l.length ? l.map((q, i) => {
       PC.set(q.id, q);
       const w = whoH(q, 28);
-      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(brief(q) || (q.type === 'photo' ? 'Foto' : q.file ? q.file.name : ''))}</p></a><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei</small></div></li>`;
+      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(briefT(q))}</p></a>${upN(q)}${q.dn ? `<em class="upn">${ic('down', 16)}${fmt(q.dn)}<span class="sr"> não gostei</span></em>` : ''}</div></li>`;
     }).join('') : `<li class="plain">${empty('Ainda sem ranking neste período', 'Os posts com mais Gostei (menos Não gostei) aparecem aqui.', 'up')}</li>`;
   } catch (e) { if (n === rkReq) L.innerHTML = `<li class="plain">${errH(e)}</li>`; }
 }
@@ -470,7 +478,7 @@ async function rTurma(quiet) { // quiet: atualiza sem piscar a tela
     const num = tu === 'top';
     const you = tu !== 'top' ? `<div class="you">${ic(ME.show_online ? 'users' : 'eyeoff', 20)}<div>${ME.show_online ? 'Você aparece como <b>online</b> para os outros estudantes.' : 'Seu status online está <b>oculto</b>. Você também não vê quando os outros foram vistos por último.'}</div><a href="#ajustes">Mudar</a></div>` : '';
     const l = d.users;
-    L.innerHTML = (ME.show_online ? '' : you) + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence && tu !== 'online' ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
+    L.innerHTML = (ME.show_online ? '' : you) + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence && tu !== 'online' ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span>${num ? `<span class="ct">${ic('up', 16)}<b>${fmt(u.week_likes)}</b><span class="sr">gostei na semana</span></span>` : ''}</a></li>`).join('')}</ul>`
       : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users')) + (ME.show_online ? you : '');
   } catch (e) { if (n === tuReq && !quiet) L.innerHTML = errH(e); }
 }
@@ -687,6 +695,7 @@ async function publish() {
 // ---------- Chat ----------
 let convs = [], convsLoaded = false;
 async function rChats() {
+  rOnlineStrip();
   const L = $('#chatL'); if (!convsLoaded) L.innerHTML = skel('row', 5);
   try { convs = await api('GET', '/conversations'); convsLoaded = true; drawChats(); } catch (e) { if (convsLoaded) fail(e); else L.innerHTML = `<li>${errH(e)}</li>`; }
 }
@@ -932,7 +941,7 @@ function instLater() { INST.no = Date.now(); lsSet('m_inst_no', INST.no); instPa
 function instDone(yes) { INST.here = yes; lsSet('m_inst_ok', yes ? '1' : null); instPaint(); }
 function instPaint() {
   const age = Date.now() - INST.no;
-  const show = INST.ready && !inApp() && !INST.here && !INST.going && !(age >= 0 && age < INST_DAYS * 864e5) && (CUR === 'inicio' || CUR === 'entrar' || (ME && NAV.includes(CUR)));
+  const show = INST.ready && !inApp() && !INST.here && !INST.going && !(age >= 0 && age < INST_DAYS * 864e5) && (CUR === 'inicio' || CUR === 'entrar' || (ME && CUR === 'feed'));
   $('#instB').hidden = !show;
   if ($('#instC')) $('#instC').innerHTML = instCfg();
   if ($('#instGo')) $('#instGo').hidden = !INST.ev;
@@ -1142,7 +1151,7 @@ function rLoja(arg) {
   $('#shX').hidden = t !== 'x';
   if (t === 'c') return shPurchases();
   if (t === 'v') return shSales();
-  $('#shC').innerHTML = `<button class="chip ${shSort === 'top' ? 'on' : ''}" data-a="shSort" aria-pressed="${shSort === 'top'}">${star(true, 14)}Mais bem avaliados</button><button class="chip ${shCat === '' ? 'on' : ''}" data-a="shCat" data-k="">Todos</button>` + CATS.map(c => `<button class="chip ${shCat === c[0] ? 'on' : ''}" data-a="shCat" data-k="${c[0]}">${c[1]}</button>`).join('');
+  $('#shC').innerHTML = `<button class="chip ${shSort === 'top' ? 'on' : ''}" data-a="shSort" aria-pressed="${shSort === 'top'}">${star(true, 14)}Melhor nota</button><button class="chip ${shCat === '' ? 'on' : ''}" data-a="shCat" data-k="">Todos</button>` + CATS.map(c => `<button class="chip ${shCat === c[0] ? 'on' : ''}" data-a="shCat" data-k="${c[0]}">${c[1]}</button>`).join('');
   paintShopFilters();
   if (shLoaded) { ping(); return; }
   return shExplore();
@@ -1555,7 +1564,7 @@ function route() {
   document.querySelectorAll('#nav a[data-n]').forEach(a => { const on = a.dataset.n === h && (h !== 'perfil' || own) || (['ranking', 'quizzes', 'veteranos'].includes(h) && a.dataset.n === 'turma'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const f = !ME ? null : h === 'feed' ? ['novo', 'Publicar'] : h === 'quizzes' ? ['novo', 'Criar quiz'] : h === 'veteranos' ? ['novo', 'Perguntar'] : h === 'loja' && arg !== 'compras' ? ['anunciar', 'Anunciar'] : null;
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else if (h === 'veteranos') $('#fab').dataset.a = 'pubAsk'; else delete $('#fab').dataset.a; }
-  document.body.classList.toggle('fabon', !!f);
+  document.body.classList.toggle('fabon', !!f); document.body.classList.toggle('cmpin', h === 'feed'); // no topo do Início a caixa já faz esse papel
   close(); lbxClose(); instPaint();
   const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
@@ -1566,6 +1575,8 @@ function route() {
   if (ME) paintNews();
 }
 
+// O botão + aparece quando a caixa de publicar sai da tela.
+if ('IntersectionObserver' in window) new IntersectionObserver(es => { if (CUR === 'feed') document.body.classList.toggle('cmpin', es[es.length - 1].isIntersecting); }).observe($('#cmpAv'));
 function paintMe() {
   $('#navMe').innerHTML = av(ME, 26);
   const c = $('#cmpAv'); c.querySelectorAll('.av,.i').forEach(x => x.remove());
@@ -1670,13 +1681,13 @@ document.addEventListener('click', e => {
   case 'cmDel': cmKeep = $('#cmI') && $('#cmI').value ? { id: +b.dataset.p, text: $('#cmI').value } : null; sheet(`<h3>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-a="cmDelOk" data-id="${id}" data-p="${b.dataset.p}">Apagar</button><button class="btn gh w" data-a="cmt" data-id="${b.dataset.p}">Cancelar</button>`); break;
   case 'cmDelOk': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); cmSheet(n); }, b); break;
   case 'msg': if (!q) break; if (q.anon) toast('Publicações anônimas não recebem mensagens'); else if (q.mine) toast('Esta publicação é sua'); else act(() => openChatWith(q.author.id), b); break;
-  case 'chatWith': act(() => openChatWith(id), b); break;
+  case 'chatWith': e.preventDefault(); act(() => openChatWith(id), b); break;
   case 'more': if (!q) break; sheet(`<h3>Publicação</h3>${q.mine && !(q.quiz && !q.quiz.ended) ? `<button class="rad" data-a="lock" data-id="${id}">${ic('lockc')}${q.comments_open ? 'Travar comentários' : 'Abrir comentários'}</button>` : ''}<button class="rad" data-a="save" data-id="${id}">${ic('bookmark')}${q.saved ? 'Tirar dos salvos' : 'Salvar publicação'}</button><button class="rad" data-a="link" data-id="${id}">${ic('clip')}Copiar link</button>${q.mine ? `<button class="rad red" data-a="delPost" data-id="${id}">${ic('trash')}Apagar publicação</button>` : `<button class="rad red" data-a="rep" data-id="${id}">${ic('flag')}Denunciar</button>`}`); break;
   case 'lock': act(async () => { const n = await api('POST', `/posts/${id}/comments-open`, { open: !q.comments_open }); close(); rePost(n); toast(n.comments_open ? 'Comentários abertos' : 'Comentários travados'); }, b); break;
   case 'save': act(async () => { const n = await api('POST', `/posts/${id}/save`); close(); PC.set(n.id, keepQz(n)); toast(n.saved ? 'Salvo no seu perfil' : 'Removido dos salvos'); if (CUR === 'perfil' && pfTab === 's') rProf(); }, b); break;
   case 'link': close(); copy(BASE + '#post/' + id, 'Link copiado'); break;
   case 'delPost': sheet(`<h3>Apagar publicação?</h3><p class="mut">Ela some do feed e do seu perfil.</p><button class="btn w" data-a="delPostOk" data-id="${id}">Apagar</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`); break;
-  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll('#p' + id).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); else if (CUR === 'feed' && !$('#feedL .post')) rFeed(); }, b); break;
+  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll(`#p${id},#h${id}`).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); else if (CUR === 'feed' && !$('#feedL .post')) rFeed(); }, b); break;
   case 'closeSheet': close(); break;
   case 'rep': sheet(`<h3>Denunciar publicação</h3><p class="mut">Sua denúncia é anônima. Publicações com muitas denúncias ficam ocultas até a moderação revisar.</p>${radios(REASONS_DEF, 'rep')}<button class="btn w" data-a="repok" data-id="${id}">Enviar denúncia</button>`); break;
   case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;
@@ -1842,7 +1853,7 @@ document.addEventListener('input', e => {
   if (t.classList.contains('qzc')) nv.qz.clues[+t.dataset.i] = t.value;
   if (t.id === 'qzE') nv.qz.explain = t.value;
   if (t.id === 'lim') $('#limV').textContent = t.value;
-  if (t.id === 'cs') drawChats();
+  if (t.id === 'cs') { drawChats(); olChat(); }
   if (t.id === 'bq') { clearTimeout(bqT); bqT = setTimeout(rBuscar, 250); }
   if (t.id === 'vq') { clearTimeout(bqT); bqT = setTimeout(rVet, 250); }
   if (t.id === 'auq') { clearTimeout(bqT); bqT = setTimeout(() => admUsers(t.value), 250); }

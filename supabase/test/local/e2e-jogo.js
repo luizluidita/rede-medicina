@@ -24,7 +24,8 @@ async function reply(pg, good, shotName) {
 }
 const cont = async pg => { await pg.waitForFunction(() => document.querySelector('.jg-ex')); await pg.waitForTimeout(550); await pg.press('.jg-ex .btn', 'Enter'); }; // o botão ignora toques no primeiro meio segundo
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks, game_seen; delete from notices where kind = 'duel'");
+  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks, game_seen, game_wallets, game_chests; delete from notices where kind = 'duel'");
+  await db.query('insert into game_wallets(user_id, bonus, fichas) select id, 60, 60 from profiles'); // sobra rodada e ficha: o limite do dia é conferido em e2e-jogo-premios.js
   await db.query("update profiles set last_seen = 0, show_online = true; update profiles p set name = initcap(split_part(u.email, '@', 1)) || ' Teste' from auth.users u where u.id = p.id");
   const browser = B = await chromium.launch(), ana = await open(browser, 'ana@exemplo.com', { deviceScaleFactor: 2 });
 
@@ -36,6 +37,12 @@ const cont = async pg => { await pg.waitForFunction(() => document.querySelector
   await ana.waitForSelector('#jgN b'); assert.ok(await ana.locator('#nav').isHidden()); await shot(ana, '04-contagem', 900);
   await reply(ana, true, '05-pergunta'); await ana.waitForTimeout(150); await ana.screenshot({ path: path.join(OUT, '06-acerto.png') });
   assert.ok(+(await one('select points p from game_players')).p > 500); await cont(ana);
+  // Sai do foco com a pergunta na tela: ela some, o relógio continua, e volta sozinha; copiar e o menu do toque longo não funcionam
+  await ana.waitForSelector('.jg-o:not([aria-disabled])'); const hid = () => ana.evaluate(() => [getComputedStyle(document.querySelector('#jgQ h2, #jgQ .jg-cl')).visibility, getComputedStyle(document.querySelector('.jg-os')).visibility]), sec = async () => +(await ana.textContent('#jgS')), s0 = await sec();
+  assert.deepStrictEqual(await hid(), ['visible', 'visible']); assert.match(await ana.textContent('.jg-wm'), /^@./); assert.strictEqual(await ana.evaluate(() => getComputedStyle(document.querySelector('.jg-o')).userSelect), 'none');
+  await ana.evaluate(() => dispatchEvent(new Event('blur'))); assert.deepStrictEqual(await hid(), ['hidden', 'hidden']); await shot(ana, '06b-escondida', 1300); assert.ok(await sec() < s0, 'o relógio não para');
+  await ana.evaluate(() => dispatchEvent(new Event('focus'))); assert.deepStrictEqual(await hid(), ['visible', 'visible']);
+  assert.deepStrictEqual(await ana.evaluate(() => ['contextmenu', 'copy', 'selectstart'].map(n => document.querySelector('#jgQ').dispatchEvent(new Event(n, { bubbles: true, cancelable: true })))), [false, false, false]);
   // Recarregar no meio: mesma pergunta, relógio andando
   await ana.waitForSelector('#jgPos:has-text("2 de 10")'); const q2 = await ana.textContent('#jgQ'); await ana.waitForTimeout(2500); await ana.reload(); await ana.waitForSelector('.jg-o'); assert.strictEqual(await ana.textContent('#jgQ'), q2); { const { t } = await one('select total_ms t from game_players'); assert.ok(+(await ana.textContent('#jgS')) <= t / 1000 - 2); }
   // Voltar do navegador pergunta antes de sair e a partida continua
@@ -53,7 +60,7 @@ const cont = async pg => { await pg.waitForFunction(() => document.querySelector
   await ana.click('[data-j="duel"]'); await ana.waitForSelector('#jgUL .jg-row'); await ana.selectOption('#jgTh', 'sem:1'); await shot(ana, '12-desafiar'); await ana.fill('#jgU', 'bruno'); await ana.waitForFunction(() => document.querySelectorAll('#jgUL .jg-row').length === 1); await ana.click('#jgUL .jg-row'); await ana.waitForSelector('.jg-vs'); await shot(ana, '13-espera', 700);
   { const t0 = Date.now(); await bru.waitForSelector('#jgInv:not([hidden])'); assert.ok(Date.now() - t0 < 12000, 'convite chega em até 10 s'); } await shot(bru, '14-convite'); await bru.click('#jgInv [data-j="inv"]'); await bru.waitForSelector('.jg-vs'); await shot(bru, '15-aceitar', 700); await bru.click('[data-j="goR"]');
   await Promise.all([ana, bru].map(p => p.waitForSelector('#jgN'))); const st = (await db.query('select starts_at from game_players where round_id = $1', [rid(ana)])).rows; assert.strictEqual(st[0].starts_at, st[1].starts_at);
-  await Promise.all([ana, bru].map(p => p.waitForSelector('.jg-o'))); assert.strictEqual(await ana.textContent('#jgQ'), await bru.textContent('#jgQ'), 'mesma pergunta');
+  await Promise.all([ana, bru].map(p => p.waitForSelector('.jg-o'))); assert.strictEqual(await ana.textContent('#jgQ :is(h2,ol)'), await bru.textContent('#jgQ :is(h2,ol)'), 'mesma pergunta');
   await reply(ana, true); await cont(ana); await reply(ana, true); await bru.waitForFunction(() => /2 de 10/.test(document.querySelector('#jgRv').textContent)); assert.ok(+(await bru.textContent('#jgRv em')).replace('.', '') > 1500); await shot(bru, '16-duelo', 900); assert.ok(await bru.evaluate(() => { const b = document.querySelector('#jgRv .jg-b'); return Math.abs(b.firstElementChild.getBoundingClientRect().width / b.getBoundingClientRect().width - .2) < .03; }), 'a barra do adversário anda');
   for (let i = 0; i < 10; i++) { await reply(bru, i < 6); if (i === 2) await shot(bru, '17-duelo-acerto', 250); await cont(bru); if (i % 3 === 0) { await cont(ana); await reply(ana, true); } } // Ana não pode ficar parada: em 12 s a partida segue sozinha
   await bru.waitForSelector('#jgW:has-text("Esperando Ana")'); await shot(bru, '18-esperando', 1200); await cont(ana); for (let i = 6; i < 10; i++) { await reply(ana, true); await cont(ana); }

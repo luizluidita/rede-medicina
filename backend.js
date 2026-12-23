@@ -267,7 +267,6 @@ const routes = [
     return fixPost(await rpc('create_post', { p: { type, text: fd.get('text') || '', anon: bool('anon'), show_faculty: bool('show_faculty'),
       comments_open: bool('comments_open'), ask: bool('ask'), options: JSON.parse(fd.get('options') || '[]'), quiz: JSON.parse(fd.get('quiz') || '{}'), file: f } }));
   }],
-  ['POST', /^\/quiz-draw$/, (m, b) => rpc('quiz_draw', { p_theme: b.theme || '', p_level: b.level || '', p_kind: b.kind || '', p_from: b.from || '' })],
   ['GET', /^\/quizzes\/(open|ended|mine)$/, async ([, k], b, q) => { const d = await rpc('quiz_list', { p_which: k, p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   // Caso do Dia
   ['GET', /^\/caso$/, () => rpc('caso_home')],
@@ -278,6 +277,9 @@ const routes = [
   ['GET', /^\/game\/calls$/, () => rpc('game_calls')],
   ['POST', /^\/game\/solo$/, (m, b) => rpc('game_solo', { p_theme: b.theme || '', p_level: b.level || '' })],
   ['POST', /^\/game\/master$/, () => rpc('game_master')],
+  ['POST', /^\/game\/skin$/, (m, b) => rpc('game_skin', { p_skin: b.skin || '' })],
+  ['POST', /^\/game\/visible$/, (m, b) => rpc('game_visible', { p_on: !!b.on })],
+  ['POST', /^\/game\/chest\/(\d+)$/, ([, id]) => rpc('game_open', { p_id: +id })],
   ['POST', /^\/game\/challenge$/, (m, b) => rpc('game_challenge', { p_user: b.user_id, p_theme: b.theme || '', p_level: b.level || '' })],
   ['GET', /^\/game\/(\d+)$/, ([, id]) => rpc('game_state', { p_round: +id })],
   ['GET', /^\/game\/(\d+)\/peek$/, ([, id]) => rpc('game_peek', { p_round: +id })],
@@ -334,14 +336,15 @@ const routes = [
   ['POST', /^\/orders\/(\d+)\/review$/, async ([, id], b) => fixListingFull(await rpc('shop_review', { p_order: +id, p_stars: b.stars, p_text: b.text || '' }))],
 
   // Pagamento pelo app, saldo e saque
-  ['POST', /^\/pay\/start$/, (m, b) => payFn({ action: 'start', listing_id: b.listing_id })],
+  ['POST', /^\/pay\/start$/, (m, b) => payFn({ action: 'start', listing_id: b.listing_id, product: b.product })],
   ['POST', /^\/pay\/recheck$/, (m, b) => payFn({ action: 'recheck', payout_id: b.payout_id, hash: b.hash })],
   ['POST', /^\/pay\/ready$/, () => payFn({ action: 'ready' })],
-  ['POST', /^\/pay\/check$/, (m, b) => payFn({ action: 'check', hash: b.hash, listing_id: b.listing_id })],
+  ['POST', /^\/pay\/check$/, (m, b) => payFn({ action: 'check', hash: b.hash, listing_id: b.listing_id, product: b.product })],
   ['GET', /^\/wallet$/, () => rpc('wallet_get')],
   ['POST', /^\/wallet\/payout$/, (m, b) => rpc('wallet_payout', { p: b })],
   ['POST', /^\/wallet\/payouts\/(\d+)\/cancel$/, ([, id]) => rpc('wallet_payout_cancel', { p_id: +id })],
   ['GET', /^\/admin\/wallet$/, () => rpc('admin_wallet')],
+  ['GET', /^\/admin\/app-sales$/, () => rpc('admin_app_sales')],
   ['POST', /^\/admin\/pay-issues\/(\d+)\/done$/, ([, id]) => rpc('admin_pay_issue_done', { p_id: +id })],
   ['POST', /^\/admin\/payouts\/(\d+)\/(processing|paid|rejected)$/, ([, id, a], b) => rpc('admin_payout_set', { p_id: +id, p_action: a, p_note: b.note || '' })],
   ['POST', /^\/admin\/pay-settings$/, (m, b) => rpc('admin_pay_settings', { p: b })],

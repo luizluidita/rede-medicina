@@ -64,13 +64,13 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   S('anunciar mostra a comissão');
   await seller.evaluate(() => { location.hash = 'anunciar'; }); await seller.waitForSelector('#anPr');
   await seller.fill('#anPr', '40'); await seller.dispatchEvent('#anPr', 'input');
-  await seller.waitForFunction(() => /Você recebe 80% \(R\$ 32,00\)/.test(document.querySelector('#anFee').textContent));
+  await seller.waitForFunction(() => /Você recebe 80% \(R\$\s32,00\)/.test(document.querySelector('#anFee').textContent));
   await shot(seller, '7b-anunciar-comissao');
   await seller.evaluate(() => { location.hash = 'feed'; }); await seller.waitForSelector('#s-feed:not([hidden])');
   S('vendedor vê saldo a liberar');
   await seller.evaluate(() => { location.hash = 'loja/vendas'; }); await seller.waitForSelector('#shL .wlr');
-  assert.ok(/R\$ 18,40 a liberar/.test(await seller.textContent('#shL .wlr')), 'venda de R$ 23,00 com 20% de comissão');
-  assert.ok(/você recebe R\$ 18,40/.test(await seller.textContent('#shL')));
+  assert.ok(/R\$\s18,40 a liberar/.test(await seller.textContent('#shL .wlr')), 'venda de R$ 23,00 com 20% de comissão');
+  assert.ok(/você recebe R\$\s18,40/.test(await seller.textContent('#shL')));
   await shot(seller, '8-vendas-saldo');
   await db.query("update wallet_entries set available_at = available_at - 30 * 86400000::bigint");
   S('vendedor pede saque');

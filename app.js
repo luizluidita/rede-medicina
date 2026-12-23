@@ -14,7 +14,7 @@ function rel(ts) {
 }
 // Dinheiro: o banco guarda centavos de real (inteiro). 2550 = R$ 25,50.
 const reais = c => { const n = Math.abs(Math.round(c || 0)); return (c < 0 ? '-' : '') + String(Math.floor(n / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + String(n % 100).padStart(2, '0'); };
-const brl = c => 'R$ ' + reais(c);
+const brl = c => 'R$\u00a0' + reais(c);
 // Texto digitado ("25", "25,5", "1.250,00", "25.50") para centavos; null se não for um valor.
 function cents(v) {
   let t = String(v ?? '').replace(/[^\d.,]/g, '');
@@ -503,7 +503,7 @@ const tuLive = () => { if (ME && !document.hidden && CUR === 'turma' && tu !== '
 setInterval(tuLive, 60000);
 
 // ---------- Jogo de quiz (jogo.js) ----------
-const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
+const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, brl, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
 
 // ---------- Caso do Dia (caso.js) ----------
 const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
@@ -576,56 +576,15 @@ async function rBuscar() {
 }
 
 // ---------- Nova publicação ----------
-// Quiz: "ready" usa uma pergunta sorteada do banco (é só publicar); sem ele, a pessoa escreve a sua no mesmo modelo.
-const newQz = () => ({ ready: true, topic: '', lv: '', bk: '', kind: 'abcd', opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
+// Quiz: a pessoa escreve a pergunta. As do banco só existem no jogo.
+const newQz = () => ({ kind: 'abcd', opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
 const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz() };
-const qzMode = r => { nv.qz.ready = r; rNovo(); };
 const ansK = Q => Q.kind === 'vf' ? 'ansVf' : 'ans';
 // Há quiz escrito e ainda não publicado? (usado por atualizar.js, porque os campos podem estar fora da tela)
 window.M_DRAFT = () => { const Q = nv.qz; return !!(nv.file || Q.explain.trim() || [...nv.opts, ...Q.opts, ...Q.clues].some(x => x.trim())); };
-// Sorteio do banco: { item, swaps, free, bank }. A resposta não vem: só aparece no quiz, quando o tempo acaba.
-let DR = null, QB = null, drN = 0, drErr = false; // QB: quantas perguntas há de cada matéria, nível e tipo
-const topicOf = x => x.topic || 'Variadas';
-const semOf = Q => Q.topic.startsWith('sem:') ? +Q.topic.slice(4) : 0; // "sem:3" = todas as matérias do 3º semestre
-const topicT = Q => semOf(Q) ? `${semOf(Q)}º semestre` : Q.topic;
-const inF = (x, Q, k) => (k === 'topic' || !Q.topic || (semOf(Q) ? x.sem === semOf(Q) : topicOf(x) === Q.topic)) && (k === 'lv' || !Q.lv || x.level === Q.lv) && (k === 'bk' || !Q.bk || x.kind === Q.bk);
-const qzCount = (Q, k, v) => QB.reduce((n, x) => n + (inF(x, Q, k) && (!k || x[k === 'lv' ? 'level' : 'kind'] === v) ? x.n : 0), 0);
-// from vazio só olha a que já está sorteada; 'nova' ou o código da atual pede outra.
-async function loadDraw(from = '') {
-  const n = ++drN, Q = nv.qz, d = await api('POST', '/quiz-draw', { theme: from && Q.topic, level: from && Q.lv, kind: from && Q.bk, from });
-  if (n !== drN || !ME) return; DR = d; drErr = false; QB = d.bank.map(([topic, sem, level, kind, n]) => ({ topic, sem, level, kind, n })); if (nv.type === 'quiz' && nv.qz.ready) rNovo();
-}
-// Matérias agrupadas por semestre, lidas do próprio banco: tema novo aparece sozinho.
-function qzTopicS(Q) {
-  const o = (v, t) => `<option value="${esc(v)}"${Q.topic === v ? ' selected' : ''}>${esc(t)}</option>`, by = (a, b) => a.localeCompare(b);
-  const sems = [...new Set(QB.map(x => x.sem).filter(Boolean))].sort((a, b) => a - b), loose = [...new Set(QB.filter(x => !x.sem).map(topicOf))].sort(by);
-  return `<select id="qzTp" class="${Q.topic ? 'on' : ''}" aria-label="Matéria">${o('', 'Matéria')}${sems.map(n => { const t = [...new Set(QB.filter(x => x.sem === n).map(topicOf))].sort(by);
-    return `<optgroup label="${n}º semestre">${t.length > 1 ? o('sem:' + n, `Tudo do ${n}º semestre`) : ''}${t.map(x => o(x, x)).join('')}</optgroup>`; }).join('')}${loose.length ? `<optgroup label="Outras">${loose.map(x => o(x, x)).join('')}</optgroup>` : ''}</select>`;
-}
-const qzSel = (Q, id, k, name, all, l) => `<select id="${id}" class="${Q[k] ? 'on' : ''}" aria-label="${name}"><option value="">${all}</option>${l.filter(([v]) => qzCount(Q, k, v)).map(([v, t]) => `<option value="${v}"${Q[k] === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-function qzTop(Q) {
-  const bank = Q.ready && DR; if (bank) { if (Q.lv && !qzCount(Q, 'lv', Q.lv)) Q.lv = ''; if (Q.bk && !qzCount(Q, 'bk', Q.bk)) Q.bk = ''; } // a matéria nova não tem esse nível ou tipo
-  const n = bank ? qzCount(Q) : 0;
-  return `<div class="seg"><button type="button" class="${Q.ready ? 'on' : ''}" data-a="qzReady" aria-pressed="${Q.ready}">Banco de perguntas</button><button type="button" class="${Q.ready ? '' : 'on'}" data-a="qzOwn" aria-pressed="${!Q.ready}">Escrever a minha</button></div>`
-    + (bank ? `<div class="shf qz-s">${qzTopicS(Q)}${qzSel(Q, 'qzLvF', 'lv', 'Nível', 'Nível', Object.entries(LV))}${qzSel(Q, 'qzBk', 'bk', 'Tipo', 'Tipo', QK)}</div>${DR.item ? '' : `<span class="lbl" id="qzNum">${n === 1 ? '1 pergunta' : fmt(n) + ' perguntas'}</span>`}` : '')
-    + (Q.ready ? '' : '<div class="qz-k">' + QK.map(([k, n]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${n}</button>`).join('') + '</div>');
-}
+const qzTop = Q => '<div class="qz-k">' + QK.map(([k, n]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${n}</button>`).join('') + '</div>';
 const qzTime = Q => `<div class="qz-n"><span class="lbl">Tempo para responder</span>${[[1, '1 hora'], [6, '6 horas'], [24, '24 horas']].map(([h, l]) => `<button type="button" class="chip ${Q.hours === h ? 'on' : ''}" data-a="qzH" data-h="${h}" aria-pressed="${Q.hours === h}">${l}</button>`).join('')}</div>`;
 function qzBody(Q) {
-  if (Q.ready) {
-    if (!DR) {
-      if (!drErr) { loadDraw().catch(() => { drErr = true; if (ME && nv.type === 'quiz' && nv.qz.ready) rNovo(); }); return '<span class="ldr" aria-label="Carregando"></span>'; }
-      return `<div class="empty"><b>Não foi possível abrir o banco de perguntas</b><button type="button" class="btn gh sm" data-a="qzRetry">Tentar de novo</button></div>`;
-    }
-    const it = DR.item, left = DR.swaps;
-    if (!it) return DR.free || left ? `<p class="mut">Escolha a matéria e o nível, ou deixe tudo misturado. Você publica sem ver a resposta. As difíceis ficam só no jogo.</p><button type="button" class="btn w" data-a="qzNext" data-k="nova">${ic('refresh', 18)}Sortear pergunta${DR.free ? '' : ` (usa 1 de ${left} ${left === 1 ? 'troca' : 'trocas'})`}</button>`
-      : `<div class="empty"><b>Você já sorteou tudo de hoje</b><p>Amanhã tem mais. Enquanto isso, que tal criar uma pergunta?</p><button type="button" class="btn gh sm" data-a="qzOwn">Escrever a minha</button></div>`;
-    const off = !inF({ ...it }, Q);
-    return `<div class="qz-c">${qzTag(it.kind, it.level)}${it.kind === 'pistas' ? clueH(lines(it.text), 9) : `<div class="pt">${esc(it.text)}</div>`}${it.img ? `<img class="ph-img qz-i" src="${esc(it.img)}" alt="Imagem do quiz">` : ''}<div class="qz"><div class="qz-o">${it.options.map((o, i) => `<div class="po r">${it.kind === 'vf' ? '' : `<b class="qz-l">${ltr(i)}</b>`}<span>${esc(o)}</span></div>`).join('')}</div><small>A resposta aparece quando o tempo acabar, para você também.</small></div></div>
-      <div class="qz-w2"><button type="button" class="btn gh" data-a="qzNext" data-k="${it.ref}" ${left ? '' : 'disabled'}>${ic('refresh', 18)}Trocar pergunta</button><small role="status">${left ? `${off ? 'Esta não é do filtro escolhido. Trocar sorteia uma que é. ' : ''}${left === 1 ? 'Resta 1 troca hoje.' : `Restam ${left} trocas hoje.`}` : 'Sem trocas por hoje. Amanhã tem mais.'}</small></div>
-      ${qzTime(Q)}
-      <button type="button" class="btn w" data-a="pub" id="qzP">Publicar este quiz</button>`;
-  }
   const an = Q[ansK(Q)], mark = i => `<button type="button" class="qz-ok ${an === i ? 'on' : ''}" data-a="qzAns" data-i="${i}" aria-pressed="${an === i}" aria-label="Marcar ${Q.kind === 'vf' ? ['Verdadeiro', 'Falso'][i] : 'a alternativa ' + ltr(i)} como certa">${ic('check', 18)}</button>`;
   let h = '';
   if (Q.kind === 'foto') h += `<label class="drop">${nv.preview ? `<img src="${nv.preview}" alt="Prévia da foto">` : ic('image', 32)}<span>${nv.preview ? 'Toque para trocar a foto' : 'Toque para escolher uma foto'}</span><small>Nunca publique foto de paciente.</small><input type="file" id="nvImg" accept="image/jpeg,image/png,image/webp,image/gif"></label>`;
@@ -639,28 +598,22 @@ function qzBody(Q) {
 // Confere e monta o quiz para enviar. Devolve a mensagem do que falta, se faltar.
 async function quizData(fd) {
   const Q = nv.qz; let o, text, z, f = null;
-  if (Q.ready) {
-    const it = DR && DR.item; if (!it) return 'Sorteie uma pergunta primeiro.';
-    o = []; text = ''; z = { kind: it.kind, ref: it.ref }; // o banco completa com o texto, as alternativas e a resposta
-    if (it.img) { const r = await fetch(it.img).catch(() => null); if (!r || !r.ok) return 'Não foi possível carregar a imagem. Confira sua internet e tente de novo.'; f = new File([await r.blob()], 'quiz.webp', { type: 'image/webp' }); }
-  } else {
-    const vf = Q.kind === 'vf', all = vf ? ['Verdadeiro', 'Falso'] : Q.opts.map(s => s.trim()), keep = all.map((s, i) => i).filter(i => all[i]);
-    o = keep.map(i => all[i]); text = Q.kind === 'pistas' ? Q.clues.map(s => s.trim()).filter(Boolean).join('\n') : $('#txt').value.trim();
-    if (Q.kind === 'foto' && !nv.file) return 'Escolha uma foto.';
-    if (Q.kind === 'foto' && !text) text = 'Que estrutura é essa?';
-    if (!text) return Q.kind === 'pistas' ? 'Escreva pelo menos uma pista.' : 'Escreva a pergunta.';
-    if (o.length < 2) return 'Escreva pelo menos 2 alternativas.';
-    const an = Q[ansK(Q)]; if (an === null || !all[an]) return 'Toque no círculo da resposta certa.';
-    z = { kind: Q.kind, level: Q.level, answer: keep.indexOf(an), explain: Q.explain.trim() };
-    if (Q.kind === 'foto') f = nv.file;
-  }
+  const vf = Q.kind === 'vf', all = vf ? ['Verdadeiro', 'Falso'] : Q.opts.map(s => s.trim()), keep = all.map((s, i) => i).filter(i => all[i]);
+  o = keep.map(i => all[i]); text = Q.kind === 'pistas' ? Q.clues.map(s => s.trim()).filter(Boolean).join('\n') : $('#txt').value.trim();
+  if (Q.kind === 'foto' && !nv.file) return 'Escolha uma foto.';
+  if (Q.kind === 'foto' && !text) text = 'Que estrutura é essa?';
+  if (!text) return Q.kind === 'pistas' ? 'Escreva pelo menos uma pista.' : 'Escreva a pergunta.';
+  if (o.length < 2) return 'Escreva pelo menos 2 alternativas.';
+  const an = Q[ansK(Q)]; if (an === null || !all[an]) return 'Toque no círculo da resposta certa.';
+  z = { kind: Q.kind, level: Q.level, answer: keep.indexOf(an), explain: Q.explain.trim() };
+  if (Q.kind === 'foto') f = nv.file;
   z.hours = Q.hours;
   fd.set('text', text); fd.append('options', JSON.stringify(o)); fd.append('quiz', JSON.stringify(z)); if (f) fd.append('file', f);
   return '';
 }
 const TY = [['text', 'Texto', 'text'], ['photo', 'Foto', 'image'], ['file', 'Arquivo', 'file'], ['poll', 'Enquete', 'poll'], ['quiz', 'Quiz', 'help']];
 let askGo = false; // só o botão Perguntar abre a tela no modo pergunta
-function rNovoIn() { if (nv.type === 'ask' && !askGo) nv.type = 'text'; askGo = false; DR = null; drErr = false; rNovo(); }
+function rNovoIn() { if (nv.type === 'ask' && !askGo) nv.type = 'text'; askGo = false; rNovo(); }
 function rNovo() {
   const fe = document.activeElement, fk = fe && fe.closest('#types, #qzK, #extra') && fe.dataset.a ? `.nv [data-a="${fe.dataset.a}"]${fe.dataset.k !== undefined ? `[data-k="${fe.dataset.k}"]` : fe.dataset.i !== undefined ? `[data-i="${fe.dataset.i}"]` : ''}` : '';
   $('#types').innerHTML = TY.map(t => `<button type="button" class="${nv.type === t[0] ? 'on' : ''}" data-a="ty" data-k="${t[0]}" aria-pressed="${nv.type === t[0]}">${ic(t[2])}${t[1]}</button>`).join('');
@@ -668,7 +621,7 @@ function rNovo() {
   $('#types').hidden = $('#cmRow').hidden = ask; $('#nvH').textContent = ask ? 'Pergunte a um veterano' : 'Nova publicação';
   $('#txtL').textContent = ask ? 'Sua pergunta' : nv.type === 'poll' ? 'Pergunta da enquete' : Q ? (Q.kind === 'vf' ? 'Afirmação' : 'Pergunta') : 'Texto';
   $('#txt').placeholder = ask ? 'Ex.: Como vocês estudaram para a prova de Anatomia?' : !Q ? 'Escreva aqui…' : Q.kind === 'vf' ? 'Ex.: O baço fica do lado esquerdo.' : Q.kind === 'foto' ? 'Que estrutura é essa?' : 'Ex.: Qual nervo inerva o diafragma?';
-  $('#txt').parentElement.hidden = !!Q && (Q.ready || Q.kind === 'pistas');
+  $('#txt').parentElement.hidden = !!Q && Q.kind === 'pistas';
   $('#prev').parentElement.hidden = !!Q;
   $('#qzK').hidden = !Q; $('#qzK').innerHTML = Q ? qzTop(Q) : '';
   let x = '';
@@ -689,7 +642,7 @@ function rPrev() {
   const w = whoH(an ? { anon: 1, anon_faculty: sf ? ME.faculty : '' } : { author: ME });
   $('#prev').innerHTML = `<div class="ph">${w.img}<div class="pm"><div class="pn">${w.name}</div><div class="ps">${w.sub} · agora</div></div></div>`;
 }
-function resetNovo() { DR = null; drN++; drErr = false; $('#txt').value = ''; nv.type = 'text'; nv.file = null; nv.preview = ''; nv.opts = ['', '']; nv.qz = newQz(); $('#anon').checked = false; $('#cmOk').checked = true; $('#showFac').checked = true; }
+function resetNovo() { $('#txt').value = ''; nv.type = 'text'; nv.file = null; nv.preview = ''; nv.opts = ['', '']; nv.qz = newQz(); $('#anon').checked = false; $('#cmOk').checked = true; $('#showFac').checked = true; }
 async function publish() {
   const fd = new FormData(), ask = nv.type === 'ask';
   fd.append('type', ask ? 'text' : nv.type); if (ask) fd.append('ask', '1'); fd.append('text', $('#txt').value.trim());
@@ -698,16 +651,14 @@ async function publish() {
   if (nv.type === 'poll') fd.append('options', JSON.stringify(nv.opts.map(s => s.trim()).filter(Boolean)));
   if ((nv.type === 'photo' || nv.type === 'file') && nv.file) fd.append('file', nv.file);
   const b = $('#pubB'); if (b.disabled) return; b.disabled = true; b.textContent = 'Enviando…';
-  const big = $('#qzP'), box = document.querySelector('.nv'), quiz = nv.type === 'quiz', an = $('#anon').checked;
-  const bank = quiz && nv.qz.ready; // pergunta sorteada do banco
-  box.inert = true; if (big) { big.disabled = true; big.textContent = 'Enviando…'; } // nada muda na tela até o envio terminar
+  const box = document.querySelector('.nv'), quiz = nv.type === 'quiz', an = $('#anon').checked;
+  box.inert = true; // nada muda na tela até o envio terminar
   try {
     if (quiz) { const miss = await quizData(fd); if (miss) { toast(miss); return; } }
     await api('POST', '/posts', fd);
-    const own = { t: $('#txt').value, opts: nv.opts, qz: nv.qz }; resetNovo();
-    if (bank) { $('#txt').value = own.t; nv.opts = own.opts; nv.qz = Object.assign(own.qz, { topic: '', lv: '', bk: '', hours: 24 }); } // o que a pessoa já tinha escrito continua lá
+    resetNovo();
     feedLoaded = false; SCRL.delete('#feed'); if (quiz) { pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil', true); } else if (ask) { vt = 'mine'; $('#vq').value = ''; go('veteranos', true); } else go('feed'); toast(ask ? 'Pergunta publicada. A aba Veteranos avisa quando responderem.' : quiz ? 'Quiz publicado. Os outros respondem em Comunidade > Quizzes' : an ? 'Publicado como anônimo' : 'Publicado');
-  } catch (e) { fail(e); if (bank && /sorteada/.test(e.message)) { DR = null; rNovo(); } } finally { box.inert = false; b.disabled = false; b.textContent = 'Publicar'; if (big) { big.disabled = false; big.textContent = 'Publicar este quiz'; } }
+  } catch (e) { fail(e); } finally { box.inert = false; b.disabled = false; b.textContent = 'Publicar'; }
 }
 
 // ---------- Chat ----------
@@ -1057,7 +1008,7 @@ function rCfg() {
   const isMod = ME.role === 'mod' || ME.role === 'admin';
   const S = [
     ['Sua conta', [['user', 'Editar perfil', '', '#editar'], ['key', 'Senha e segurança', '', '#senha']]],
-    ['Como você usa', [['bookmark', 'Salvos', '', 'saved'], ['users', 'Buscar estudantes', '', '#buscar']]],
+    ['Como você usa', [['bookmark', 'Salvos', '', 'saved'], ['users', 'Buscar estudantes', '', '#buscar'], ['trophy', 'Aparecer no ranking do quiz', '', 'jgVis']]],
     ['Materiais de estudo', [['bag', 'Minhas compras', NEWS.shop_released ? 'Novo' : '', '#loja/compras'], ['star', 'Minhas vendas', NEWS.shop_orders ? `${NEWS.shop_orders} ${NEWS.shop_orders === 1 ? 'pedido' : 'pedidos'}` : NEWS.shop_sold ? `${NEWS.shop_sold} ${NEWS.shop_sold === 1 ? 'venda nova' : 'vendas novas'}` : '', '#loja/vendas'], ['wallet', 'Saldo e saques', NEWS.wallet_news ? 'Novo' : '', '#carteira'], ['plusq', 'Anunciar material', '', '#anunciar']]],
     ['Verificação', [['star', ME.verified ? 'Perfil verificado' : 'Pedir selo de verificado', ME.verified ? '✓' : ME.verify_status === 'pending' ? 'Em análise' : '', '#selo']]],
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
@@ -1106,8 +1057,8 @@ async function rAdmin() {
         <p class="mut" style="font-size:14px" id="lwho${l.id}">Vendedor: ${l.anon ? 'Anônimo' : '@' + esc(l.seller.username)}</p>
         <div class="ad-b">${l.anon && isAdmin ? `<button class="btn gh sm" data-a="lReveal" data-id="${l.id}">Ver vendedor real</button>` : ''}${l.hidden ? '' : `<button class="btn gh sm" data-a="lMod" data-k="hide" data-id="${l.id}">Ocultar</button>`}<button class="btn gh sm" data-a="lMod" data-k="restore" data-id="${l.id}">${l.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="lMod" data-k="remove" data-id="${l.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia de material', 'Tudo em ordem na loja.', 'bag');
     } else if (at === 'pag') {
-      const d = await api('GET', '/admin/wallet'); if (n !== adReq) return;
-      C.innerHTML = admPayH(d);
+      const [d, x] = await Promise.all([api('GET', '/admin/wallet'), api('GET', '/admin/app-sales').catch(() => null)]); if (n !== adReq) return;
+      C.innerHTML = admPayH(d) + admAppH(x);
     } else if (at === 'selos') {
       const l = await api('GET', '/admin/verifications'); if (n !== adReq) return;
       C.innerHTML = `<p class="hint" style="padding:0 16px 10px">Confira os documentos que chegaram em ${esc(CFG.verifyEmail)} antes de liberar.</p>` + (l.length ? l.map(u => `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}</b><small>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''} · ${esc(u.email)}</small><small>Pedido ${rel(u.requested_at)}</small></div></div><div class="ad-b"><button class="btn sm" data-a="ok" data-id="${u.id}">Liberar selo</button><button class="btn gh sm" data-a="no" data-id="${u.id}">Recusar</button></div></div>`).join('') : empty('Nenhum pedido de selo pendente'));
@@ -1305,29 +1256,33 @@ function rPay(hash) {
   $('#pyC').innerHTML = `<div class="seal"><span class="ldr"></span><h3>Confirmando seu pagamento…</h3><p class="mut">Isso leva só alguns segundos.</p></div>`;
   pyCheck(hash, 0);
 }
+// Produtos do próprio app (supabase/produtos.sql): para onde ir depois de pagar.
+const APPPROD = {
+  rodadas_10: { to: 'jogo', ic: 'play', see: 'Jogar', where: 'Suas 10 rodadas extras já estão no jogo e não vencem.' },
+};
 async function pyCheck(hash, n) {
   clearTimeout(pyT);
   let st;
   try { st = await api('POST', '/pay/check', { hash }); }
   catch (e) { if (CUR === 'pagamento') $('#pyC').innerHTML = empty('Não foi possível confirmar', esc(e.message), 'card', `<button class="btn gh sm" data-a="payChk" data-k="${esc(hash)}">Tentar de novo</button>`); return; }
   if (CUR !== 'pagamento') return;
-  const go = `<a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Ver o material</a>`;
+  const pd = APPPROD[st.product], to = pd ? pd.to : 'material/' + st.listing_id, go = `<a class="btn w" href="#${to}">${ic(pd ? pd.ic : 'bag', 18)}${pd ? pd.see : 'Ver o material'}</a>`;
   const open = st.status === 'waiting' || st.status === 'cancelled'; // link cancelado aqui ainda pode ter sido pago lá
   if (st.status === 'paid') {
     shLoaded = false; convsLoaded = false; ping(); buzz();
-    $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${brl(st.amount)} pagos. Seu acesso já está liberado e fica guardado em Materiais > Compras.</p></div>${go}`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${brl(st.amount)} pagos. ${pd ? pd.where : 'Seu acesso já está liberado e fica guardado em Materiais > Compras.'}</p></div>${go}`;
   } else if (st.status === 'waiting' && n < (st.state === 'none' || st.state === 'rejected' ? 2 : 5)) {
     pyT = setTimeout(() => pyCheck(hash, n + 1), 4000);
   } else if (st.status === 'waiting' && (st.state === 'none' || st.state === 'rejected')) {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>${st.state === 'none' ? 'Pagamento não concluído' : 'Pagamento não aprovado'}</h3><p class="mut">${st.state === 'none' ? 'O Mercado Pago ainda não recebeu nenhum pagamento. Se você acabou de pagar, verifique de novo em instantes.' : 'O Mercado Pago não aprovou o pagamento e nada foi cobrado. Tente de novo com Pix ou outro cartão.'}</p></div><a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Voltar ao material</a><button class="btn gh w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button>`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>${st.state === 'none' ? 'Pagamento não concluído' : 'Pagamento não aprovado'}</h3><p class="mut">${st.state === 'none' ? 'O Mercado Pago ainda não recebeu nenhum pagamento. Se você acabou de pagar, verifique de novo em instantes.' : 'O Mercado Pago não aprovou o pagamento e nada foi cobrado. Tente de novo com Pix ou outro cartão.'}</p></div><a class="btn w" href="#${to}">${ic('back', 18)}Voltar e tentar de novo</a><button class="btn gh w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button>`;
   } else if (open && (st.state === 'paid' || st.state === 'dispute')) {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento em conferência</h3><p class="mut">O Mercado Pago recebeu um pagamento, mas ele não pôde ser liberado sozinho. A administração vai conferir.</p></div>${go}`;
   } else if (st.status === 'reversed' || (open && st.state === 'refunded')) {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('refresh', 32)}</span><h3>Pagamento devolvido</h3><p class="mut">O valor foi devolvido pelo Mercado Pago. Para ter acesso, é só comprar de novo.</p></div>${go}`;
   } else if (st.status === 'waiting' || (open && st.state === 'pending')) {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (no cartão em análise, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#material/${st.listing_id}">Voltar ao material</a>`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (no cartão em análise, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#${to}">Voltar</a>`;
   } else if (st.status === 'duplicate') {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento recebido, mas não liberado</h3><p class="mut">Este material já estava pago por você ou saiu do ar. A administração vai devolver o valor pelo Mercado Pago.</p></div>${go}`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento recebido, mas não liberado</h3><p class="mut">Você já tinha pago por isto, ou o material saiu do ar. A administração vai devolver o valor pelo Mercado Pago.</p></div>${go}`;
   } else {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>Pagamento não concluído</h3><p class="mut">Nada foi cobrado. Você pode tentar de novo quando quiser.</p></div>${go}`;
   }
@@ -1406,6 +1361,8 @@ function admPayH(d) {
     ${done.length ? `<h4 class="sh4">Saques resolvidos</h4><ul class="ol">${done.map(p => { const st = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${esc(p.user.name)} · ${brl(p.amount)}</b><small>${PO_M[p.method]} · ${rel(p.done_at || p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${st[0]}">${st[1]}</span></li>`; }).join('')}</ul>` : ''}
     ${d.payments.length ? `<h4 class="sh4">Últimos pagamentos</h4><ul class="ol">${d.payments.map(y => `<li class="wle"><span class="wli ${y.status === 'paid' ? '' : 'neg'}">${ic('card', 18)}</span><div><b>${esc(y.title)}</b><small>${rel(y.paid_at || y.created_at)}${y.method ? ' · ' + esc(y.method) : ''}${y.status === 'reversed' ? ' · estornado' : y.status === 'duplicate' ? ' · para devolver' : ''}</small></div><strong>${brl(y.amount)}<small>app ${brl(y.fee)}</small></strong></li>`).join('')}</ul>` : ''}`;
 }
+// O que o próprio app vende (supabase/produtos.sql).
+const admAppH = x => (!x || !x.products.length ? '' : `<h4 class="sh4">Vendas do app</h4><ul class="ol">${x.products.map(p => `<li class="wle"><span class="wli">${ic('school', 18)}</span><div><b>${esc(p.title)}</b><small>${brl(p.price)}${p.active ? '' : ' · fora de venda'}</small></div><strong>${brl(p.gross)}<small>${p.sales} ${p.sales === 1 ? 'venda' : 'vendas'}</small></strong></li>`).join('')}</ul>${x.refund.map(s => `<p class="err" style="margin:0 16px 10px">Devolva ${brl(s.amount)} pelo painel do Mercado Pago (pago duas vezes). Pedido ${esc(s.hash)}</p>`).join('')}`);
 async function apSave() {
   const fv = $('#apFee').value.trim(), hv = $('#apHold').value.trim(), mv = $('#apMin').value.trim();
   if (!/^\d{1,2}$/.test(fv)) throw new Error('A comissão precisa ser um número inteiro de 0 a 50 (sem vírgula).');
@@ -1738,16 +1695,13 @@ document.addEventListener('click', e => {
   case 'addopt': nv.opts.push(''); rNovo(); break;
   case 'qzK': nv.qz.kind = b.dataset.k; rNovo(); break;
   case 'qzH': nv.qz.hours = +b.dataset.h; document.querySelectorAll('[data-a="qzH"]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
-  case 'qzNext': act(async () => { await loadDraw(b.dataset.k); const f = document.querySelector('[data-a="qzNext"]:not(:disabled), #qzP'); if (f) f.focus({ preventScroll: true }); }, b); break;
-  case 'qzRetry': drErr = false; rNovo(); break;
-  case 'qzOwn': qzMode(false); break;
-  case 'qzReady': qzMode(true); break;
   case 'qzAns': nv.qz[ansK(nv.qz)] = +b.dataset.i; document.querySelectorAll('.qz-ok').forEach(x => { const on = +x.dataset.i === +b.dataset.i; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
   case 'qzLv': nv.qz.level = nv.qz.level === b.dataset.k ? '' : b.dataset.k; rNovo(); break;
   case 'pub': publish(); break;
   case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;
   case 'pubQz': e.preventDefault(); if (nv.type !== 'quiz') { nv.type = 'quiz'; nv.file = null; nv.preview = ''; } go('novo'); break;
   case 'goQz': SCRL.delete('#quizzes'); go('quizzes'); break;
+  case 'jgVis': if (JG) JG.vis(); break;
   case 'saved': pfTab = 's'; $('#pfC').dataset.u = ''; go('perfil'); break;
   case 'share': { const u = BASE + '#perfil/' + (pfUser ? pfUser.id : ME.id); (navigator.share ? navigator.share({ url: u }) : copy(u, 'Link do perfil copiado')).catch(() => {}); break; }
   case 'saveProf': saveProf(); break;
@@ -1860,7 +1814,6 @@ $('#nav').addEventListener('click', e => {
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.msg[data-a]')) { e.preventDefault(); e.target.click(); } });
 
 document.addEventListener('change', e => {
-  if (['qzTp', 'qzLvF', 'qzBk'].includes(e.target.id)) { const id = e.target.id; nv.qz[{ qzTp: 'topic', qzLvF: 'lv', qzBk: 'bk' }[id]] = e.target.value; rNovo(); const f = $('#' + id); if (f) f.focus({ preventScroll: true }); return; }
   const t = e.target;
   if (t.id === 'anon') $('#cmOk').checked = !t.checked;
   if (['anon', 'showFac', 'cmOk'].includes(t.id)) rPrev();

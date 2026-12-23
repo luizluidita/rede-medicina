@@ -337,14 +337,15 @@ const routes = [
   ['POST', /^\/orders\/(\d+)\/review$/, async ([, id], b) => fixListingFull(await rpc('shop_review', { p_order: +id, p_stars: b.stars, p_text: b.text || '' }))],
 
   // Pagamento pelo app, saldo e saque
-  ['POST', /^\/pay\/start$/, (m, b) => payFn({ action: 'start', listing_id: b.listing_id })],
+  ['POST', /^\/pay\/start$/, (m, b) => payFn({ action: 'start', listing_id: b.listing_id, product: b.product })],
   ['POST', /^\/pay\/recheck$/, (m, b) => payFn({ action: 'recheck', payout_id: b.payout_id, hash: b.hash })],
   ['POST', /^\/pay\/ready$/, () => payFn({ action: 'ready' })],
-  ['POST', /^\/pay\/check$/, (m, b) => payFn({ action: 'check', hash: b.hash, listing_id: b.listing_id })],
+  ['POST', /^\/pay\/check$/, (m, b) => payFn({ action: 'check', hash: b.hash, listing_id: b.listing_id, product: b.product })],
   ['GET', /^\/wallet$/, () => rpc('wallet_get')],
   ['POST', /^\/wallet\/payout$/, (m, b) => rpc('wallet_payout', { p: b })],
   ['POST', /^\/wallet\/payouts\/(\d+)\/cancel$/, ([, id]) => rpc('wallet_payout_cancel', { p_id: +id })],
   ['GET', /^\/admin\/wallet$/, () => rpc('admin_wallet')],
+  ['GET', /^\/admin\/app-sales$/, () => rpc('admin_app_sales')],
   ['POST', /^\/admin\/pay-issues\/(\d+)\/done$/, ([, id]) => rpc('admin_pay_issue_done', { p_id: +id })],
   ['POST', /^\/admin\/payouts\/(\d+)\/(processing|paid|rejected)$/, ([, id, a], b) => rpc('admin_payout_set', { p_id: +id, p_action: a, p_note: b.note || '' })],
   ['POST', /^\/admin\/pay-settings$/, (m, b) => rpc('admin_pay_settings', { p: b })],

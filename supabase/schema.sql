@@ -2438,7 +2438,7 @@ create or replace function public._game_cfg() returns jsonb language sql immutab
   "size": {"": 10, "facil": 10, "media": 15, "dificil": 20}, "size_one": 10, "size_min": 5, "hard_in_all": 3,
   "master": {"media": 10, "dificil": 20, "min": 15, "miss": 3, "day": 3, "level": 4},
   "rest_days": 30, "club_days": 7, "pair_day": 3, "swaps": 3, "free": 3, "day_max": 100,
-  "rounds": [[5, 1], [4, 2], [1, 3]], "xp_max": 150,
+  "rounds": [[5, 1], [4, 2], [1, 3]], "shop": 10, "xp_max": 150,
   "fichas": {"max": 5, "open": 3},
   "chest": {"base": 0.35, "podium": 0.7, "full": 0.5, "fichas": 4, "extra": 3, "week": 3, "goal": 0.8, "xp": 30, "lives": 2},
   "prizes": [["rodada", 45], ["ficha", 20], ["rodada2", 10], ["vida", 10], ["tema", 15]],
@@ -2555,6 +2555,24 @@ begin
   if v in ('lucky','goal') then insert into game_chests(user_id, kind, round_id, created_at) values (p.user_id, v, r.id, _now()); end if;
   update game_players set chest = v where round_id = r.id and user_id = p.user_id;
 end $$;
+-- Rodadas à venda (supabase/rodadas.sql). Vazio = o app não oferece nada. Só o que dá para comprar agora aparece.
+create or replace function public._game_shop() returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if to_regclass('public.app_products') is null or to_regprocedure('public._app_sales_on()') is null then return null; end if;
+  return (select jsonb_build_object('product', key, 'price', price, 'n', _game_n('shop')) from app_products where key = 'rodadas_10' and active and _app_sales_on());
+end $$;
+-- Materiais da loja da matéria em que a pessoa mais errou na rodada (2 erros ou mais, e pelo menos metade). Até 2, só se houver.
+create or replace function public._game_mats(r public.game_rounds, p_user uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  with s as (
+    select lower(btrim(v.t)) t, count(*) filter (where not a.ok) miss, count(*) n
+    from game_answers a join game_questions q on q.id = r.qs->a.pos->>'id' cross join lateral (values (case when q.topic = '' then q.subject else q.topic end)) v(t)
+    where a.round_id = r.id and a.user_id = p_user and v.t <> '' group by 1
+  ), w as (select * from s where miss >= 2 and miss * 2 >= n order by miss desc, n, t limit 1)
+  select coalesce(jsonb_agg(to_jsonb(x)), '[]') from (
+    select l.id, l.title, l.price, btrim(l.subject) as subject from w join listings l on lower(btrim(l.subject)) = w.t
+    where l.user_id <> p_user and _listing_open(l) and not exists (select 1 from orders o where o.listing_id = l.id and o.buyer_id = p_user and o.status = 'released')
+    order by l.created_at desc, l.id desc limit 2) x
+$$;
 -- A carteira como a tela mostra.
 create or replace function public._game_purse(p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare w game_wallets := _game_wallet(p_user);
@@ -2915,7 +2933,8 @@ begin
       'review', '[]'::jsonb, -- app antigo espera a lista; o gabarito da rodada não é mais enviado
       'rematch', (select x.id from game_rounds x where x.rematch_of = r.id and x.status in ('wait','live')),
       'chest', p.chest, 'chest_id', (select id from game_chests where round_id = r.id and user_id = me.id and opened_at is null), 'wallet', _game_purse(me.id),
-      'would', case when p.counted and (select hidden from game_stats where user_id = me.id) then _game_place(me.id, null) end);
+      'would', case when p.counted and (select hidden from game_stats where user_id = me.id) then _game_place(me.id, null) end,
+      'mats', case when r.kind = 'solo' and not p.quit then _game_mats(r, me.id) else '[]' end);
   end if;
   return out;
 end $$;
@@ -2942,7 +2961,7 @@ begin
         jsonb_build_object('facil', count(f.id) filter (where q.level = 'facil'), 'media', count(f.id) filter (where q.level = 'media'), 'dificil', count(f.id) filter (where q.level = 'dificil')) r
       from game_questions q left join _game_rested(array[me.id]) f(id) on f.id = q.id cross join lateral (values ('', 0), ('sem:' || q.sem, 1), (case when q.topic = '' then 'Variadas' else q.topic end, case when q.topic = '' then 3 else 2 end)) t(k, o)
       where q.active and t.k is not null group by t.k, t.o) x where n >= _game_n('size_min')),
-    'wallet', _game_purse(me.id), 'shop', null, -- shop: venda de rodadas (vazio = o app não mostra nada)
+    'wallet', _game_purse(me.id), 'shop', _game_shop(),
     'hidden', hid, 'would', case when hid then _game_place(me.id, null) end, -- só a própria pessoa recebe
     'master', jsonb_build_object('level', _game_n('master', 'level'), 'left', _game_master_left(me.id)),
     'solo', (select jsonb_build_object('id', g.id, 'master', g.level = 'mestre', 'pos', p.pos, 'n', g.n, 'theme_name', _game_theme_name(g.theme, g.level)) from game_rounds g join game_players p on p.round_id = g.id where p.user_id = me.id and g.kind = 'solo' and g.status = 'live' order by g.id desc limit 1),
@@ -3270,6 +3289,7 @@ begin
     if left(f.proname, 1) = '_' then execute format('revoke all on function %s from authenticated', f.sig);
     else execute format('grant execute on function %s to authenticated', f.sig); end if;
   end loop;
+  if to_regprocedure('public.caso_preview()') is not null then grant execute on function public.caso_preview() to anon; end if; -- Caso do Dia: link aberto sem conta
 end $$;
 -- _visible é usada dentro de funções do próprio dono; nada mais precisa ser exposto.
 -- A Edge Function "pagamento" usa a chave secreta (papel service_role) para chamar as funções _pay_*.

@@ -503,7 +503,7 @@ const tuLive = () => { if (ME && !document.hidden && CUR === 'turma' && tu !== '
 setInterval(tuLive, 60000);
 
 // ---------- Jogo de quiz (jogo.js) ----------
-const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
+const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, brl, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
 
 // ---------- Caso do Dia (caso.js) ----------
 const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
@@ -1106,8 +1106,8 @@ async function rAdmin() {
         <p class="mut" style="font-size:14px" id="lwho${l.id}">Vendedor: ${l.anon ? 'Anônimo' : '@' + esc(l.seller.username)}</p>
         <div class="ad-b">${l.anon && isAdmin ? `<button class="btn gh sm" data-a="lReveal" data-id="${l.id}">Ver vendedor real</button>` : ''}${l.hidden ? '' : `<button class="btn gh sm" data-a="lMod" data-k="hide" data-id="${l.id}">Ocultar</button>`}<button class="btn gh sm" data-a="lMod" data-k="restore" data-id="${l.id}">${l.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="lMod" data-k="remove" data-id="${l.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia de material', 'Tudo em ordem na loja.', 'bag');
     } else if (at === 'pag') {
-      const d = await api('GET', '/admin/wallet'); if (n !== adReq) return;
-      C.innerHTML = admPayH(d);
+      const [d, x] = await Promise.all([api('GET', '/admin/wallet'), api('GET', '/admin/app-sales').catch(() => null)]); if (n !== adReq) return;
+      C.innerHTML = admPayH(d) + admAppH(x);
     } else if (at === 'selos') {
       const l = await api('GET', '/admin/verifications'); if (n !== adReq) return;
       C.innerHTML = `<p class="hint" style="padding:0 16px 10px">Confira os documentos que chegaram em ${esc(CFG.verifyEmail)} antes de liberar.</p>` + (l.length ? l.map(u => `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}</b><small>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''} · ${esc(u.email)}</small><small>Pedido ${rel(u.requested_at)}</small></div></div><div class="ad-b"><button class="btn sm" data-a="ok" data-id="${u.id}">Liberar selo</button><button class="btn gh sm" data-a="no" data-id="${u.id}">Recusar</button></div></div>`).join('') : empty('Nenhum pedido de selo pendente'));
@@ -1305,29 +1305,33 @@ function rPay(hash) {
   $('#pyC').innerHTML = `<div class="seal"><span class="ldr"></span><h3>Confirmando seu pagamento…</h3><p class="mut">Isso leva só alguns segundos.</p></div>`;
   pyCheck(hash, 0);
 }
+// Produtos do próprio app (supabase/produtos.sql): para onde ir depois de pagar.
+const APPPROD = {
+  rodadas_10: { to: 'jogo', ic: 'play', see: 'Jogar', where: 'Suas 10 rodadas extras já estão no jogo e não vencem.' },
+};
 async function pyCheck(hash, n) {
   clearTimeout(pyT);
   let st;
   try { st = await api('POST', '/pay/check', { hash }); }
   catch (e) { if (CUR === 'pagamento') $('#pyC').innerHTML = empty('Não foi possível confirmar', esc(e.message), 'card', `<button class="btn gh sm" data-a="payChk" data-k="${esc(hash)}">Tentar de novo</button>`); return; }
   if (CUR !== 'pagamento') return;
-  const go = `<a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Ver o material</a>`;
+  const pd = APPPROD[st.product], to = pd ? pd.to : 'material/' + st.listing_id, go = `<a class="btn w" href="#${to}">${ic(pd ? pd.ic : 'bag', 18)}${pd ? pd.see : 'Ver o material'}</a>`;
   const open = st.status === 'waiting' || st.status === 'cancelled'; // link cancelado aqui ainda pode ter sido pago lá
   if (st.status === 'paid') {
     shLoaded = false; convsLoaded = false; ping(); buzz();
-    $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${brl(st.amount)} pagos. Seu acesso já está liberado e fica guardado em Materiais > Compras.</p></div>${go}`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${brl(st.amount)} pagos. ${pd ? pd.where : 'Seu acesso já está liberado e fica guardado em Materiais > Compras.'}</p></div>${go}`;
   } else if (st.status === 'waiting' && n < (st.state === 'none' || st.state === 'rejected' ? 2 : 5)) {
     pyT = setTimeout(() => pyCheck(hash, n + 1), 4000);
   } else if (st.status === 'waiting' && (st.state === 'none' || st.state === 'rejected')) {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>${st.state === 'none' ? 'Pagamento não concluído' : 'Pagamento não aprovado'}</h3><p class="mut">${st.state === 'none' ? 'O Mercado Pago ainda não recebeu nenhum pagamento. Se você acabou de pagar, verifique de novo em instantes.' : 'O Mercado Pago não aprovou o pagamento e nada foi cobrado. Tente de novo com Pix ou outro cartão.'}</p></div><a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Voltar ao material</a><button class="btn gh w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button>`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>${st.state === 'none' ? 'Pagamento não concluído' : 'Pagamento não aprovado'}</h3><p class="mut">${st.state === 'none' ? 'O Mercado Pago ainda não recebeu nenhum pagamento. Se você acabou de pagar, verifique de novo em instantes.' : 'O Mercado Pago não aprovou o pagamento e nada foi cobrado. Tente de novo com Pix ou outro cartão.'}</p></div><a class="btn w" href="#${to}">${ic('back', 18)}Voltar e tentar de novo</a><button class="btn gh w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button>`;
   } else if (open && (st.state === 'paid' || st.state === 'dispute')) {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento em conferência</h3><p class="mut">O Mercado Pago recebeu um pagamento, mas ele não pôde ser liberado sozinho. A administração vai conferir.</p></div>${go}`;
   } else if (st.status === 'reversed' || (open && st.state === 'refunded')) {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('refresh', 32)}</span><h3>Pagamento devolvido</h3><p class="mut">O valor foi devolvido pelo Mercado Pago. Para ter acesso, é só comprar de novo.</p></div>${go}`;
   } else if (st.status === 'waiting' || (open && st.state === 'pending')) {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (no cartão em análise, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#material/${st.listing_id}">Voltar ao material</a>`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (no cartão em análise, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#${to}">Voltar</a>`;
   } else if (st.status === 'duplicate') {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento recebido, mas não liberado</h3><p class="mut">Este material já estava pago por você ou saiu do ar. A administração vai devolver o valor pelo Mercado Pago.</p></div>${go}`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento recebido, mas não liberado</h3><p class="mut">Você já tinha pago por isto, ou o material saiu do ar. A administração vai devolver o valor pelo Mercado Pago.</p></div>${go}`;
   } else {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>Pagamento não concluído</h3><p class="mut">Nada foi cobrado. Você pode tentar de novo quando quiser.</p></div>${go}`;
   }
@@ -1406,6 +1410,8 @@ function admPayH(d) {
     ${done.length ? `<h4 class="sh4">Saques resolvidos</h4><ul class="ol">${done.map(p => { const st = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${esc(p.user.name)} · ${brl(p.amount)}</b><small>${PO_M[p.method]} · ${rel(p.done_at || p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${st[0]}">${st[1]}</span></li>`; }).join('')}</ul>` : ''}
     ${d.payments.length ? `<h4 class="sh4">Últimos pagamentos</h4><ul class="ol">${d.payments.map(y => `<li class="wle"><span class="wli ${y.status === 'paid' ? '' : 'neg'}">${ic('card', 18)}</span><div><b>${esc(y.title)}</b><small>${rel(y.paid_at || y.created_at)}${y.method ? ' · ' + esc(y.method) : ''}${y.status === 'reversed' ? ' · estornado' : y.status === 'duplicate' ? ' · para devolver' : ''}</small></div><strong>${brl(y.amount)}<small>app ${brl(y.fee)}</small></strong></li>`).join('')}</ul>` : ''}`;
 }
+// O que o próprio app vende (supabase/produtos.sql).
+const admAppH = x => (!x || !x.products.length ? '' : `<h4 class="sh4">Vendas do app</h4><ul class="ol">${x.products.map(p => `<li class="wle"><span class="wli">${ic('school', 18)}</span><div><b>${esc(p.title)}</b><small>${brl(p.price)}${p.active ? '' : ' · fora de venda'}</small></div><strong>${brl(p.gross)}<small>${p.sales} ${p.sales === 1 ? 'venda' : 'vendas'}</small></strong></li>`).join('')}</ul>${x.refund.map(s => `<p class="err" style="margin:0 16px 10px">Devolva ${brl(s.amount)} pelo painel do Mercado Pago (pago duas vezes). Pedido ${esc(s.hash)}</p>`).join('')}`);
 async function apSave() {
   const fv = $('#apFee').value.trim(), hv = $('#apHold').value.trim(), mv = $('#apMin').value.trim();
   if (!/^\d{1,2}$/.test(fv)) throw new Error('A comissão precisa ser um número inteiro de 0 a 50 (sem vírgula).');

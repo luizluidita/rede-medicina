@@ -509,3 +509,24 @@ test('abrir baú: chances da folha, uma vez só mesmo em paralelo, trocas quando
   await poor(u, { lives: 1 }); await db.query('update game_stats set xp = 700 where user_id = $1', [u]); let s = await as(u, 'game_master'); assert.deepStrictEqual([s.lives, s.lives_max, (await W(u)).lives], [4, 4, 0]); await begin(s.id); s = await play(u, s.id, 0, 3); assert.deepStrictEqual([s.done, s.lives], [false, 1]); s = await play(u, s.id, 0, 4); assert.ok(s.done);
   await older(u); assert.strictEqual((await as(u, 'game_master')).lives, 3); await luck('random()');
 });
+
+test('rodadas compradas: chave própria, soma ao pagar uma vez só, estorno tira as que sobraram, fora do ranking', async () => {
+  for (const f of ['produtos.sql', 'rodadas.sql', 'jogo.sql', 'produtos.sql', 'rodadas.sql']) await db.query(read(f));
+  await luck(.99); const u = await signup('Compra'); await poor(u); assert.strictEqual((await as(u, 'game_home')).shop, null, 'desligada, o app não oferece');
+  const S = (f, ...a) => one(`select ${f}(${a.map((_, i) => '$' + (i + 1)).join(',')}) r`, a).then(x => x.r), have = async () => (await W(u)).bought;
+  await rejects(S('_sale_begin', 'rodadas_10', u), /não está ligada/); await db.query("insert into settings values ('app_sales', 'on') on conflict (key) do update set value = 'on'");
+  assert.strictEqual((await as(u, 'game_home')).shop.price, 490); assert.strictEqual((await one('select _pay_online() v')).v, false, 'a loja dos alunos continua como estava');
+  await rejects(as(u, '_sale_begin', 'rodadas_10', u), /permission|permiss/); await rejects(as(u, '_game_add', u, 5, 5, 5), /permission|permiss/);
+  const buy = async n => { const b = await S('_sale_begin', 'rodadas_10', u), h = `p${b.payment_id}-${String(n).repeat(24)}`; await S('_sale_set_hash', b.payment_id, h); return h; }, tell = (h, paid, raw, amt = 490) => S('_sale_update', h, paid, false, amt, 'pix', JSON.stringify(raw));
+  const h = await buy(1); assert.strictEqual(await have(), 0); await tell(h, true, { mp_id: '1' }, 100); assert.strictEqual(await have(), 0, 'valor menor não vale'); await tell(h, true, { mp_id: '1' }); await tell(h, true, { mp_id: '1' }); assert.strictEqual(await have(), 10);
+  const h2 = await buy(2); await tell(h2, true, { mp_id: '2' }); assert.strictEqual(await have(), 20, 'pode comprar de novo');
+  await poor(u, { used: 3, bought: 20 }); const wx = async () => (await one('select coalesce(sum(xp), 0)::int x from game_weeks where user_id = $1', [u])).x, x0 = await wx(), s = await solo(u, 8); assert.deepStrictEqual([s.paid, s.counted, s.chest, await wx()], ['bought', false, 'goal', x0]); assert.ok(s.xp > 0);
+  await db.query('update game_wallets set bought = 14 where user_id = $1', [u]); await tell(h, false, { mp_id: '1', refunded_ids: ['1'] }); assert.strictEqual(await have(), 4); await tell(h2, false, { mp_id: '2', refunded_ids: ['2'] }); assert.strictEqual(await have(), 0, 'nunca fica negativo');
+});
+
+test('material sugerido no fim: só da matéria com mais erros, só anúncio aberto de outra pessoa', async () => {
+  const u = await signup('Reforco'), v = await signup('Vende'), add = async (who, sub, st = 'active') => (await one("insert into listings(user_id, category, title, subject, price, status, created_at, updated_at) values ($1, 'resumo', 'Resumo ' || $2, $2, 1500, $3, _now(), _now()) returning id", [who, sub, st])).id;
+  const ids = [await add(v, ' farmacologia '), await add(v, 'Farmacologia')]; await add(u, 'Farmacologia'); await add(v, 'Farmacologia', 'paused'); await add(v, 'Anatomia');
+  let s = await solo(u, 4, 'Farmacologia', 'facil'); assert.deepStrictEqual(s.mats.map(m => m.id).sort(), ids.map(Number).sort()); assert.ok(!JSON.stringify(s.mats).includes(v), 'não diz quem vende');
+  s = await solo(u, 9, 'Farmacologia', 'facil'); assert.deepStrictEqual(s.mats, [], 'um erro só não sugere nada');
+});

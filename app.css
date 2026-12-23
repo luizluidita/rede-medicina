@@ -390,7 +390,7 @@ button.rad{border:0;width:100%;text-align:left;color:inherit;font-size:15px}
 .scr.in-fwd{animation:inF .26s cubic-bezier(.2,.8,.2,1)}
 .scr.in-back{animation:inB .26s cubic-bezier(.2,.8,.2,1)}
 .scr.in-tab{animation:inT .2s ease-out}
-#s-feed,#s-loja,#s-quizzes,#s-veteranos{padding-bottom:92px}
+#s-feed,#s-loja,#s-quizzes{padding-bottom:92px}
 
 /* folha, aviso, foto ampliada */
 @keyframes fadeI{from{opacity:0}}
@@ -677,15 +677,10 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .st b,.cl b,.cm b,.cm p,.rk p,.pf h3,.st small,.fac{overflow-wrap:anywhere}
 .st .nb{white-space:normal}
 
-/* Comunidade com quatro abas e Pergunte a um veterano */
-.sg4{grid-template-columns:repeat(4,auto)}
-.sg4 a{position:relative;font-size:13.5px;padding:0 4px;white-space:nowrap}
-.sg4 .un{position:absolute;top:-5px;right:0;min-width:18px;height:18px;font-size:11px;padding:0 5px}
-@media (max-width:359px){.sg4 a{font-size:12.5px;padding:0 1px}}
-.askb{margin-top:12px}
+/* Comunidade com três abas */
+.sg3{grid-template-columns:repeat(3,1fr)}
 .cm b a{color:inherit;text-decoration:none}
 .cm .sem{color:var(--pur);font-weight:600}
-.mq>.un{flex:none;margin-left:auto;font-style:normal}
 
 /* Notificações */
 .bell{position:relative;text-decoration:none}
@@ -774,7 +769,7 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
   .desk .app>.fab{grid-column:1;grid-row:1/-1;align-self:start;position:sticky;top:384px;right:auto;bottom:auto;width:100%;height:50px;display:flex;gap:6px;font-size:16px}
   .desk .app>.fab[hidden]{display:none!important}
   .desk .fab b.sr{position:static!important;width:auto;height:auto;overflow:visible;clip-path:none}
-  .desk .scr:is(#s-feed,#s-loja,#s-quizzes,#s-veteranos){padding-bottom:24px}
+  .desk .scr:is(#s-feed,#s-loja,#s-quizzes){padding-bottom:24px}
   .desk #s-feed .top .lg{display:none}
   .desk #s-feed .top h2.sr{position:static!important;width:auto;height:auto;clip-path:none;margin-right:auto;padding-left:4px}
   /* loja usa a largura toda */

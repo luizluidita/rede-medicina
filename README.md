@@ -7,7 +7,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Conta: cadastro com e-mail e senha (18+ e aceite dos Termos), login, sair, **esqueci minha senha**, trocar senha, login com Google (opcional).
 - Feed único: texto, foto, arquivo (PDF, Word, PowerPoint, Excel), enquete e quiz; publicar anônimo (escolhendo mostrar ou não a faculdade); Gostei / Não gostei; Fofoca; comentários abertos ou travados (anônimo começa travado; o autor anônimo comenta como "Autor (anônimo)"); salvar; copiar link; apagar; denunciar.
 - Comunidade: online agora, vistos recentemente, top da semana, busca. Quem esconde o status não vê o dos outros.
-- Pergunte a um veterano (Comunidade > Veteranos): pergunta com nome ou anônima, sempre aberta a respostas; busca nas perguntas e respostas; o semestre de quem responde aparece; um número na aba avisa quem perguntou. Fica fora do Início.
+- Perguntas entre alunos são publicações comuns do Início. A aba Veteranos (perguntas só para quem já passou por isso) saiu em 23/12/2026; no banco continuam `posts.ask` e `ask_list`, sem uso, para uma possível volta só com alunos verificados.
 - Ranking dos posts mais úteis (semana, mês, sempre).
 - Chat 1 a 1 com texto, fotos e arquivos; mensagens temporárias (1 h, 24 h, 7 dias, depois de vistas); apagar mensagem.
 - Perfil estilo Instagram, editar perfil, foto de perfil, abas Salvos e Minhas anônimas.
@@ -101,7 +101,6 @@ Precisa de um PostgreSQL local e `npm install`.
 - Comunidade (filtros, busca, comentários e quizzes com internet lenta): `node supabase/test/local/e2e-comunidade.js`, com o servidor local no ar.
 - Falhas já corrigidas que não podem voltar (chat, fotos, sessão, troca de conta): `TEST_DB=... node supabase/test/local/e2e-falhas.js`, com o servidor local no ar.
 - Versão de computador (menu lateral, destaques, conversa ao lado da lista): `TEST_DB=... node supabase/test/local/e2e-computador.js`, com o servidor local no ar.
-- Aba Veteranos: `node supabase/test/local/e2e-veteranos.js`, com o servidor local no ar.
 - Notificações: `node supabase/test/local/e2e-notificacoes.js`, com o servidor local no ar com `SW=1`.
 - Tela da publicação (comentários à vista e apagar com confirmação): `node supabase/test/local/e2e-publicacao.js`, com o servidor local no ar.
 - App inteiro no navegador: num banco com `stubs.sql` + `schema.sql` + `demo.sql`, rode `TEST_DB=... npm run dev` (abre em http://localhost:8787 com as funções reais do banco) e depois `npm run e2e` e `node supabase/test/local/e2e-extra.js` (precisam do Playwright). Atualização automática: `node supabase/test/local/e2e-atualizar.js`, com o mesmo servidor no ar.

@@ -41,7 +41,7 @@ async function home() {
     try { const st = await api('POST', '/pay/check', { product: 'revalida' }); if (st.status === 'paid' && n === req) { toast('Pagamento confirmado. Provas abertas!'); home(); } } catch { /* o aviso automático também libera */ }
   }
 }
-async function buy() { const r = await api('POST', '/pay/start', { product: 'revalida' }); toast('Abrindo o Mercado Pago…'); location.href = r.url; }
+async function buy() { const r = await api('POST', '/pay/start', { product: 'revalida' }); if (r.paid) { toast('Seu pagamento já tinha entrado. Provas abertas!'); return home(); } toast('Abrindo o Mercado Pago…'); location.href = r.url; }
 const start = async (k, m) => { const r = await api('POST', '/reval', { exam: k, mode: m }); close(); go('revalida/' + r.id); };
 function startAsk(k, m) {
   const x = H.exams.find(e => e.key === k);

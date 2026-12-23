@@ -73,7 +73,7 @@ declare me profiles := _me(); d app_products; x bigint;
 begin
   select * into d from app_products where key = 'revalida';
   for x in select id from reval_runs where user_id = me.id and done_at is null and ends_at <= _now() for update loop perform _reval_close(x); end loop;
-  return jsonb_build_object('open', _reval_open(me), 'price', d.price, 'selling', d.active and _pay_online(),
+  return jsonb_build_object('open', _reval_open(me), 'price', d.price, 'selling', d.active and _app_sales_on(),
     'exams', coalesce((select jsonb_agg(jsonb_build_object('key', e.key, 'title', e.title, 'minutes', e.minutes, 'cut', e.cut, 'url', e.url,
       'n', (select count(*) from reval_questions q where q.exam = e.key),
       'runs', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'mode', r.mode, 'answered', (select count(*) from jsonb_object_keys(r.answers)), 'left', r.ends_at - _now()) order by r.id) from reval_runs r where r.user_id = me.id and r.exam = e.key and r.done_at is null), '[]'),

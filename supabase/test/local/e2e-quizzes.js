@@ -57,7 +57,7 @@ const reply = async (pg, id, t) => { await pg.locator(`#postC #p${id} .po`, { ha
 
   // Autora: o próprio não entra em "Para responder"; criar quiz pelo botão leva a Meus quizzes
   await quizzes(sofia); await sofia.waitForSelector('#qzL .empty:has-text("Nenhum quiz para responder")'); await shot(sofia, '6-vazio');
-  await sofia.click('#fab'); await sofia.click('[data-a="qzNext"]'); await sofia.waitForSelector('.qz-c'); await sofia.click('#qzP'); await sofia.waitForSelector('#mqW .mq:has-text("Seu quiz")'); assert.strictEqual(await sofia.locator('#mqW .mq').count(), 4); await shot(sofia, '7-autora');
+  await sofia.click('#fab'); await sofia.fill('#txt', 'Qual é o maior osso?'); await sofia.fill('.qzo[data-i="0"]', 'Fêmur'); await sofia.fill('.qzo[data-i="1"]', 'Tíbia'); await sofia.click('.qz-ok[data-i="0"]'); await sofia.click('#pubB'); await sofia.waitForSelector('#mqW .mq:has-text("Seu quiz")'); assert.strictEqual(await sofia.locator('#mqW .mq').count(), 4); await shot(sofia, '7-autora');
   await sofia.click('.nav a[href="#feed"]'); await sofia.waitForFunction(() => !document.querySelector('#fab').dataset.a); await sofia.click('#cmpAv'); await sofia.waitForSelector('#types'); await sofia.goto(URL + '#feed');
 
   // Meus quizzes: trocar de aba ou de pessoa com internet lenta não mistura as telas

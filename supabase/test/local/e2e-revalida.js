@@ -13,7 +13,7 @@ const ex = (key, k) => ({ key, title: `Revalida ${key.replace('-', '/')}`, cut: 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const db = new Client({ connectionString: process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mdev' }); await db.connect();
-  await db.query("delete from reval_runs; delete from app_sales; delete from reval_questions; delete from reval_exams; update app_products set active = true where key = 'revalida'; update settings set value = 'off' where key = 'pay_online'"); await db.query(sql([ex('2099-1', 0), ex('2099-2', 1)]));
+  await db.query("delete from reval_runs; delete from app_sales; delete from reval_questions; delete from reval_exams; update app_products set active = true where key = 'revalida'; insert into settings(key, value) values ('app_sales', 'off') on conflict (key) do update set value = excluded.value"); await db.query(sql([ex('2099-1', 0), ex('2099-2', 1)]));
   const browser = await chromium.launch();
   const open = async (email, o = {}) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SCALE, serviceWorkers: 'block', hasTouch: true, isMobile: true, ...o }); await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
@@ -25,7 +25,7 @@ const ex = (key, k) => ({ key, title: `Revalida ${key.replace('-', '/')}`, cut: 
   const p = await open('matias@exemplo.com');
   S('venda desligada: nada em Quizzes'); await hash(p, 'quizzes'); await p.waitForSelector('#qzL .qz-hd'); await p.waitForTimeout(400); assert.strictEqual(await p.locator('#rvE .mq').count(), 0);
   await hash(p, 'revalida'); await p.waitForSelector('text=A venda abre em breve');
-  S('ligada: cartão, oferta e compra'); await db.query("update settings set value = 'on' where key = 'pay_online'"); await hash(p, 'quizzes'); await p.waitForSelector('#rvE .mq'); await shot(p, '1-quizzes');
+  S('ligada: cartão, oferta e compra'); await db.query("insert into settings(key, value) values ('app_sales', 'on') on conflict (key) do update set value = excluded.value"); await hash(p, 'quizzes'); await p.waitForSelector('#rvE .mq'); await shot(p, '1-quizzes');
   await p.click('#rvE .mq'); await p.waitForSelector('[data-rv=buy]'); assert.strictEqual(await p.locator('[data-rv=start]').count(), 0); await shot(p, '2-oferta');
   await p.click('[data-rv=buy]'); await p.click('#ppBack'); await p.waitForSelector('text=Pagamento não concluído', { timeout: 20000 }); await p.click('#pyC a.btn'); await p.waitForSelector('[data-rv=buy]');
   await p.click('[data-rv=buy]'); await p.click('#ppPay'); await p.waitForSelector('text=Pagamento confirmado'); await shot(p, '3-pago'); await p.click('#pyC a.btn'); await p.waitForSelector('[data-rv=start]'); assert.strictEqual(await p.locator('[data-rv=buy]').count(), 0); await shot(p, '4-aberto');
@@ -42,6 +42,6 @@ const ex = (key, k) => ({ key, title: `Revalida ${key.replace('-', '/')}`, cut: 
   S('o tempo acaba com a prova aberta'); await p.click('.rv-c:has-text("2099/1") [data-m=prova]'); await p.click('.sheet [data-rv=go]'); await p.waitForSelector('.rv-o'); await db.query('update reval_runs set ends_at = _now() + 1500 where done_at is null and ends_at is not null'); await p.reload(); await p.waitForSelector('text=0 de 9', { timeout: 9000 });
   S('escuro, computador e painel da administração'); await p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); await hash(p, 'revalida'); await p.waitForSelector('[data-rv=start]'); await p.click('.rv-c:has-text("2099/1") [data-m=treino]'); await p.waitForSelector('.rv-o'); await p.click('.rv-o >> nth=0'); await p.waitForSelector('.rv-o.ok'); await shot(p, '11-escuro');
   await db.query("update profiles set role = 'admin' where email = 'camila@exemplo.com'"); const a = await open('camila@exemplo.com', { viewport: { width: 1280, height: 800 }, isMobile: false }); await hash(a, 'revalida'); await a.waitForSelector('[data-rv=start]'); await shot(a, '12-computador');
-  await hash(a, 'admin'); await a.click('#atB >> text=Pagamentos'); await a.waitForSelector('text=Vendas do app'); assert.match(await a.textContent('#admC'), /Provas do Revalida.*R\$ 19,90.*1 venda/s);
-  assert.deepStrictEqual(errors, []); await db.query("update settings set value = 'off' where key = 'pay_online'"); await browser.close(); await db.end(); console.log('ok');
+  await hash(a, 'admin'); await a.click('#atB >> text=Pagamentos'); await a.waitForSelector('text=Vendas do app'); assert.match(await a.textContent('#admC'), /Provas do Revalida.*R\$\s19,90.*1 venda/s);
+  assert.deepStrictEqual(errors, []); await db.query("insert into settings(key, value) values ('app_sales', 'off') on conflict (key) do update set value = excluded.value"); await browser.close(); await db.end(); console.log('ok');
 })().catch(e => { console.error(step, e); process.exit(1); });

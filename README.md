@@ -16,9 +16,9 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.
 
 ## Quiz
-- Publicar > **Quiz**: a pessoa escolhe matéria, nível e tipo e toca em "Sortear pergunta". O sorteio é do banco (`quiz_draw`): a mesma pergunta fica guardada até publicar ou trocar, com 3 trocas por dia e até 3 sorteios novos por dia depois de publicar. Só entram fáceis e médias: as difíceis ficam para o jogo. "Escrever a minha" abre o mesmo modelo em branco.
-- Quatro modelos: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
-- O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso, nem para quem publicou, se a pergunta é do banco.
+- Publicar > **Quiz**: a pessoa escreve a própria pergunta. As perguntas do sistema só existem no jogo: o servidor recusa o código delas e também a cópia do texto (`_quiz_same`).
+- Quatro modelos em branco: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
+- O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso.
 - **As perguntas e respostas ficam só no banco** (tabela `game_questions`), nunca neste repositório, que é público. As imagens e os créditos estão em `quiz/`.
 - Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
 
@@ -31,12 +31,16 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - A certa e a explicação aparecem só logo depois de responder; não há gabarito no fim da rodada.
 - `game_qstats` guarda o acerto da primeira vez de cada aluno (sem contas de teste). No SQL do Supabase, `select * from game_level_check` lista as perguntas cujo acerto real não combina com o nível, a partir de 30 respostas.
 - Descanso: a pergunta que a pessoa viu (no jogo, no sorteio para publicar ou num quiz da Comunidade) só volta depois de 30 dias (`game_seen`). Com poucas descansadas a rodada fica mais curta; com menos de 5, repete as mais antigas e avisa. Sair no meio gasta só as que apareceram.
-- **Desafio Mestre:** abre no nível 4, sem perguntas fáceis, até 30 perguntas, acaba no terceiro erro, 3 tentativas por dia.
+- **Desafio Mestre:** abre no nível 4, sem perguntas fáceis, até 30 perguntas, acaba no terceiro erro (quarto, com vida extra), 3 tentativas por dia.
 - Pontos: 1000 a 500 pela rapidez, mais 100 por acerto seguido (até 500), vezes o nível da pergunta. Pontos viram XP, níveis, medalhas, dias seguidos, ranking da semana (10 primeiras rodadas de cada dia) e ligas, que viram na segunda-feira.
+- **Rodadas por dia:** 3 grátis até o nível 3, 2 no nível 4 e 1 do 5 em diante (nível do começo do dia); o Desafio Mestre também gasta uma. Extras (`bonus`, ganhas; `bought`, compradas) ficam guardadas em `game_wallets`. A comprada dá XP, mas não conta no ranking. Cada rodada dá no máximo 150 XP.
+- **Fichas de desafio:** desafiar gasta 1 (guarda até 5); terminar uma rodada dá 1 e vencer um duelo dá mais 1. Desafio que não começa devolve a ficha. No máximo 3 duelos abertos por pessoa.
+- **Baú da sorte:** sorteado na 1ª rodada grátis do dia de quem aparece no ranking (35%, 70% no pódio, metade para quem já tem muito), até 3 por semana. O banco decide o prêmio e a roleta só mostra. Numa rodada extra, 80% de acertos dão um baú de prêmio conhecido, um por dia. Baú nunca é vendido, e rodada comprada nunca entra em sorteio.
+- **Sair do ranking:** quem sai (`game_stats.hidden`) não aparece em lista nenhuma e não muda de liga; a pontuação da semana continua guardada.
 - As regras ficam no banco (seção "Jogo de quiz" do `schema.sql`): ele entrega uma pergunta por vez, conta o tempo e só mostra a certa depois da resposta. Telas: `jogo.js` e `jogo.css`.
 - **Para atualizar um banco que já existe:** rode `supabase/jogo.sql` (tudo o que o jogo e o quiz mudam, sem mexer nas perguntas) **antes** de publicar os arquivos do site. Num banco novo: `schema.sql` e depois as perguntas. Quem mexe no jogo dentro do `schema.sql` roda `node supabase/gera-jogo.js` para refazer o `jogo.sql`.
 - **Mais perguntas:** num arquivo JSON fora do repositório (campos `id`, `kind`, `level`, `subject`, `topic`, `sem`, `q`, `options`, `answer`, `explain`, `img`), rode `node supabase/gera-jogo.js perguntas /caminho/perguntas.json > /tmp/perguntas.sql` e execute o SQL no Supabase. Só acrescenta ou corrige; para tirar uma, `active = false`. Um tema aparece com 5 perguntas ou mais.
-- Testes: `npm test` e, com o servidor local no ar, `e2e-jogo.js`, `e2e-jogo-falhas.js` e `e2e-jogo-niveis.js` em `supabase/test/local/` (podem rodar juntos, cada um com seu banco e porta). Usam perguntas inventadas: `node supabase/test/banco.js | psql ...` carrega no banco local. Com `BANCO=/caminho/perguntas.json` usam as verdadeiras, e `npm test` confere que nenhuma aparece nos arquivos do repositório.
+- Testes: `npm test` e, com o servidor local no ar, `e2e-jogo.js`, `e2e-jogo-falhas.js`, `e2e-jogo-niveis.js` e `e2e-jogo-premios.js` em `supabase/test/local/` (podem rodar juntos, cada um com seu banco e porta). Usam perguntas inventadas: `node supabase/test/banco.js | psql ...` carrega no banco local. Com `BANCO=/caminho/perguntas.json` usam as verdadeiras, e `npm test` confere que nenhuma aparece nos arquivos do repositório.
 
 ## Caso do Dia
 - Comunidade > Quizzes > cartão **Caso do Dia**. Um paciente por dia em duas trilhas (início do curso e clínico), igual para todos, com até 5 pistas e 8 respostas para tocar. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.
@@ -48,9 +52,9 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 ## Provas do Revalida (pacote pago)
 - Comunidade > Quizzes > cartão **Provas do Revalida**. Quem compra (uma vez, por Pix ou cartão) abre as provas oficiais do Inep: **Fazer a prova** (5 horas, a certa só no fim) ou **Treinar** (a certa na hora, sem relógio). Questão anulada não conta.
-- Compra: `supabase/produtos.sql` (o que o próprio app vende, sem comissão de vendedor). Provas: `supabase/revalida.sql`. Telas: `revalida.js` e `revalida.css`. Rode os dois SQL depois do `schema.sql` e publique a função `pagamento` de novo.
+- Compra: `supabase/produtos.sql` (o que o próprio app vende, sem comissão de vendedor). Provas: `supabase/revalida.sql`. Telas: `revalida.js` e `revalida.css`. Rode os dois SQL depois do `schema.sql`; se a função `pagamento` ainda for a antiga, publique a nova.
 - **As questões e o gabarito não ficam neste repositório, que é público.** `node supabase/gera-revalida.js provas.json > /fora/daqui.sql` escreve o SQL que as carrega.
-- O pacote entra fora de venda. Para vender: `update app_products set active = true where key = 'revalida'`, com o pagamento pelo app ligado.
+- O pacote entra fora de venda. Para vender: `update app_products set active = true where key = 'revalida'`, com a chave `app_sales` ligada (não depende do pagamento da loja).
 - Fonte: Inep, licença CC BY-ND 3.0: texto igual ao do caderno, com a fonte em cada tela. Foto creditada a livro fica de fora.
 - Testes: `node --test supabase/test/revalida.test.js` e, com o servidor local no ar, `node supabase/test/local/e2e-revalida.js`.
 

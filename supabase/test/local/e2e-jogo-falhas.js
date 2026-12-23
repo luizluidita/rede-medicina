@@ -31,7 +31,8 @@ const all = (pg, l) => pg.evaluate(l => l.map(x => {
 }).filter(r => r.over > 0 || r.min < 44), l.filter(x => x.kind === 'abcd'));
 let B;
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks, game_seen; delete from notices where kind = 'duel'; update profiles set last_seen = 0, show_online = true");
+  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks, game_seen, game_wallets, game_chests; delete from notices where kind = 'duel'; update profiles set last_seen = 0, show_online = true");
+  await db.query('insert into game_wallets(user_id, bonus, fichas) select id, 60, 60 from profiles'); // sobra rodada e ficha: o limite do dia é conferido em e2e-jogo-premios.js
   const browser = B = await chromium.launch(), [a, b] = await Promise.all([open(browser, 'ana@exemplo.com'), open(browser, 'bruno@exemplo.com')]);
 
   // Rodada sozinho: cabe em 360x640 e 320x568, com qualquer pergunta do banco

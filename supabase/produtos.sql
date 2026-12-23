@@ -41,11 +41,15 @@ end $$;
 create or replace function public._owns(p_user uuid, p_product text) returns boolean language sql stable security definer set search_path = public as
 $$ select exists(select 1 from app_sales where user_id = p_user and product = p_product and status = 'paid') $$;
 
+-- A venda destes produtos tem chave própria: pode ficar ligada com a loja dos alunos ainda no pagamento pelo chat.
+create or replace function public._app_sales_on() returns boolean language sql stable security definer set search_path = public as
+$$ select _pay_online() or coalesce((select value from settings where key = 'app_sales'), '') = 'on' $$;
+
 create or replace function public._sale_begin(p_product text, p_buyer uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles; d app_products; s app_sales;
 begin
-  if not _pay_online() then perform _fail('O pagamento pelo app ainda não está ligado.'); end if;
-  select * into me from profiles where id = p_buyer for update; -- dois toques em Comprar: um espera o outro
+  if not _app_sales_on() then perform _fail('A compra pelo app ainda não está ligada.'); end if;
+  select * into me from profiles where id = p_buyer for no key update; -- dois toques em Comprar: um espera o outro
   if me.id is null then raise exception 'Entre na sua conta para continuar.' using errcode = '28000'; end if;
   if me.banned then raise exception 'Esta conta foi suspensa pela administração.' using errcode = '28000'; end if;
   perform _need_terms(me);
@@ -75,7 +79,7 @@ begin
     perform _pay_issue(p_hash, 'unknown', p_amount, mid, p_raw);
     return jsonb_build_object('ok', false, 'reason', 'unknown');
   end if;
-  perform 1 from profiles where id = s.user_id for update; -- mesma ordem de trava de _sale_begin
+  perform 1 from profiles where id = s.user_id for no key update; -- mesma ordem de trava de _sale_begin
   select * into s from app_sales where id = s.id for update;
   select * into d from app_products where key = s.product;
   update app_sales set refunded_ids = array(
@@ -154,7 +158,7 @@ do $$
 declare f record;
 begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and (p.proname like '\_sale\_%' or p.proname in ('_owns','admin_app_sales','admin_product_set')) loop
+    where n.nspname = 'public' and (p.proname like '\_sale\_%' or p.proname in ('_owns','_app_sales_on','admin_app_sales','admin_product_set')) loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname like '\_sale\_%' then
       if exists(select 1 from pg_roles where rolname = 'service_role') then execute format('grant execute on function %s to service_role', f.sig); end if;

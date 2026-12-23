@@ -179,16 +179,11 @@ p{margin:0}
 .qz-k{display:flex;flex-wrap:wrap;gap:6px}
 .qz-h>.lbl{margin:0 0 -6px}
 .qz-n .chip{min-height:44px}
-.shf.qz-s{padding:0}.qz-s #qzTp{flex:1.5}.qz-s+.lbl{margin:-6px 0}
-.qz-w2{display:grid;gap:6px;text-align:center}.qz-w2 small{color:var(--mut);font-size:13px}
 .qz-k .chip{flex:1 0 auto;justify-content:center;text-align:center;padding:0 10px;min-height:44px}
 @media(max-width:379px){.qz-k{display:grid;grid-template-columns:1fr 1fr}}
-.qz-c{background:var(--card);border-radius:20px;padding:4px 14px 6px}
-.qz-c .qz-p{margin-bottom:12px}
 .ph-img.qz-i{max-height:280px;object-fit:contain;background:#fff}
 .qz-h{display:grid;gap:10px}
 .qz-h .seg button{min-height:44px;font-size:14px;padding:0 6px}
-.qz-f .btn:disabled{opacity:.6}
 .qz-e{display:flex;gap:8px;align-items:center}
 .qz-e input,.qz-v{flex:1;min-height:48px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);padding:10px 14px;font-size:16px;text-align:left}
 .qz-ok{width:44px;height:44px;flex:none;border-radius:50%;border:2px solid var(--mut);background:var(--card);color:transparent;display:grid;place-items:center}
@@ -327,7 +322,7 @@ p{margin:0}
 .sheet h3{font-size:22px}
 .rad{display:flex;align-items:center;gap:12px;min-height:50px;padding:0 14px;background:var(--card);border-radius:14px;font-size:15px;cursor:pointer}
 .rad input{width:20px;height:20px;accent-color:var(--pink)}
-.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:14px;font-weight:500;max-width:calc(100% - 32px);text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.toast{pointer-events:none;position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:14px;font-weight:500;max-width:calc(100% - 32px);text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 .toast[hidden]{display:none}
 .msg{font-size:15px}
 @media(min-width:700px){.pt{font-size:16px}}

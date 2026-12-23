@@ -90,9 +90,10 @@ async function handle(req, res) {
     const r = await h(new Request('http://fn/pagamento', { method: 'POST', headers: { authorization: req.headers.authorization || '' }, body: await body(req) }));
     res.writeHead(r.status, { 'content-type': 'application/json' }); return res.end((await r.text()).replace('https://mp.local/checkout/', '/__mp/'));
   }
-  if (p.startsWith('/__mp/')) { // página do Mercado Pago simulada; ?acao=pagar ou recusar
+  if (p.startsWith('/__mp/')) { // página do Mercado Pago simulada; ?acao=pagar, recusar ou mudo (pago, mas sem aviso e sem voltar)
     const pref = MP.prefs.get(p.slice(6)), act = u.searchParams.get('acao'); if (!pref) { res.writeHead(404); return res.end(); }
     const ref = pref.external_reference, back = '/?pagamento=' + ref;
+    if (act === 'mudo') { MP.pay(ref); res.writeHead(200); return res.end('pago'); }
     if (act) {
       const y = MP.pay(ref, act === 'recusar' ? { status: 'rejected', payment_type_id: 'credit_card' } : {}), h = await getPayHandler();
       await h(new Request('http://fn/pagamento', { method: 'POST', body: JSON.stringify({ type: 'payment', data: { id: String(y.id) } }) }));

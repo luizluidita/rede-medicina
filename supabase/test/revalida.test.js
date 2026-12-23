@@ -25,7 +25,7 @@ test.before(async () => {
   for (const q of [read('test/stubs.sql'), read('schema.sql'), read('produtos.sql'), read('revalida.sql'), sql(EX), read('schema.sql'), read('produtos.sql'), read('revalida.sql'), sql(EX)]) await db.query(q);
   await db.query("update app_products set active = true where key = 'revalida'"); // entra fora de venda
   [adm, ana, bia] = [await signup('adm'), await signup('ana'), await signup('bia')]; // a primeira conta é a da administração
-  await db.query("update settings set value = 'on' where key = 'pay_online'");
+  await db.query("insert into settings(key, value) values ('app_sales', 'on') on conflict (key) do update set value = excluded.value");
   const { makeHandler } = await import('../functions/pagamento/index.ts'); mp = require('./fake-mp')();
   const res = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
   h = makeHandler({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc', MP_ACCESS_TOKEN: 'APP_USR-teste' }, async (u, i = {}) => {
@@ -70,8 +70,8 @@ test('pagou duas vezes e o primeiro foi devolvido: o segundo passa a valer', asy
 });
 test('pagamento desligado ou produto fora de venda: não começa', async () => {
   await as(adm, 'admin_product_set', { p_key: 'revalida', p_price: 990, p_active: false }); assert.match((await call(bia, { action: 'start', product: 'revalida' })).body.error, /não está à venda/); assert.strictEqual((await as(bia, 'reval_home')).selling, false);
-  await as(adm, 'admin_product_set', { p_key: 'revalida', p_price: 1990, p_active: true }); await db.query("update settings set value = 'off' where key = 'pay_online'"); assert.match((await call(bia, { action: 'start', product: 'revalida' })).body.error, /não está ligado/);
-  await db.query("update settings set value = 'on' where key = 'pay_online'");
+  await as(adm, 'admin_product_set', { p_key: 'revalida', p_price: 1990, p_active: true }); await db.query("insert into settings(key, value) values ('app_sales', 'off') on conflict (key) do update set value = excluded.value"); assert.match((await call(bia, { action: 'start', product: 'revalida' })).body.error, /não está ligada/);
+  await db.query("insert into settings(key, value) values ('app_sales', 'on') on conflict (key) do update set value = excluded.value");
 });
 test('treino: a certa só depois de responder, vale a primeira; anulada não conta', async () => {
   const { id } = await as(adm, 'reval_start', { p_exam: '2099-1', p_mode: 'treino' }); // a administração entra sem comprar

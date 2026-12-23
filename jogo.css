@@ -300,3 +300,4 @@ button.jg-ms:active{transform:scale(.98)}
 .jg-card.q{position:relative}.jg-wm{position:absolute;right:12px;bottom:5px;font-size:11px;line-height:1;color:var(--mut);opacity:.55;pointer-events:none}
 @media print{#s-partida{display:none!important}}
 @media(max-width:350px){.jg-th{gap:7px;padding:10px 8px}.jg-th b{font-size:14px}}
+.jg-lk{min-height:44px;padding:0 14px;border:0;background:none;color:var(--mut);font:500 14px Inter,sans-serif;text-decoration:underline;text-underline-offset:3px}

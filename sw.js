@@ -1,5 +1,5 @@
 // Service worker: deixa o app instalável e abre rápido. Nunca guarda dados da API.
-const CACHE = 'm-v14';
+const CACHE = 'm-v15';
 const ASSETS = ['./', 'index.html', 'app.css', 'jogo.css', 'caso.css', 'revalida.css', 'tema.js', 'app.js', 'jogo.js', 'caso.js', 'revalida.js', 'backend.js', 'config.js', 'vendor-supabase.js', 'icon.svg', 'manifest.webmanifest'];
 // Arquivos do app: sempre confere com o servidor. Sem isso o navegador reaproveita por até 10 minutos a cópia antiga (padrão do GitHub Pages).
 const CORE = /\.(html|js|css|webmanifest)$/;

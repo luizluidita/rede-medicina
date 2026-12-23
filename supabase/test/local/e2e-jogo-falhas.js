@@ -5,7 +5,7 @@ const assert = require('node:assert'), fs = require('node:fs'), path = require('
 const { chromium } = require('playwright'), { Client } = require('pg');
 const db = new Client({ connectionString: process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mdev' });
 const URL = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[2] || '/tmp/shots-jogo-falhas', errors = [];
-const L = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../quiz/prontos.json'), 'utf8')), bank = new Map(L.map(x => [x.id, x]));
+const { list: L, byId: bank } = require('../banco.js'); // BANCO=... confere se as perguntas verdadeiras cabem
 async function open(browser, email, w = 360, h = 640) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, serviceWorkers: 'block', hasTouch: true, isMobile: true });
   const pg = await ctx.newPage(); pg.on('pageerror', e => errors.push(email + ': ' + e.message));
@@ -31,7 +31,7 @@ const all = (pg, l) => pg.evaluate(l => l.map(x => {
 }).filter(r => r.over > 0 || r.min < 44), l.filter(x => x.kind === 'abcd'));
 let B;
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks; delete from notices where kind = 'duel'; update profiles set last_seen = 0, show_online = true");
+  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks, game_seen; delete from notices where kind = 'duel'; update profiles set last_seen = 0, show_online = true");
   const browser = B = await chromium.launch(), [a, b] = await Promise.all([open(browser, 'ana@exemplo.com'), open(browser, 'bruno@exemplo.com')]);
 
   // Rodada sozinho: cabe em 360x640 e 320x568, com qualquer pergunta do banco
@@ -47,12 +47,12 @@ let B;
   await reply(a, true); await cont(a); await ready(a); assert.ok(await a.locator('.jg-cl li').last().evaluate(e => getComputedStyle(e).visibility) === 'hidden'); let f = await fits(a); assert.ok(f.over <= 0 && f.min >= 44 && !f.cut, 'pistas: ' + JSON.stringify(f)); await shot(a, 'pistas-360'); await reply(a, true); await cont(a);
   await ready(a); f = await fits(a); assert.ok(f.over <= 0 && f.min >= 44 && !f.cut, 'foto: ' + JSON.stringify(f)); await a.waitForTimeout(500); await shot(a, 'foto-360');
   // Escolheu a tempo, mas a internet só voltou depois do prazo
-  await a.context().setOffline(true); await a.click('.jg-o'); await a.waitForSelector('#jgNet:not([hidden])'); await db.query('update game_players set asked_at = asked_at - 25000 where round_id = $1', [rid(a)]); await a.context().setOffline(false); await a.waitForSelector('.jg-ex:has-text("Sua resposta não chegou a tempo")'); await cont(a);
+  await a.context().setOffline(true); await a.click('.jg-o'); await a.waitForSelector('#jgNet:not([hidden])'); await db.query('update game_players set asked_at = asked_at - 60000 where round_id = $1', [rid(a)]); await a.context().setOffline(false); await a.waitForSelector('.jg-ex:has-text("Sua resposta não chegou a tempo")'); await cont(a);
   // Sem internet também dá para sair
   await ready(a); await a.context().setOffline(true); await a.click('.jg-top [data-j="leave"]'); await a.click('[data-j="quit"]'); await a.waitForSelector('#s-jogo:not([hidden])'); await a.context().setOffline(false);
 
   // Escolha do nível: mostra quantas há de verdade e avisa quando completa
-  await a.waitForSelector('.jg-2'); await a.click('[data-j="solo"]'); await a.click('[data-j="lv"][data-k="dificil"]'); const c = L.filter(q => q.topic === 'Cardiologia' && q.level === 'dificil').length; await a.waitForSelector(`.jg-th:has-text("Cardiologia"):has-text("${c} difíceis + outras")`); assert.ok(await a.locator('#sheet .jg-nt').isVisible()); await shot(a, 'nivel-360'); await a.click('[data-j="lv"][data-k=""]'); await a.keyboard.press('Escape');
+  await a.waitForSelector('.jg-2'); await a.click('[data-j="solo"]'); await a.click('[data-j="lv"][data-k="dificil"]'); await a.waitForSelector('#sheet .jg-nt:has-text("20 perguntas · 12 s cada · pontos x2")'); assert.match(await a.textContent('.jg-th:has-text("Cardiologia")'), /perguntas, (\d+|nenhuma) difíce?i|repetidas/); assert.match(await a.textContent('.jg-th.all'), /20 perguntas$/); await shot(a, 'nivel-360'); await a.click('[data-j="lv"][data-k=""]'); await a.keyboard.press('Escape');
 
   // Duelo: quem saiu da espera não é puxado
   await b.evaluate(() => { location.hash = 'jogo'; }); await b.waitForSelector('.jg-2'); await a.waitForSelector('#shw', { state: 'hidden' }); await a.click('[data-j="duel"]'); await a.fill('#jgU', 'bruno'); await a.waitForFunction(() => document.querySelectorAll('#jgUL .jg-row').length === 1); await a.click('#jgUL .jg-row'); await a.waitForSelector('.jg-vs'); const id = rid(a);

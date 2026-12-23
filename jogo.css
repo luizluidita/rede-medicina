@@ -87,6 +87,24 @@
 .jg-md i{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--lil);color:var(--mut);border:2px dashed color-mix(in srgb,var(--mut) 45%,transparent)}
 .jg-md.on{color:var(--ink)}.jg-md.on i{background:linear-gradient(145deg,#ffe07a,#ff9f1c);color:#4a2c00;border:3px solid #ffd257}
 
+/* Desafio Mestre: preto e dourado, nos dois temas */
+.jg-ms{display:flex;align-items:center;gap:12px;width:100%;min-height:84px;padding:14px;border:2px solid #d9a521;border-radius:22px;text-align:left;color:#fff;background:linear-gradient(120deg,#17111f,#3b2805);transition:transform .12s}
+button.jg-ms:active{transform:scale(.98)}
+.jg-ms>i{flex:none;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(145deg,#ffe07a,#d99a10);color:#3a2700}
+.jg-ms>span:not(.jg-hs){flex:1;display:grid;gap:3px;min-width:0}.jg-ms b{font-size:17px;color:#ffd866}.jg-ms small{font-size:13px;color:#efe4c8}
+.jg-ms.lk{border-color:#6d5a2c}.jg-ms.lk>i{background:#4a3f2a;color:#e8d49a}.jg-ms.lk .jg-b{margin-top:4px;height:8px}
+.jg-hs{display:inline-flex;gap:4px;flex:none;color:#ff4d5e}.jg-hs i{display:grid}.jg-hs .off{color:rgba(255,255,255,.28)}.jg-hs .now{animation:jgHl .7s cubic-bezier(.3,1.4,.5,1)}
+@keyframes jgHl{0%{color:#ff4d5e;transform:none}35%{color:#ff4d5e;transform:scale(1.8) rotate(-14deg)}60%{transform:scale(.5) rotate(10deg)}100%{transform:none}}
+.jg-mt{display:grid;justify-items:center;gap:8px;padding:18px;border-radius:20px;color:#ffd866;background:linear-gradient(120deg,#17111f,#3b2805)}.jg-mt h3{color:inherit;margin:0}
+.btn.jg-gd{background:linear-gradient(145deg,#ffdb6b,#e0a418);color:#332200}
+.jg-bm{display:flex;align-items:center;gap:6px;font-weight:700}
+.jg-how{justify-self:center;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:0;background:none;color:var(--pur);font-weight:600;font-size:15px}
+.jg-hw{display:grid;gap:14px}.jg-hw>div{display:flex;gap:12px}.jg-hw .i{flex:none;color:var(--pink);margin-top:1px}.jg-hw span{display:grid;gap:2px}.jg-hw small{font-size:14px;color:var(--mut);line-height:1.4}
+.scr.jgp.mst{background:#17111f}.mst .jg-bg{background:linear-gradient(160deg,#120d1a,#2a1c08 60%,#47300a)}.mst .jg-bg i{opacity:.3}
+.mst .jg-bg i:nth-child(n){background:radial-gradient(closest-side,#c98f12,transparent)}
+.mst .jg-t b{color:#332200;background:#ffd866}.mst .jg-t.low b{background:#b3131b;color:#fff}.mst .jg-t .jg-b i{background:#ffd866}.mst .jg-t.low .jg-b i{background:#ff5a5f}
+.mst .jg-card.q{border:2px solid #d9a521}.mst .jg-tr.win{box-shadow:0 0 0 6px rgba(255,201,60,.25)}
+
 /* folha de temas */
 .jg-lb{font-size:14px;font-weight:600;color:var(--mut);margin:6px 0 -4px}
 .jg-ch.four{grid-template-columns:repeat(4,1fr)}
@@ -159,7 +177,7 @@
 @keyframes jgQi{from{opacity:0;transform:translateY(24px) scale(.96)}}
 /* nível da pergunta, discreto no canto */
 .jg-ql{font-size:13px;font-weight:600;color:var(--mut);display:inline-flex;align-items:center;gap:6px}
-.jg-ql::before{content:"";width:8px;height:8px;border-radius:50%;background:#14a354}.jg-ql.media::before{background:#e59a00}.jg-ql.dificil::before{background:#d3222b}
+.jg-ql::before{content:"";width:8px;height:8px;border-radius:50%;background:#14a354}.jg-ql.media::before{background:#e59a00}.jg-ql.dificil::before{background:#d3222b}.jg-ql b{font-size:12px;padding:2px 7px;border-radius:99px;background:var(--gold);color:#4a3200}
 .jg-k{font-size:14px;font-weight:700;color:var(--pink)}
 .jg-cl{margin:0;padding:0 0 0 24px;text-align:left;display:grid;gap:10px;font-size:16px;font-weight:500;line-height:1.4}
 .jg-cl li{transition:opacity .4s,transform .4s}.jg-cl li::marker{color:var(--pink);font-weight:700}.jg-cl .hid{opacity:0;visibility:hidden;transform:translateX(-14px)}
@@ -223,6 +241,7 @@
   .jg-card.q{min-height:180px}.jg-card.q h2{font-size:22px}
 }
 @media(max-width:359px){
+  button.jg-ms>.jg-hs{display:none}
   .jg-me{padding:12px 10px;gap:9px}.jg-lv{width:44px;height:48px;font-size:19px}.jg-go{min-height:136px;padding:12px}.jg-go b{font-size:15px}
   .jg-e{padding:14px 12px}.jg-e b{font-size:18px}.jg-e em{padding:8px 14px}
   .jg-rk .jg-lg{font-size:0;gap:0;padding:5px}.jg-vs{gap:8px}.jg-vs>i{width:46px;height:46px;font-size:19px}

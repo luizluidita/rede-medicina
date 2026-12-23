@@ -458,10 +458,10 @@ begin
       'my_vote', (select option_id from poll_votes where post_id = p.id and user_id = viewer.id)));
   end if;
   if p.type = 'quiz' then
-    -- A resposta certa, a explicação e os votos só saem do banco quando o tempo acaba (antes, só para o autor e para a moderação).
-    -- Pergunta do banco (quiz_ref): nem quem publicou vê antes, senão publicar seria um jeito de colher respostas.
+    -- A resposta certa, a explicação e os votos só saem do banco quando o tempo acaba (antes, só para o autor e para a moderação, e só em quiz escrito por ele).
+    -- Pergunta do banco (quiz_ref): ninguém vê antes, nem quem publicou nem a moderação, senão publicar seria um jeito de colher respostas.
     select option_id into v_mine from poll_votes where post_id = p.id and user_id = viewer.id;
-    v_done := not v_run or (case when p.user_id = viewer.id then p.quiz_ref = '' else moderation end);
+    v_done := not v_run or (p.quiz_ref = '' and (p.user_id = viewer.id or moderation));
     out := out || jsonb_build_object('quiz', jsonb_build_object(
       'kind', p.quiz_kind, 'level', p.quiz_level, 'bank', p.quiz_ref <> '', 'done', v_done, 'ended', not v_run, 'left', case when v_run then greatest(p.quiz_ends_at - _now(), 0) else 0 end, 'will_open', p.comments_open, 'my_vote', v_mine,
       'explain', case when v_done then p.quiz_explain else '' end,
@@ -629,7 +629,8 @@ begin
   -- Pergunta do banco: o app manda só o código, que tem de ser o sorteado para esta pessoa (quiz_draw), e o texto,
   -- as alternativas e a resposta saem daqui. Código que vem com alternativas próprias (app antigo) é ignorado.
   if v_type = 'quiz' and z->>'ref' <> '' and not z ? 'answer' and coalesce(p->'options', '[]') in ('[]', 'null') then
-    select q.* into g from quiz_draws d join game_questions q on q.id = d.qid and q.active and q.level <> 'dificil' where d.user_id = me.id and d.qid = z->>'ref' for update of d;
+    select q.* into g from quiz_draws d join game_questions q on q.id = d.qid and q.active and q.level <> 'dificil' where d.user_id = me.id and d.qid = z->>'ref'
+      and not exists (select 1 from posts x where x.quiz_ref = q.id and not x.removed and _quiz_running(x)) for update of d, q; -- a mesma não corre em dois quizzes
     if not found then perform _fail('Esta pergunta não está mais sorteada para você. Sorteie outra.'); end if;
     v_ref := g.id; p := p || jsonb_build_object('text', g.q, 'options', g.options); z := z || jsonb_build_object('kind', g.kind, 'level', g.level, 'answer', g.answer, 'explain', g.explain);
   end if;
@@ -2355,6 +2356,7 @@ create table if not exists public.game_weeks (
 alter table public.game_rounds add column if not exists repeats boolean not null default false; -- faltou pergunta descansada: algumas vão repetir
 alter table public.game_players add column if not exists total_ms int;                          -- tempo da pergunta atual (vazio = 20 s, de antes dos níveis)
 alter table public.game_stats add column if not exists master int not null default 0;           -- melhor marca no Desafio Mestre
+create index if not exists posts_quiz_ref_id on public.posts(quiz_ref, created_at) where quiz_ref <> '';
 create table if not exists public.game_seen (
   user_id uuid not null references public.profiles(id) on delete cascade,
   qid text not null,
@@ -2401,7 +2403,7 @@ create or replace function public._game_cfg() returns jsonb language sql immutab
   "mult": {"facil": 1, "media": 1.5, "dificil": 2},
   "size": {"": 10, "facil": 10, "media": 15, "dificil": 20}, "size_one": 10, "size_min": 5, "hard_in_all": 3,
   "master": {"media": 10, "dificil": 20, "min": 15, "miss": 3, "day": 3, "level": 4},
-  "rest_days": 30, "swaps": 3, "free": 3, "day_max": 100,
+  "rest_days": 30, "club_days": 7, "pair_day": 3, "swaps": 3, "free": 3, "day_max": 100,
   "check_tries": 30, "rate": {"facil": [0.65, 1], "media": [0.35, 0.8], "dificil": [0, 0.5]}
 }'::jsonb $$;
 create or replace function public._game_n(p_key text, p_sub text default null) returns numeric language sql immutable as
@@ -2467,7 +2469,7 @@ begin if _game_full(p_user) then perform _fail('Você já viu ' || _game_n('day_
 create or replace function public._game_rested(p_users uuid[]) returns setof text language sql stable security definer set search_path = public as $$
   select q.id from game_questions q where q.active
     and not exists (select 1 from game_seen s where s.user_id = any(p_users) and s.qid = q.id and s.at > _now() - _game_rest_ms())
-    and q.id not in (select quiz_ref from posts where quiz_ref <> '' and not removed and quiz_ends_at > _now())
+    and q.id not in (select quiz_ref from posts where quiz_ref <> '' and not removed and quiz_ends_at > _now() - _game_n('club_days')::bigint * 86400000) -- a resposta aparece na lista de encerrados
 $$;
 create or replace function public._game_ord(p_kind text, p_options jsonb) returns jsonb language sql volatile as $$
   select case when p_kind = 'vf' then '[0,1]'::jsonb else (select jsonb_agg(i order by random()) from generate_series(0, jsonb_array_length(p_options) - 1) i) end
@@ -2604,7 +2606,9 @@ begin
     end if;
     s.day_rounds := s.day_rounds + 1; s.rounds := s.rounds + 1;
   end if;
-  p.counted := full_ and s.day_rounds <= 10; -- só as 10 primeiras rodadas do dia valem no ranking
+  -- No ranking valem só as 10 primeiras rodadas do dia e, contra a mesma pessoa, os 3 primeiros duelos.
+  p.counted := full_ and s.day_rounds <= 10 and (r.kind = 'solo' or (select count(*) from game_players x join game_rounds g on g.id = x.round_id
+    where x.user_id = p_user and x.counted and x.done_at >= _game_day0() and g.kind = 'duel' and g.pair = r.pair) < _game_n('pair_day'));
   update game_players set done_at = _now(), asked_at = null, quit = p_quit, xp = v, xp_before = s.xp, counted = p.counted where round_id = r.id and user_id = p_user returning * into p;
   update game_stats set xp = xp + v, rounds = s.rounds, best = greatest(best, p.best), master = case when r.level = 'mestre' then greatest(master, p.hits) else master end, streak = s.streak, streak_best = greatest(streak_best, s.streak), last_day = s.last_day, day_rounds = s.day_rounds
     where user_id = p_user returning * into s;

@@ -397,3 +397,14 @@ test('acerto real por pergunta: só a primeira vez, sem contas de teste; lista d
   const [e, h] = ['facil', 'dificil'].map(v => L.find(x => x.level === v).id); await db.query("insert into game_qstats values ($1, 30, 6, 1), ($2, 30, 29, 1) on conflict (qid) do update set tries = 30, hits = excluded.hits", [e, h]);
   const c = (await db.query('select id, note from game_level_check')).rows; assert.deepStrictEqual(Object.fromEntries(c.map(x => [x.id, x.note.slice(0, 4) + x.note.slice(4, 12)])), { [e]: 'mais difícil', [h]: 'mais fácil q' });
 });
+
+test('furos fechados: moderação não vê antes, a mesma pergunta não corre em dois quizzes, encerrado descansa para todos, combinar duelo não rende', async () => {
+  const u = await signup('Autora'), v = await signup('Autor'), m = await signup('Moderadora'); await db.query("update profiles set role = 'mod' where id = $1", [m]);
+  const ref = (await as(u, 'quiz_draw', '', '', 'abcd', 'nova')).item.ref, pub = { type: 'quiz', options: [], quiz: { ref, hours: 1 } }; await as(v, 'quiz_draw'); await db.query('insert into quiz_draws(user_id, day, qid) values ($1, _game_day(), $2) on conflict (user_id) do update set qid = excluded.qid', [v, ref]);
+  const p = await as(u, 'create_post', pub); await rejects(as(v, 'create_post', pub), /não está mais sorteada/); await as(v, 'report_post', p.id, 'Outro');
+  for (const f of [['get_post', p.id], ['admin_reports']]) clean(await as(m, ...f), ref, f[0]);
+  const free = async () => (await db.query('select _game_rested(array[$1]::uuid[]) q', [m])).rows.some(x => x.q === ref); assert.strictEqual(await free(), false);
+  await db.query('update posts set quiz_ends_at = _now() - 1000 where id = $1', [p.id]); assert.strictEqual(await free(), false, 'a resposta está na lista de encerrados'); await db.query('update posts set quiz_ends_at = _now() - 8 * 86400000::bigint where id = $1', [p.id]); assert.strictEqual(await free(), true);
+  const n = []; for (let i = 0; i < 4; i++) { const d = await as(u, 'game_challenge', v, ''); await as(v, 'game_go', d.id); await begin(d.id); await play(u, d.id, 3); await play(v, d.id, 3); n.push((await db.query('select counted c from game_players where round_id = $1 and user_id = $2', [d.id, v])).rows[0].c); await db.query('update game_rounds set created_at = created_at - 5000'); }
+  assert.deepStrictEqual(n, [true, true, true, false]);
+});

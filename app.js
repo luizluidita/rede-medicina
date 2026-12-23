@@ -657,7 +657,7 @@ async function quizData(fd) {
 }
 const TY = [['text', 'Texto', 'text'], ['photo', 'Foto', 'image'], ['file', 'Arquivo', 'file'], ['poll', 'Enquete', 'poll'], ['quiz', 'Quiz', 'help']];
 let askGo = false; // só o botão Perguntar abre a tela no modo pergunta
-function rNovoIn() { if (nv.type === 'ask' && !askGo) nv.type = 'text'; askGo = false; rNovo(); }
+function rNovoIn() { if (nv.type === 'ask' && !askGo) nv.type = 'text'; askGo = false; DR = null; drErr = false; rNovo(); }
 function rNovo() {
   const fe = document.activeElement, fk = fe && fe.closest('#types, #qzK, #extra') && fe.dataset.a ? `.nv [data-a="${fe.dataset.a}"]${fe.dataset.k !== undefined ? `[data-k="${fe.dataset.k}"]` : fe.dataset.i !== undefined ? `[data-i="${fe.dataset.i}"]` : ''}` : '';
   $('#types').innerHTML = TY.map(t => `<button type="button" class="${nv.type === t[0] ? 'on' : ''}" data-a="ty" data-k="${t[0]}" aria-pressed="${nv.type === t[0]}">${ic(t[2])}${t[1]}</button>`).join('');

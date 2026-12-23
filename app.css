@@ -179,6 +179,7 @@ p{margin:0}
 .qz-k{display:flex;flex-wrap:wrap;gap:6px}
 .qz-h>.lbl{margin:0 0 -6px}
 .qz-n .chip{min-height:44px}
+.shf.qz-s{padding:0}.qz-s+.lbl{margin:-6px 0}
 .qz-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.qz-2 .btn{padding:0 8px;font-size:15px}
 @media(max-width:359px){.qz-2{grid-template-columns:1fr}}
 .rad.qz-li{padding:10px 14px}.qz-li img{width:56px;height:56px;flex:none;object-fit:contain;background:#fff;border-radius:10px}.qz-li span{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.qz-li small{color:var(--mut);font-size:13px}

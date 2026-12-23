@@ -566,7 +566,7 @@ async function rBuscar() {
 
 // ---------- Nova publicação ----------
 // Quiz: "ready" mostra uma pergunta pronta (é só publicar); sem ele, a pessoa escreve a sua no mesmo modelo.
-const newQz = () => ({ ready: true, topic: '', kind: 'abcd', other: 'abcd', item: null, opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
+const newQz = () => ({ ready: true, topic: '', lv: '', kind: 'abcd', other: 'abcd', item: null, opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
 const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz() };
 // Cada modo (banco ou escrever) lembra o próprio tipo de pergunta: "other" guarda o do modo que não está na tela.
 const qzMode = r => { const Q = nv.qz; if (Q.ready !== r) { [Q.kind, Q.other] = [Q.other, Q.kind]; Q.ready = r; } rNovo(); };
@@ -575,7 +575,9 @@ const ansK = Q => Q.kind === 'vf' ? 'ansVf' : 'ans';
 window.M_DRAFT = () => { const Q = nv.qz; return !!(nv.file || Q.explain.trim() || [...nv.opts, ...Q.opts, ...Q.clues].some(x => x.trim())); };
 let QB = null, qbLoad = null, qbErr = false; const qbSeen = new Set(), qbUsed = new Set(); // banco de perguntas; as já mostradas ou publicadas; só as publicadas nos últimos 30 dias
 const topicOf = x => x.topic || 'Variadas';
-const inTopic = Q => QB.filter(x => !Q.topic || topicOf(x) === Q.topic);
+const semOf = Q => Q.topic.startsWith('sem:') ? +Q.topic.slice(4) : 0; // "sem:3" = todas as matérias do 3º semestre
+const topicT = Q => semOf(Q) ? `${semOf(Q)}º semestre` : Q.topic;
+const inTopic = (Q, lv = Q.lv) => QB.filter(x => (!Q.topic || (semOf(Q) ? x.sem === semOf(Q) : topicOf(x) === Q.topic)) && (!lv || x.level === lv));
 function loadQB() {
   return qbLoad || (qbLoad = Promise.all([
     fetch('quiz/prontos.json', { cache: 'no-cache', signal: AbortSignal.timeout(15000) }).then(r => { if (!r.ok) throw new Error('quiz'); return r.json(); }),
@@ -590,20 +592,28 @@ function pickQz() {
   }
   Q.item = l[Math.floor(Math.random() * l.length)] || all[0]; if (Q.item) qbSeen.add(Q.item.id);
 }
-// No banco, a pessoa filtra por tema e sorteia ou escolhe na lista; só aparecem os modelos que o tema tem.
+// Matérias agrupadas por semestre, lidas do próprio banco: tema novo no arquivo aparece sozinho.
+function qzTopicS(Q) {
+  const o = (v, t) => `<option value="${esc(v)}"${Q.topic === v ? ' selected' : ''}>${esc(t)}</option>`, by = (a, b) => a.localeCompare(b);
+  const sems = [...new Set(QB.map(x => x.sem).filter(Boolean))].sort((a, b) => a - b), loose = [...new Set(QB.filter(x => !x.sem).map(topicOf))].sort(by);
+  return `<select id="qzTp" class="${Q.topic ? 'on' : ''}" aria-label="Matéria">${o('', 'Matéria: todas')}${sems.map(n => { const t = [...new Set(QB.filter(x => x.sem === n).map(topicOf))].sort(by);
+    return `<optgroup label="${n}º semestre">${t.length > 1 ? o('sem:' + n, `Tudo do ${n}º semestre`) : ''}${t.map(x => o(x, x)).join('')}</optgroup>`; }).join('')}${loose.length ? `<optgroup label="Outras">${loose.map(x => o(x, x)).join('')}</optgroup>` : ''}</select>`;
+}
+const qzLevelS = Q => `<select id="qzLvF" class="${Q.lv ? 'on' : ''}" aria-label="Nível">${[['', 'Nível: todos'], ...Object.entries(LV)].filter(([k]) => !k || inTopic(Q, k).length).map(([k, t]) => `<option value="${k}"${Q.lv === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+// No banco, a pessoa filtra por tema e nível e sorteia ou escolhe na lista; só aparecem os modelos que o tema tem.
 function qzTop(Q) {
+  if (Q.ready && QB && Q.lv && !inTopic(Q).length) Q.lv = ''; // a matéria nova não tem esse nível
   const bank = Q.ready && QB, l = bank ? inTopic(Q) : [], ks = bank ? QK.filter(([k]) => l.some(x => x.kind === k)) : QK;
   if (bank && !ks.some(([k]) => k === Q.kind)) Q.kind = ks[0][0];
-  const sem = bank && Q.topic && l[0].sem;
   return `<div class="seg"><button type="button" class="${Q.ready ? 'on' : ''}" data-a="qzReady" aria-pressed="${Q.ready}">Banco de perguntas</button><button type="button" class="${Q.ready ? '' : 'on'}" data-a="qzOwn" aria-pressed="${!Q.ready}">Escrever a minha</button></div>`
-    + (bank ? `<div class="qz-n"><span class="lbl">Tema · ${l.length} perguntas${sem ? ` · ${sem}º semestre` : ''}</span>${['', ...new Set(QB.map(topicOf))].sort((a, b) => !!a - !!b || (a === 'Variadas') - (b === 'Variadas') || a.localeCompare(b)).map(t => `<button type="button" class="chip ${Q.topic === t ? 'on' : ''}" data-a="qzTp" data-k="${esc(t)}" aria-pressed="${Q.topic === t}">${esc(t || 'Todos')}</button>`).join('')}</div><span class="lbl">Tipo de pergunta</span>` : '')
+    + (bank ? `<div class="shf qz-s">${qzTopicS(Q)}${qzLevelS(Q)}</div><span class="lbl" id="qzNum">${l.length === 1 ? '1 pergunta' : l.length + ' perguntas'}</span>` : '')
     + '<div class="qz-k">' + ks.map(([k, n]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${n}</button>`).join('') + '</div>';
 }
 function qzListSheet() {
   const Q = nv.qz, l = inTopic(Q);
-  sheet(`<h3>${esc(Q.topic || 'Todos os temas')}</h3><p class="mut">Toque em uma pergunta para usar.</p>` + [...QK].sort((a, b) => (b[0] === Q.kind) - (a[0] === Q.kind)).map(([k, n]) => {
+  sheet(`<h3>${esc([topicT(Q) || 'Todas as matérias', LV[Q.lv]].filter(Boolean).join(' · '))}</h3><p class="mut">Toque em uma pergunta para usar.</p>` + [...QK].sort((a, b) => (b[0] === Q.kind) - (a[0] === Q.kind)).map(([k, n]) => {
     const g = l.filter(x => x.kind === k); if (!g.length) return '';
-    return `<div class="lbl">${n}</div>` + g.map(x => `<button type="button" class="rad qz-li" data-a="qzGet" data-k="${x.id}">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : ''}<span>${esc(lines(x.q)[0])}<small>${[LV[x.level], ...(Q.topic ? [] : [topicOf(x)]), ...(qbUsed.has(x.id) ? ['já publicada há pouco'] : [])].map(esc).join(' · ')}</small></span></button>`).join('');
+    return `<div class="lbl">${n}</div>` + g.map(x => `<button type="button" class="rad qz-li" data-a="qzGet" data-k="${x.id}">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : ''}<span>${esc(lines(x.q)[0])}<small>${[LV[x.level], ...(Q.topic && !semOf(Q) ? [] : [topicOf(x)]), ...(qbUsed.has(x.id) ? ['já publicada há pouco'] : [])].map(esc).join(' · ')}</small></span></button>`).join('');
   }).join(''), '.qz-li');
 }
 const qzTime = Q => `<div class="qz-n"><span class="lbl">Tempo para responder</span>${[[1, '1 hora'], [6, '6 horas'], [24, '24 horas']].map(([h, l]) => `<button type="button" class="chip ${Q.hours === h ? 'on' : ''}" data-a="qzH" data-h="${h}" aria-pressed="${Q.hours === h}">${l}</button>`).join('')}</div>`;
@@ -613,7 +623,7 @@ function qzBody(Q) {
       if (!qbErr) { loadQB().then(() => { if (ME && nv.type === 'quiz' && nv.qz.ready) rNovo(); }); return '<span class="ldr" aria-label="Carregando"></span>'; }
       return `<div class="empty"><b>Não foi possível carregar o banco de perguntas</b><button type="button" class="btn gh sm" data-a="qzRetry">Tentar de novo</button></div>`;
     }
-    if (!Q.item || Q.item.kind !== Q.kind || Q.topic && topicOf(Q.item) !== Q.topic) pickQz();
+    if (!Q.item || Q.item.kind !== Q.kind || !inTopic(Q).includes(Q.item)) pickQz();
     const it = Q.item;
     return `<div class="qz-2"><button type="button" class="btn gh" data-a="qzNext">${ic('refresh', 18)}Sortear outra</button><button type="button" class="btn gh" data-a="qzList">Escolher da lista</button></div>
       <div class="qz-c">${qzTag(it.kind, it.level)}${it.kind === 'pistas' ? clueH(lines(it.q), 9) : `<div class="pt">${esc(it.q)}</div>`}${it.img ? `<img class="ph-img qz-i" src="${esc(it.img)}" alt="Imagem do quiz">` : ''}<div class="qz"><div class="qz-o">${it.options.map((o, i) => `<div class="po r ${i === it.answer ? 'ok' : ''}">${i === it.answer ? `<b class="qz-l">${ic('check', 16)}</b>` : it.kind === 'vf' ? '<b class="qz-l"></b>' : `<b class="qz-l">${ltr(i)}</b>`}<span>${esc(o)}</span></div>`).join('')}</div><small>Só você vê a resposta. Os outros veem quando o tempo acabar.</small></div></div>
@@ -1723,7 +1733,6 @@ document.addEventListener('click', e => {
   case 'qzK': nv.qz.kind = b.dataset.k; rNovo(); break;
   case 'qzH': nv.qz.hours = +b.dataset.h; document.querySelectorAll('[data-a="qzH"]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
   case 'qzNext': if (QB) { pickQz(); rNovo(); } break;
-  case 'qzTp': nv.qz.topic = b.dataset.k; rNovo(); break;
   case 'qzList': if (QB) qzListSheet(); break;
   case 'qzGet': { const it = QB.find(x => x.id === b.dataset.k); if (it) { nv.qz.item = it; nv.qz.kind = it.kind; qbSeen.add(it.id); rNovo(); } close(); const f = document.querySelector('[data-a="qzList"]'); if (f) f.focus({ preventScroll: true }); break; }
   case 'qzRetry': qbErr = false; rNovo(); break;
@@ -1847,6 +1856,7 @@ $('#nav').addEventListener('click', e => {
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.msg[data-a]')) { e.preventDefault(); e.target.click(); } });
 
 document.addEventListener('change', e => {
+  if (e.target.id === 'qzTp' || e.target.id === 'qzLvF') { const id = e.target.id; nv.qz[id === 'qzTp' ? 'topic' : 'lv'] = e.target.value; rNovo(); const f = $('#' + id); if (f) f.focus({ preventScroll: true }); return; }
   const t = e.target;
   if (t.id === 'anon') $('#cmOk').checked = !t.checked;
   if (['anon', 'showFac', 'cmOk'].includes(t.id)) rPrev();

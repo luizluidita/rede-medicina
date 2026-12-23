@@ -506,7 +506,7 @@ function banner(x, what) {
 let callN = 0, callB = false;
 setInterval(async () => {
   const c = K.cur(); if (!K.me() || off || callB || document.hidden || navigator.onLine === false || invId || c === 'partida') return;
-  if (!['turma', 'quizzes', 'jogo', 'ranking', 'veteranos'].includes(c) && ++callN % 2) return;
+  if (!['turma', 'quizzes', 'jogo', 'ranking'].includes(c) && ++callN % 2) return;
   const u = K.me().id; callB = true;
   try { const d = await api('GET', '/game/calls'); if (K.me() && K.me().id === u && d.calls) { K.news({ duels: d.duels }); onPing(d); } } catch (e) { if (missing(e)) off = true; } finally { callB = false; }
 }, 5000);

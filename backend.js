@@ -293,7 +293,7 @@ const routes = [
     if ((type === 'photo' || type === 'file' || type === 'quiz') && file && file.size) f = await upload('posts', '', file, type !== 'file');
     const bool = k => fd.get(k) === '1';
     return { type, text: fd.get('text') || '', anon: bool('anon'), show_faculty: bool('show_faculty'),
-      comments_open: bool('comments_open'), ask: bool('ask'), options: JSON.parse(fd.get('options') || '[]'), quiz: JSON.parse(fd.get('quiz') || '{}'), file: f };
+      comments_open: bool('comments_open'), options: JSON.parse(fd.get('options') || '[]'), quiz: JSON.parse(fd.get('quiz') || '{}'), file: f };
   }, p => rpc('create_post', { p })))],
   ['GET', /^\/quizzes\/(open|ended|mine)$/, async ([, k], b, q) => { const d = await rpc('quiz_list', { p_which: k, p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   // Caso do Dia
@@ -320,7 +320,6 @@ const routes = [
   ['GET', /^\/reval\/(\d+)$/, ([, id]) => rpc('reval_get', { p_run: +id })],
   ['POST', /^\/reval\/(\d+)\/answer$/, ([, id], b) => rpc('reval_answer', { p_run: +id, p_n: b.n, p_opt: b.opt })],
   ['POST', /^\/reval\/(\d+)\/finish$/, ([, id]) => rpc('reval_finish', { p_run: +id })],
-  ['GET', /^\/asks$/, async (m, b, q) => { const d = await rpc('ask_list', { p_filter: q.get('filter') || 'all', p_q: q.get('q') || '', p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   ['DELETE', /^\/posts\/(\d+)$/, ([, id]) => rpc('delete_post', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],
   ['POST', /^\/posts\/(\d+)\/fofoca$/, async ([, id]) => fixPost(await rpc('toggle_fofoca', { p_id: +id }))],

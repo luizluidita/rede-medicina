@@ -743,22 +743,13 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .ps .fx{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
 .fab{width:54px;height:54px;padding:0;justify-content:center}
 .cmpin .fab{display:none}
-/* listas num cartão só, com linha fina no lugar de um cartão por item */
-.hrs,.stl:has(.st),.rk:not(:has(.plain)),.mqs{background:var(--card);border-radius:20px;margin:0 12px 12px;overflow:hidden}
-.hr{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 14px;color:inherit;text-decoration:none}
-.hr+.hr,.stl li+li .st,.rk li+li,.mqs .mq+*{border-top:1px solid var(--line)}
+/* Em alta: uma linha por post. Nas listas, cada item é um cartão com espaço entre eles (Luiz prefere assim às divisórias) */
+.hrs{display:grid;gap:8px;margin:0 12px 12px}
+.hr{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 14px;border-radius:18px;background:var(--card);color:inherit;text-decoration:none}
 .hr b{flex:1;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .upn{display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-style:normal;font-size:13px;color:var(--mut)}
 .hr .upn{margin:0;flex:none}
-.stl .st{margin:0;width:100%;padding:8px 12px;border:0;border-radius:0;background:none}
-.stl .st .n{color:var(--mut)}.stl .g1 .n{color:light-dark(#8f6a00,#f0c64a)}.stl .g2 .n{color:light-dark(#626a78,#c9cfdb)}.stl .g3 .n{color:light-dark(#98552a,#e39a6b)}
 .st .ct{display:flex;align-items:center;gap:5px;width:auto;color:var(--mut)}.st .ct b{color:var(--ink)}
-.rk li,.rk li:first-child{margin:0;border-width:0;border-radius:0;background:none}
-.rk li+li{border-top-width:1px}
-.rk p{margin:2px 0 4px}
-.mqs{display:block;padding:0}
-.mqs .mq{border-radius:0;background:none}
-.mqs .more{margin:10px auto}
 /* Materiais: filtros e categorias na mesma fila; capa menor */
 .shl>div{display:contents}
 .shl .shf select{flex:none;width:112px;min-height:40px;padding:0 24px 0 14px;border-radius:999px;font-size:14px;font-weight:600;background-position:right 10px center}
@@ -766,7 +757,7 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .shl .shf select.on{width:auto;max-width:170px}
 .lgrid .cov{aspect-ratio:auto;height:76px}
 .lgrid .cov:has(img){height:112px}
-@media(max-width:359px){.stl .st{gap:8px;padding:8px 10px}.stl .st .n{width:18px;font-size:19px}}
+@media(max-width:359px){.stl .st{gap:8px;padding:10px}.stl .st .n{width:18px;font-size:19px}}
 
 /* ---------- Computador (22/12): menu à esquerda, conteúdo no meio, destaques à direita ----------
    O mesmo 900px está em WIDE, no app.js. Só vale com a pessoa dentro do app (body.desk). */

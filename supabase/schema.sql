@@ -2383,7 +2383,7 @@ begin
 end $$;
 
 -- Sorteia as perguntas: primeiro as que ninguém da partida viu há mais tempo, deixando por último
--- as de quiz que ainda está valendo ponto na Comunidade. Vai das fáceis para as difíceis.
+-- as de quiz que ainda está valendo ponto na Comunidade. Vai das fáceis para as difíceis (o nível escolhido vem antes).
 -- Com nível escolhido: se o tema tem 20 ou mais desse nível, vêm só elas; se tem menos, completa
 -- com outros níveis antes de repetir o que alguém viu nos últimos 7 dias.
 create or replace function public._game_pick(p_theme text, p_level text, p_users uuid[]) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -2397,7 +2397,7 @@ begin
   ), t as (select * from c where not other or same < 20 order by open, seen > _now() - 604800000, case when seen > _now() - 604800000 then seen else other::int end, other, seen, rnd limit 10)
   select jsonb_agg(jsonb_build_object('id', t.id, 'ord', case when t.kind = 'vf' then '[0,1]'::jsonb
     else (select jsonb_agg(i order by random()) from generate_series(0, jsonb_array_length(t.options) - 1) i) end)
-    order by case t.level when 'facil' then 0 when 'dificil' then 2 else 1 end, t.rnd) into out from t;
+    order by t.other, case t.level when 'facil' then 0 when 'dificil' then 2 else 1 end, t.rnd) into out from t;
   if coalesce(jsonb_array_length(out), 0) < 5 then perform _fail('Este tema ainda tem poucas perguntas. Escolha outro.'); end if;
   return out;
 end $$;
@@ -2570,7 +2570,7 @@ begin
     else return null; end if;
   elsif r.status = 'done' then
     if a.result = 'draw' then txt := 'empatou o duelo com você'; elsif a.result = 'win' then who := 'Você venceu'; txt := 'o duelo contra ' || u.name; else txt := 'venceu o duelo contra você'; end if;
-    sub := 'Placar: ' || a.points || ' x ' || b.points;
+    sub := 'Placar: ' || replace(to_char(a.points, 'FM999,999,990'), ',', '.') || ' x ' || replace(to_char(b.points, 'FM999,999,990'), ',', '.');
   elsif r.status = 'declined' and r.owner_id = n.user_id then txt := 'não quis o duelo desta vez';
   elsif r.status = 'cancelled' and r.owner_id = n.user_id and b.quit then txt := 'aceitou o duelo, mas saiu antes do fim';
   elsif r.status = 'expired' and a.done_at is not null then txt := 'não jogou o duelo a tempo';
@@ -2636,7 +2636,8 @@ begin
   r := _game_get(p_round, me);
   update game_players set seen_at = t where round_id = r.id and user_id = me.id returning * into p;
   update notices set seen = true where user_id = me.id and kind = 'duel' and ref = r.id and not seen;
-  out := jsonb_build_object('id', r.id, 'kind', r.kind, 'theme', r.theme, 'level', r.level, 'theme_name', _game_theme_name(r.theme, r.level), 'n', r.n, 'status', r.status, 'owner', r.owner_id = me.id, 'again', r.rematch_of is not null, 'left', greatest(r.expires_at - t, 0),
+  out := jsonb_build_object('id', r.id, 'kind', r.kind, 'theme', r.theme, 'level', r.level, 'theme_name', _game_theme_name(r.theme, r.level), 'n', r.n,
+    'mixed', r.level <> '' and exists (select 1 from jsonb_array_elements(r.qs) x join game_questions q on q.id = x->>'id' where q.level <> r.level), 'status', r.status, 'owner', r.owner_id = me.id, 'again', r.rematch_of is not null, 'left', greatest(r.expires_at - t, 0),
     'pos', p.pos, 'points', p.points, 'combo', p.combo, 'best', p.best, 'hits', p.hits, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'quit', p.quit,
     'rival', _game_rival(r, me));
   if p.done_at is null and p.asked_at is not null then

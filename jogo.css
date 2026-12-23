@@ -140,7 +140,7 @@
 .jg-sc{display:flex;align-items:center;justify-content:space-between;min-height:46px;padding:0 4px}
 .jg-sc>span:first-child{display:flex;align-items:baseline;gap:8px}.jg-sc small{font-size:13px}.jg-sc span b{font-size:22px;font-variant-numeric:tabular-nums}
 .jg-cb{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:6px 12px 6px 8px;background:var(--gold);color:#4a3200;opacity:0;transform:scale(.5);transition:transform .3s cubic-bezier(.3,1.6,.5,1),opacity .2s}
-.jg-cb.on{opacity:1;transform:none}.jg-cb.hot .i{transform-origin:50% 90%;animation:jgHot .5s cubic-bezier(.3,1.6,.5,1)}@keyframes jgHot{40%{transform:scale(1.7) rotate(-8deg)}}.jg-cb .i{fill:#ff7a1a}.jg-sc .jg-cb b{font-size:14px}
+.jg-cb.on{opacity:1;transform:none}.jg-cb.jg-hot .i{transform-origin:50% 90%;animation:jgHot .5s cubic-bezier(.3,1.6,.5,1)}@keyframes jgHot{40%{transform:scale(1.7) rotate(-8deg)}}.jg-cb .i{fill:#ff7a1a}.jg-sc .jg-cb b{font-size:14px}
 .jg-rv{display:flex;align-items:center;gap:10px;background:rgba(25,5,60,.42);border-radius:16px;padding:7px 12px;margin-bottom:8px;color:#fff}
 .jg-rv div{flex:1;display:grid;gap:5px}.jg-rv div>span:first-child{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .jg-rv b{font-size:14px}.jg-rv small{font-size:13px;white-space:nowrap}.jg-rv em{font-style:normal;font-weight:700;font-size:15px;min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
@@ -171,7 +171,7 @@
 @keyframes jgOi{from{opacity:0;transform:translateY(26px)}}
 .jg-o[aria-disabled=true]{cursor:default}
 .jg-o.sel{border-color:#fff;transform:scale(1.02)}.jg-o.dim{opacity:.5}
-.jg-o.ok{background:#0f7a3d;border-color:#8dffc0;animation:jgOk .5s cubic-bezier(.3,1.6,.5,1)}.jg-o.no{background:#a3141c;border-color:#ffb3b6}.jg-o.out{opacity:.38;animation:none}
+.jg-o.ok{background:#0f7a3d;border-color:#8dffc0;animation:jgOk .5s cubic-bezier(.3,1.6,.5,1)}.jg-o.no{background:#a3141c;border-color:#ffb3b6}.jg-o.out{opacity:.38;animation:none}.jg-tight .jg-o.out{display:none}
 @keyframes jgOk{40%{transform:scale(1.05)}}
 .jg-shk{animation:jgSh .45s!important}
 @keyframes jgSh{15%,55%{transform:translateX(-10px)}35%,75%{transform:translateX(10px)}90%{transform:translateX(-4px)}}

@@ -152,7 +152,7 @@ begin
 end $$;
 
 -- Sorteia as perguntas: primeiro as que ninguém da partida viu há mais tempo, deixando por último
--- as de quiz que ainda está valendo ponto na Comunidade. Vai das fáceis para as difíceis.
+-- as de quiz que ainda está valendo ponto na Comunidade. Vai das fáceis para as difíceis (o nível escolhido vem antes).
 -- Com nível escolhido: se o tema tem 20 ou mais desse nível, vêm só elas; se tem menos, completa
 -- com outros níveis antes de repetir o que alguém viu nos últimos 7 dias.
 create or replace function public._game_pick(p_theme text, p_level text, p_users uuid[]) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -166,7 +166,7 @@ begin
   ), t as (select * from c where not other or same < 20 order by open, seen > _now() - 604800000, case when seen > _now() - 604800000 then seen else other::int end, other, seen, rnd limit 10)
   select jsonb_agg(jsonb_build_object('id', t.id, 'ord', case when t.kind = 'vf' then '[0,1]'::jsonb
     else (select jsonb_agg(i order by random()) from generate_series(0, jsonb_array_length(t.options) - 1) i) end)
-    order by case t.level when 'facil' then 0 when 'dificil' then 2 else 1 end, t.rnd) into out from t;
+    order by t.other, case t.level when 'facil' then 0 when 'dificil' then 2 else 1 end, t.rnd) into out from t;
   if coalesce(jsonb_array_length(out), 0) < 5 then perform _fail('Este tema ainda tem poucas perguntas. Escolha outro.'); end if;
   return out;
 end $$;
@@ -339,7 +339,7 @@ begin
     else return null; end if;
   elsif r.status = 'done' then
     if a.result = 'draw' then txt := 'empatou o duelo com você'; elsif a.result = 'win' then who := 'Você venceu'; txt := 'o duelo contra ' || u.name; else txt := 'venceu o duelo contra você'; end if;
-    sub := 'Placar: ' || a.points || ' x ' || b.points;
+    sub := 'Placar: ' || replace(to_char(a.points, 'FM999,999,990'), ',', '.') || ' x ' || replace(to_char(b.points, 'FM999,999,990'), ',', '.');
   elsif r.status = 'declined' and r.owner_id = n.user_id then txt := 'não quis o duelo desta vez';
   elsif r.status = 'cancelled' and r.owner_id = n.user_id and b.quit then txt := 'aceitou o duelo, mas saiu antes do fim';
   elsif r.status = 'expired' and a.done_at is not null then txt := 'não jogou o duelo a tempo';
@@ -405,7 +405,8 @@ begin
   r := _game_get(p_round, me);
   update game_players set seen_at = t where round_id = r.id and user_id = me.id returning * into p;
   update notices set seen = true where user_id = me.id and kind = 'duel' and ref = r.id and not seen;
-  out := jsonb_build_object('id', r.id, 'kind', r.kind, 'theme', r.theme, 'level', r.level, 'theme_name', _game_theme_name(r.theme, r.level), 'n', r.n, 'status', r.status, 'owner', r.owner_id = me.id, 'again', r.rematch_of is not null, 'left', greatest(r.expires_at - t, 0),
+  out := jsonb_build_object('id', r.id, 'kind', r.kind, 'theme', r.theme, 'level', r.level, 'theme_name', _game_theme_name(r.theme, r.level), 'n', r.n,
+    'mixed', r.level <> '' and exists (select 1 from jsonb_array_elements(r.qs) x join game_questions q on q.id = x->>'id' where q.level <> r.level), 'status', r.status, 'owner', r.owner_id = me.id, 'again', r.rematch_of is not null, 'left', greatest(r.expires_at - t, 0),
     'pos', p.pos, 'points', p.points, 'combo', p.combo, 'best', p.best, 'hits', p.hits, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'quit', p.quit,
     'rival', _game_rival(r, me));
   if p.done_at is null and p.asked_at is not null then
@@ -1158,7 +1159,7 @@ with l as (select * from jsonb_to_recordset($quiz$[
 {"id":"abcd-9207","kind":"abcd","topic":"Neurologia","sem":10,"level":"media","subject":"Neurologia","q":"\"A pior dor de cabeça da vida\", que chega ao máximo em segundos, faz pensar em:","options":["Enxaqueca comum","Neuralgia do trigêmeo","Cefaleia tensional","Hemorragia subaracnóidea"],"answer":3,"explain":"Em geral é a ruptura de um aneurisma. Se a tomografia for normal e a suspeita seguir, investiga-se mais.","img":""},
 {"id":"abcd-9208","kind":"abcd","topic":"Neurologia","sem":10,"level":"media","subject":"Neurologia","q":"Fraqueza que começa nas pernas e sobe, sem reflexos, dias após diarreia, sugere:","options":["Miastenia gravis","Esclerose múltipla","Síndrome de Guillain-Barré","AVC"],"answer":2,"explain":"É preciso vigiar a respiração. Imunoglobulina ou plasmaférese são os tratamentos.","img":""},
 {"id":"abcd-9209","kind":"abcd","topic":"Neurologia","sem":10,"level":"media","subject":"Neurologia","q":"Paralisia de toda a metade do rosto, incluindo a testa, indica lesão:","options":["Do cerebelo","Do nervo trigêmeo","Periférica do nervo facial","Central, no córtex oposto"],"answer":2,"explain":"Na lesão central a testa é poupada, porque recebe fibras dos dois hemisférios.","img":""},
-{"id":"abcd-9210","kind":"abcd","topic":"Neurologia","sem":10,"level":"media","subject":"Neurologia","q":"A trombólise com alteplase no AVC isquêmico é feita, em geral, em até quantas horas?","options":["4,5","48","24","12"],"answer":0,"explain":"Quanto antes, melhor. A tenecteplase é alternativa no mesmo prazo. Exames de imagem avançados podem estender o prazo em casos selecionados.","img":""},
+{"id":"abcd-9210","kind":"abcd","topic":"Neurologia","sem":10,"level":"media","subject":"Neurologia","q":"A trombólise com alteplase no AVC isquêmico é feita, em geral, em até quantas horas?","options":["4,5","1,5","24","12"],"answer":0,"explain":"Quanto antes, melhor. A tenecteplase é alternativa no mesmo prazo. Exames de imagem avançados podem estender o prazo em casos selecionados.","img":""},
 {"id":"abcd-9211","kind":"abcd","topic":"Neurologia","sem":10,"level":"media","subject":"Neurologia","q":"Choques de dor muito breves no rosto, provocados por mastigar ou tocar a pele, sugerem:","options":["Paralisia de Bell","Neuralgia do trigêmeo","Cefaleia em salvas","Enxaqueca"],"answer":1,"explain":"A carbamazepina é a primeira escolha clássica.","img":""},
 {"id":"abcd-9212","kind":"abcd","topic":"Neurologia","sem":10,"level":"dificil","subject":"Neurologia","q":"Demência, marcha com os pés \"colados\" ao chão e incontinência urinária sugerem:","options":["Demência frontotemporal","Doença de Alzheimer","Doença de Creutzfeldt-Jakob","Hidrocefalia de pressão normal"],"answer":3,"explain":"É uma causa que pode melhorar com derivação. A melhora depois de retirar líquor ajuda na seleção.","img":""},
 {"id":"abcd-9213","kind":"abcd","topic":"Neurologia","sem":10,"level":"dificil","subject":"Neurologia","q":"Confusão, alteração dos movimentos dos olhos e marcha instável em pessoa com alcoolismo exigem:","options":["Glicose antes de tudo, sem tiamina","Tiamina intravenosa","Haloperidol","Fenitoína"],"answer":1,"explain":"É a encefalopatia de Wernicke. Sem tratamento, pode evoluir para a perda de memória de Korsakoff.","img":""},
@@ -1167,7 +1168,7 @@ with l as (select * from jsonb_to_recordset($quiz$[
 {"id":"abcd-9216","kind":"abcd","topic":"Neurologia","sem":10,"level":"dificil","subject":"Neurologia","q":"Fraqueza com atrofia e fasciculações junto com reflexos exaltados, sem perda da sensibilidade, sugere:","options":["Miastenia gravis","Esclerose múltipla","Esclerose lateral amiotrófica","Polineuropatia diabética"],"answer":2,"explain":"A combinação de sinais do neurônio motor superior e do inferior é a marca da doença.","img":""},
 {"id":"abcd-9301","kind":"abcd","topic":"Cirurgia","sem":10,"level":"facil","subject":"Cirurgia","q":"Dor que começa perto do umbigo e vai para a fossa ilíaca direita é típica de:","options":["Pancreatite","Colecistite","Apendicite aguda","Cólica renal"],"answer":2,"explain":"A dor muda de lugar quando a inflamação chega ao peritônio que reveste a parede.","img":""},
 {"id":"abcd-9302","kind":"abcd","topic":"Cirurgia","sem":10,"level":"facil","subject":"Cirurgia","q":"Qual exame de imagem é o primeiro na suspeita de cálculo na vesícula?","options":["Ultrassom","Radiografia","Ressonância","Cintilografia"],"answer":0,"explain":"É rápido, sem radiação e muito sensível para cálculos na vesícula.","img":""},
-{"id":"abcd-9303","kind":"abcd","topic":"Cirurgia","sem":10,"level":"facil","subject":"Cirurgia","q":"Qual cuidado reduz o risco de aspiração na anestesia geral programada?","options":["Refeição leve 2 horas antes","Jejum pelo tempo recomendado","Leite até 1 hora antes","Líquidos à vontade até a indução"],"answer":1,"explain":"O padrão mais usado é 8 horas para refeição completa, 6 para refeição leve e 2 para líquidos claros.","img":""},
+{"id":"abcd-9303","kind":"abcd","topic":"Cirurgia","sem":10,"level":"facil","subject":"Cirurgia","q":"Na anestesia geral programada de um adulto, qual é o jejum habitual depois de uma refeição completa?","options":["2 horas","8 horas","1 hora","4 horas"],"answer":1,"explain":"O padrão mais usado é 8 horas para refeição completa, 6 para refeição leve e 2 para líquidos claros.","img":""},
 {"id":"abcd-9304","kind":"abcd","topic":"Cirurgia","sem":10,"level":"facil","subject":"Cirurgia","q":"Uma hérnia que não volta e tem sofrimento de circulação é chamada de:","options":["Umbilical","Redutível","Incisional","Estrangulada"],"answer":3,"explain":"É uma emergência: o intestino preso pode necrosar em poucas horas.","img":""},
 {"id":"abcd-9305","kind":"abcd","topic":"Cirurgia","sem":10,"level":"facil","subject":"Cirurgia","q":"Qual é o fio mais adequado para uma camada profunda que não terá retirada de pontos?","options":["Náilon","Seda","Poliglactina","Polipropileno"],"answer":2,"explain":"A poliglactina é absorvível e se desfaz sozinha. O náilon é muito usado na pele e depois retirado.","img":""},
 {"id":"abcd-9306","kind":"abcd","topic":"Cirurgia","sem":10,"level":"media","subject":"Cirurgia","q":"Ar livre sob o diafragma na radiografia de um paciente com dor súbita indica:","options":["Obstrução do intestino delgado","Cálculo renal","Pancreatite","Perfuração de víscera oca"],"answer":3,"explain":"A úlcera perfurada é uma causa clássica. O tratamento costuma ser cirurgia de urgência.","img":""},

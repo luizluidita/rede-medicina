@@ -48,7 +48,7 @@ const own = async pg => { await pg.waitForSelector('#toast:has-text("Quiz public
   await diego.locator(first).locator('[data-a="cmt"]').click(); await diego.fill('#cmI', 'Boa pergunta!'); await diego.click('#cmF .send'); await diego.waitForSelector('#cmsL:has-text("Boa pergunta!")'); await diego.keyboard.press('Escape');
 
   // Banco: tema, sorteio dentro do tema, escolha na lista
-  await start(); await sofia.waitForSelector('.qz-c'); await sofia.click('[data-a="qzK"][data-k="foto"]'); await sofia.click('[data-a="qzTp"][data-k="Coração"]');
+  await start(); await sofia.waitForSelector('.qz-c'); await sofia.click('[data-a="qzK"][data-k="foto"]'); await sofia.selectOption('#qzTp', 'Coração');
   assert.strictEqual(await sofia.locator('[data-a="qzK"][data-k="foto"]').count(), 0); await shot(sofia, '14-tema', true);
   const heart = BANK.filter(x => x.topic === 'Coração'), cur = () => sofia.textContent('.qz-c .pt'), seen = new Set();
   for (let i = 0; i < 14; i++) { const t = await cur(); assert.ok(heart.some(x => x.q === t), t); seen.add(t); await sofia.click('[data-a="qzNext"]'); } assert.ok(seen.size >= 10);
@@ -56,16 +56,29 @@ const own = async pg => { await pg.waitForSelector('#toast:has-text("Quiz public
   const vf = heart.find(x => x.id === 'vf-102'); await sofia.click('[data-a="qzGet"][data-k="vf-102"]'); await sofia.waitForSelector('#shw', { state: 'hidden' }); assert.strictEqual(await cur(), vf.q);
   await sofia.click('#qzP'); await own(sofia); await see(); await diego.waitForSelector(first + ' >> .pt:has-text("Separado de todos os nervos")');
 
+  // Matéria por semestre e nível: só entram perguntas que batem com os dois filtros
+  const pick = async (t, lv) => { await sofia.selectOption('#qzTp', t); await sofia.selectOption('#qzLvF', lv); };
+  await start(); await sofia.waitForSelector('.qz-c'); await sofia.click('[data-a="qzK"][data-k="abcd"]');
+  for (const [t, lv, ok] of [['Farmacologia', 'dificil', x => x.topic === 'Farmacologia' && x.level === 'dificil'], ['sem:8', 'facil', x => x.sem === 8 && x.level === 'facil'], ['Variadas', 'media', x => !x.topic && x.level === 'media'], ['', 'dificil', x => x.level === 'dificil']]) {
+    await pick(t, lv); const n = BANK.filter(ok).length; assert.match(await sofia.textContent('#qzNum'), new RegExp('^' + n + ' pergunta'));
+    for (let i = 0; i < 12; i++) { const q = await cur(); assert.ok(BANK.some(x => x.q === q && ok(x)), t + lv + q); await sofia.click('[data-a="qzNext"]'); }
+    await sofia.click('[data-a="qzList"]'); assert.strictEqual(await sofia.locator('#sheet .qz-li').count(), n); if (t === 'sem:8') await shot(sofia, '16-lista-semestre'); await sofia.keyboard.press('Escape'); await sofia.waitForSelector('#shw', { state: 'hidden' });
+  }
+  for (const t of new Set(BANK.map(x => x.topic || 'Variadas'))) for (const lv of ['', 'facil', 'media', 'dificil']) { // nenhuma combinação deixa a tela vazia
+    await sofia.selectOption('#qzTp', t); if (await sofia.locator(`#qzLvF option[value="${lv}"]`).count()) await sofia.selectOption('#qzLvF', lv); assert.ok(await sofia.locator('.qz-c .po').count() >= 2, t + lv);
+  }
+  await pick('Cardiologia', 'media'); await shot(sofia, '17-materia-nivel', true); await pick('', '');
+
   // Publicada agora: marcada na lista e fora do sorteio enquanto houver outras; envio lento não deixa mudar a tela; o rascunho próprio fica
   await start(); await sofia.click('[data-a="qzOwn"]'); await sofia.click('[data-a="qzK"][data-k="pistas"]'); await sofia.fill('.qzc[data-i="0"]', 'Minha pista'); await sofia.click('[data-a="qzReady"]');
-  await sofia.click('[data-a="qzTp"][data-k="Tecido muscular"]'); await sofia.waitForSelector('[data-a="qzK"][data-k="abcd"].on'); const sent = BANK.find(x => x.q === 'Qual tecido conjuntivo envolve cada fibra muscular, uma por uma?');
+  await sofia.selectOption('#qzTp', 'Tecido muscular'); await sofia.waitForSelector('[data-a="qzK"][data-k="abcd"].on'); const sent = BANK.find(x => x.q === 'Qual tecido conjuntivo envolve cada fibra muscular, uma por uma?');
   await sofia.click('[data-a="qzList"]'); await sofia.click(`[data-a="qzGet"][data-k="${sent.id}"]`); await sofia.waitForSelector('#shw', { state: 'hidden' });
   await sofia.route(/__rpc\/create_post/, async r => { await new Promise(x => setTimeout(x, 900)); await r.continue(); });
   await sofia.click('#qzP'); assert.ok(await sofia.evaluate(() => document.querySelector('.nv').inert)); await own(sofia); await sofia.unroute(/__rpc\/create_post/); assert.ok(!await sofia.evaluate(() => document.querySelector('.nv').inert));
-  await start(); await sofia.waitForSelector('.qz-c'); await sofia.click('[data-a="qzTp"][data-k="Tecido muscular"]'); for (let i = 0; i < 9; i++) { assert.notStrictEqual(await cur(), sent.q); await sofia.click('[data-a="qzNext"]'); }
+  await start(); await sofia.waitForSelector('.qz-c'); await sofia.selectOption('#qzTp', 'Tecido muscular'); for (let i = 0; i < 9; i++) { assert.notStrictEqual(await cur(), sent.q); await sofia.click('[data-a="qzNext"]'); }
   assert.strictEqual(await sofia.evaluate(() => document.activeElement.dataset.a), 'qzNext');
   await sofia.click('[data-a="qzList"]'); assert.match(await sofia.textContent(`#sheet [data-k="${sent.id}"]`), /já publicada/); await sofia.keyboard.press('Escape'); await sofia.waitForSelector('#shw', { state: 'hidden' });
-  await sofia.click('[data-a="qzOwn"]'); assert.strictEqual(await sofia.inputValue('.qzc[data-i="0"]'), 'Minha pista'); await sofia.fill('.qzc[data-i="0"]', ''); await sofia.click('[data-a="qzK"][data-k="abcd"]'); await sofia.click('[data-a="qzReady"]'); await sofia.click('[data-a="qzTp"][data-k=""]');
+  await sofia.click('[data-a="qzOwn"]'); assert.strictEqual(await sofia.inputValue('.qzc[data-i="0"]'), 'Minha pista'); await sofia.fill('.qzc[data-i="0"]', ''); await sofia.click('[data-a="qzK"][data-k="abcd"]'); await sofia.click('[data-a="qzReady"]'); await sofia.selectOption('#qzTp', '');
 
   // Maneira 1: escrever no modelo
   await start(); await tap(sofia, '[data-a="qzOwn"]');

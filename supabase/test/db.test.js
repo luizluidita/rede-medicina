@@ -167,6 +167,8 @@ test('perguntas prontas: todas aceitas pelo banco', async () => {
   assert.strictEqual(new Set(l.map(x => x.id)).size, l.length);
   for (const t of new Set(l.map(x => x.topic))) assert.strictEqual(new Set(l.filter(x => x.topic === t).map(x => x.sem)).size, 1, 'um semestre por tema: ' + t);
   assert.ok(l.filter(x => x.topic === 'Coração').length >= 20);
+  for (const x of l) assert.match(x.id, /^(abcd|vf|foto|pistas)-[0-9]{1,4}$/); // formato aceito pelo banco em quiz_ref
+  for (const t of new Set(l.filter(x => +x.id.split('-')[1] >= 1000).map(x => x.topic))) for (const lv of ['facil', 'media', 'dificil']) assert.ok(l.filter(x => x.topic === t && x.level === lv).length >= 3, t + ' ' + lv);
   const ids = [];
   for (const x of l) {
     assert.ok(x.q && x.explain && ['facil', 'media', 'dificil'].includes(x.level) && x.options.every(o => o.length <= 80) && x.explain.length <= 500, x.id);

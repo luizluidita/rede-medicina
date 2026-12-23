@@ -586,9 +586,9 @@ begin
   return jsonb_build_object('t', _now(),
     'unread', (select count(*) from messages m join conversations c on c.id = m.conv_id
       where (c.a_id = me.id or c.b_id = me.id) and m.sender_id <> me.id and m.kind = 'msg' and m.read_at is null and m.deleted_at is null),
-    'feed_top', coalesce((select max(id) from posts where not removed and not ask), 0),
+    'feed_top', coalesce((select max(id) from posts x where not removed and not ask and (type <> 'quiz' or _quiz_running(x))), 0),
     'feed_new', case when p_feed_seen is null then 0 else
-      (select count(*) from (select 1 from posts where id > p_feed_seen and not ask and not removed and not hidden and user_id <> me.id limit 99) x) end,
+      (select count(*) from (select 1 from posts x where id > p_feed_seen and not ask and (type <> 'quiz' or _quiz_running(x)) and not removed and not hidden and user_id <> me.id limit 99) x) end,
     'quiz_open', (select count(*) from (select 1 from posts x where x.type = 'quiz' and not x.removed and not x.hidden and _quiz_running(x) and x.user_id <> me.id
       and not exists (select 1 from poll_votes v where v.post_id = x.id and v.user_id = me.id) limit 10) y),
     'ask_new', (select coalesce(sum(_ask_new(x)), 0) from posts x where x.ask and x.user_id = me.id and not x.removed and not x.hidden),
@@ -610,7 +610,7 @@ declare me profiles := _me(); arr jsonb;
 begin
   perform _need_terms(me);
   select coalesce(jsonb_agg(_post(p, me) order by p.id desc), '[]') into arr
-  from (select * from posts where not removed and not ask and id < coalesce(p_before, 9223372036854775807) order by id desc limit 20) p; -- inclui quiz; perguntas antigas: ask_list
+  from (select * from posts x where not removed and not ask and (type <> 'quiz' or _quiz_running(x)) and id < coalesce(p_before, 9223372036854775807) order by id desc limit 20) p; -- quiz só enquanto corre; depois fica em quiz_list 'mine'
   return jsonb_build_object('posts', arr, 'more', jsonb_array_length(arr) = 20);
 end $$;
 

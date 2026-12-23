@@ -370,7 +370,7 @@ const VIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es
 const watchPosts = () => { if (VIO) document.querySelectorAll('#feedL .post[id],.hr').forEach(el => VIO.observe(el)); };
 // Se o ranking falhar ou demorar, o Início abre sem o destaque.
 const getHot = () => Promise.race([api('GET', '/ranking?period=week'), new Promise(r => setTimeout(r, 2500, []))]).catch(() => []);
-const pickHot = (l, top) => l.filter(q => !q.hidden && !q.mine && !q.my && q.up - q.dn >= HOT_MIN && !(q.id > top) && !viewed().has(q.id)).slice(0, HOT_MAX);
+const pickHot = (l, top) => l.filter(q => !(q.quiz && q.quiz.ended) && !q.hidden && !q.mine && !q.my && q.up - q.dn >= HOT_MIN && !(q.id > top) && !viewed().has(q.id)).slice(0, HOT_MAX);
 // Uma linha por post: o destaque chama, e o toque abre a publicação inteira.
 const hotRow = q => { PC.set(q.id, q); return `<a class="hr" data-hr="${q.id}" href="#post/${q.id}">${q.anon ? anonAv(32) : av(q.author, 32)}<b>${esc(briefT(q))}</b>${upN(q)}</a>`; };
 const hotH = l => `<section class="hot"><div class="olh"><span>${ic('star', 18)}Em alta na semana</span><a href="#ranking" data-a="hotAll">Ver todos</a></div><div class="hrs">${l.map(hotRow).join('')}</div></section>`;

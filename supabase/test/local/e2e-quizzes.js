@@ -39,9 +39,10 @@ const reply = async (pg, id, t) => { await pg.locator(`#postC #p${id} .po`, { ha
   await diego.click(card(q3)); await diego.route(/__rpc\/vote/, r => r.abort());
   await diego.locator(`#postC #p${q3} .po`, { hasText: '27' }).click(); await diego.click('#postC [data-a="answer"]'); await diego.waitForSelector('#toast:not([hidden])'); await diego.waitForSelector('#postC .qz:not(.busy) .po.pick:has-text("27")'); await diego.unroute(/__rpc\/vote/); await feed(diego);
 
+  // Encerrado sai do Início ao abrir de novo; o resultado fica em "Meus quizzes"
+  await db.query('update posts set quiz_ends_at = _now() - 1 where id = any($1)', [[q1, q2]]);
+  await diego.reload(); await diego.waitForSelector(card(q3)); assert.strictEqual(await diego.locator(card(q1) + ', ' + card(q2)).count(), 0); await shot(diego, '3-sem-encerrados');
   // O tempo acaba com o Início na tela: o cartão muda sozinho
-  await db.query('update posts set quiz_ends_at = _now() - 1 where id = any($1)', [[q1, q2]]); 
-  await diego.click('.nav a[href="#feed"]'); await diego.reload(); await diego.waitForSelector(card(q1) + ':has-text("Você acertou")'); await diego.waitForSelector(card(q2) + ':has-text("Você errou")'); await shot(diego, '3-encerrados');
   const q4 = await mk('Quantas costelas temos?', ['24', '20'], 0); await db.query('update posts set quiz_ends_at = _now() + 5000 where id = $1', [q4]);
   await diego.reload(); await diego.waitForSelector(card(q4) + ':has-text("Responder")'); await diego.waitForSelector(card(q4) + ':has-text("Ver resposta")', { timeout: 15000 }); assert.strictEqual(await diego.locator('#feedL .qz .po').count(), 0);
 

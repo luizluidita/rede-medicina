@@ -116,6 +116,7 @@ test('quiz: listas de abertos, encerrados e meus quizzes', async () => {
   assert.deepStrictEqual(m.posts.map(p => p.id), [b.id, a.id]); assert.deepStrictEqual([m.answered, m.hits], [0, 0]); // o placar não entrega o resultado antes da hora
   assert.ok(m.posts.every(p => !p.quiz.done && p.quiz.options.every(o => !('correct' in o))));
   await db.query('update posts set quiz_ends_at = _now() - 1 where id in ($1, $2)', [a.id, b.id]);
+  { const l = (await as(bia, 'feed', null)).posts.map(p => p.id); assert.ok(l.includes(c.id) && !l.includes(a.id) && !l.includes(b.id), 'encerrado sai do início'); assert.strictEqual((await as(bia, 'ping', a.id - 1, 0)).feed_new, 1); }
   m = await as(bia, 'quiz_list', 'mine', null); assert.deepStrictEqual([m.answered, m.hits], [2, 1]);
   assert.deepStrictEqual(await ids(bia, 'ended'), [b.id, a.id]); assert.deepStrictEqual((await as(bia, 'quiz_list', 'ended', b.id)).posts.map(p => p.id), [a.id]);
   await db.query('update posts set hidden = true where id = $1', [a.id]); assert.deepStrictEqual(await ids(bia, 'ended'), [b.id]);

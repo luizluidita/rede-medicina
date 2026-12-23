@@ -21,7 +21,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Quatro modelos em branco: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
 - O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso.
 - **As perguntas e respostas ficam só no banco** (tabela `game_questions`), nunca neste repositório, que é público. As imagens e os créditos estão em `quiz/`.
-- O quiz é uma publicação comum. No Início aparece resumido (pergunta e botão Responder); as alternativas ficam na publicação, e o histórico em Perfil > Meus quizzes.
+- O quiz é uma publicação comum. No Início aparece resumido (pergunta e botão Responder) enquanto o tempo corre, e sai quando encerra; as alternativas ficam na publicação, e o histórico em Perfil > Meus quizzes.
 - Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
 
 ## Jogo de quiz (rodada sozinho e duelo)

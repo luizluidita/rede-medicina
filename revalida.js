@@ -20,7 +20,7 @@ function drawEntry() {
 async function entry() { drawEntry(); try { H = await api('GET', '/reval'); off = false; drawEntry(); } catch (e) { if (/não foi ativada/.test(e.message)) { off = true; drawEntry(); } } }
 
 // ---------- Tela do pacote ----------
-const top = (t, x = '') => { $('#rvT').innerHTML = `<button class="ib" data-rv="back" aria-label="Voltar">${ic('back')}</button><h2>${t}</h2>${x}`; };
+const top = (t, x = '') => { $('#rvTop').innerHTML = `<button class="ib" data-rv="back" aria-label="Voltar">${ic('back')}</button><h2>${t}</h2>${x}`; };
 const examH = x => {
   const p = x.runs.find(r => r.mode === 'prova'), t = x.runs.find(r => r.mode === 'treino');
   return `<div class="rv-c"><b>${esc(x.title)}</b><small>${x.n} questões${x.last ? ` · última prova: ${x.last.hits} de ${x.last.valid}` : ''}</small>
@@ -112,7 +112,7 @@ function result() {
 
 function show(arg) { if (/^\d+$/.test(arg || '')) open(+arg); else { R = null; home(); } }
 function stop() { clearInterval(tick); }
-function reset() { stop(); req++; H = R = null; ['#rvE', '#rvC', '#rvT', '#rvLive'].forEach(x => { $(x).innerHTML = ''; }); }
+function reset() { stop(); req++; H = R = null; ['#rvE', '#rvC', '#rvTop', '#rvLive'].forEach(x => { $(x).innerHTML = ''; }); }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-rv]'); if (!b) return; const d = b.dataset;
   switch (d.rv) {

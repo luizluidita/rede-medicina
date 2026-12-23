@@ -501,7 +501,7 @@ const tuLive = () => { if (ME && !document.hidden && CUR === 'turma' && tu !== '
 setInterval(tuLive, 60000);
 
 // ---------- Jogo de quiz (jogo.js) ----------
-const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); } }) : null;
+const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
 
 // ---------- Quizzes ----------
 let qzBusy = false, qzReq = 0;
@@ -1566,7 +1566,12 @@ function go(h, replace) {
 function back(fb) { if (HST.length > 1) history.back(); else go(fb || 'feed', true); }
 function onHash() {
   const h = location.hash || '#', prev = HST[HST.length - 1];
-  if (JG && JG.hold(h, prev, HST[HST.length - 2] === h)) return; // no meio da partida, pergunta antes de sair
+  if (JG && JG.hold(h, prev)) { // no meio da partida: volta para ela, de qualquer distância, e pergunta antes de sair
+    history.pushState(null, '', prev);
+    const k = HST.length > 1 ? HST.lastIndexOf(h, HST.length - 2) : -1;
+    if (k < 0) HST.splice(HST.length - 1, 0, h); else { HST.length = k + 1; HST.push(prev); }
+    return;
+  }
   if (prev !== undefined) SCRL.set(prev, scrollY);
   if (HST.length > 1 && HST[HST.length - 2] === h) { HST.pop(); DIR = 'back'; }
   else if (prev !== h) { HST.push(h); if (HST.length > 40) HST.shift(); DIR = 'fwd'; }

@@ -29,7 +29,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - **Para ligar num banco que já existe:** rode `supabase/jogo.sql` (tudo o que o jogo muda) **antes** de publicar os arquivos do site. Num banco novo: `schema.sql` e depois `jogo-perguntas.sql`. Sem isso, o cartão não aparece.
 - **Mais perguntas:** acrescente em `quiz/prontos.json`, rode `node supabase/gera-jogo.js` e depois só o `supabase/jogo-perguntas.sql` no Supabase. Um tema aparece com 5 perguntas ou mais.
 - Como `quiz/prontos.json` é público (o site usa em Publicar > Quiz), quem abrir esse arquivo acha as respostas.
-- Testes: `npm test` e `node supabase/test/local/e2e-jogo.js`, com o servidor local no ar (carregue também o `jogo-perguntas.sql` no banco local).
+- Testes: `npm test` e `node supabase/test/local/e2e-jogo.js` e `node supabase/test/local/e2e-jogo-falhas.js` (podem rodar juntos, cada um com seu banco e porta), com o servidor local no ar (carregue também o `jogo-perguntas.sql` no banco local).
 
 ## Novo na v0.4: pagamento pelo app
 - O aluno paga ao app pelo **Mercado Pago** (Pix ou cartão); o acesso é liberado assim que o pagamento é confirmado.

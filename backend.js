@@ -10,7 +10,7 @@ const sb = configured ? window.supabase.createClient(C.supabaseUrl, C.supabaseAn
 window.M_SB = sb;
 const HERE = location.origin + location.pathname;
 
-class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+class ApiError extends Error { constructor(msg, status, code) { super(msg); this.status = status; this.code = code; } }
 
 // Mensagens do Supabase em português.
 function pt(e) {
@@ -35,7 +35,7 @@ async function rpc(fn, args) {
     // se a sessão acabou mesmo, quem avisa é o SIGNED_OUT (app.js).
     if (error.code === '42501') throw new ApiError(pt('Failed to fetch'), 0);
     const status = error.code === '28000' || /Entre na sua conta|JWT/i.test(error.message) ? 401 : 400;
-    throw new ApiError(pt(error), status);
+    throw new ApiError(pt(error), status, error.code);
   }
   return data;
 }
@@ -277,7 +277,7 @@ const routes = [
   ['GET', /^\/game\/(\d+)\/peek$/, ([, id]) => rpc('game_peek', { p_round: +id })],
   ['POST', /^\/game\/(\d+)\/next$/, ([, id], b) => rpc('game_next', { p_round: +id, p_pos: b.pos })],
   ['POST', /^\/game\/(\d+)\/answer$/, ([, id], b) => rpc('game_answer', { p_round: +id, p_pos: b.pos, p_opt: b.opt })],
-  ['POST', /^\/game\/(\d+)\/(go|decline|rematch|quit)$/, ([, id, a]) => rpc('game_' + a, { p_round: +id })],
+  ['POST', /^\/game\/(\d+)\/(go|decline|rematch|quit|leave)$/, ([, id, a]) => rpc('game_' + a, { p_round: +id })],
   ['GET', /^\/asks$/, async (m, b, q) => { const d = await rpc('ask_list', { p_filter: q.get('filter') || 'all', p_q: q.get('q') || '', p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   ['DELETE', /^\/posts\/(\d+)$/, ([, id]) => rpc('delete_post', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],

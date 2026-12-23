@@ -92,14 +92,18 @@ test('sorteio: não repete enquanto houver inéditas; verdadeiro ou falso manté
   assert.strictEqual((await as(caio, 'game_home')).me.xp, 0, 'rodada sem acerto não dá XP');
 });
 
-test('sorteio por nível: só o nível quando há 10 ou mais; senão completa sem repetir; ordem muda a cada rodada', async () => {
-  const u = await signup('Nivel'), qs = async (...a) => { await db.query('update game_rounds set created_at = created_at - 5000'); const s = await as(u, 'game_solo', ...a); return [s, (await one('select qs from game_rounds where id = $1', [s.id])).qs]; };
-  let [s, l] = await qs('', 'dificil'); assert.strictEqual(l.length, 10); assert.ok(l.every(q => byId.get(q.id).level === 'dificil')); assert.strictEqual(s.level, 'dificil'); assert.match(s.theme_name, /Difícil/);
-  const seen = new Set(), t = 'Cardiologia', lvl = id => byId.get(id).level; assert.ok(L.filter(x => x.topic === t && x.level === 'facil').length < 10);
-  [s, l] = await qs(t, 'facil'); assert.strictEqual(l.length, 10); assert.strictEqual(l.filter(q => lvl(q.id) === 'facil').length, L.filter(x => x.topic === t && x.level === 'facil').length);
-  await begin(s.id); await play(u, s.id, 0); l.forEach(q => seen.add(q.id)); [s, l] = await qs(t, 'facil'); assert.strictEqual(l.filter(q => !seen.has(q.id)).length, L.filter(x => x.topic === t).length - 10, 'primeiro as que ainda não viu');
-  [s, l] = await qs('sem:1', 'xyz'); assert.strictEqual(s.level, ''); const o1 = new Set(), o2 = new Set();
-  for (let k = 0; k < 6; k++) { [, l] = await qs('Coração'); o1.add(l.map(q => q.id).join()); l.forEach(q => { if (q.id === 'abcd-01') o2.add(q.ord.join()); }); } assert.ok(o1.size > 4);
+test('sorteio por nível: completa com outros níveis antes de repetir; quem viu há mais tempo volta primeiro; ordem muda', async () => {
+  const u = await signup('Nivel'), lvl = q => byId.get(q.id).level, count = f => L.filter(f).length;
+  const round = async (...a) => { await db.query('update game_rounds set created_at = created_at - 5000'); const s = await as(u, 'game_solo', ...a); await begin(s.id); return [s, (await one('select qs from game_rounds where id = $1', [s.id])).qs]; };
+  let [s, l] = await round('', 'dificil'); assert.strictEqual(l.length, 10); assert.ok(l.every(q => lvl(q) === 'dificil')); assert.match(s.theme_name, /Difícil/);
+  [, l] = await round('Cardiologia', 'facil'); assert.strictEqual(l.length, 10); assert.strictEqual(l.filter(q => lvl(q) === 'facil').length, count(x => x.topic === 'Cardiologia' && x.level === 'facil'));
+  // 3º semestre tem 32 perguntas e só 10 difíceis: três rodadas sem repetir nenhuma
+  const ids = new Set(); for (let k = 0; k < 3; k++) { [s, l] = await round('sem:3', 'dificil'); l.forEach(q => ids.add(q.id)); await play(u, s.id, 0); } assert.strictEqual(ids.size, 30);
+  // Coração tem 24: na terceira rodada, 4 inéditas e 6 da primeira (nunca da segunda)
+  const c = []; for (let k = 0; k < 3; k++) { [s, l] = await round('Coração'); c.push(l.map(q => q.id)); await play(u, s.id, 0); } assert.strictEqual(c[2].filter(x => c[1].includes(x)).length, 0); assert.strictEqual(c[2].filter(x => c[0].includes(x)).length, 6);
+  const o = new Set(); for (let k = 0; k < 5; k++) { [s, l] = await round('Tecido muscular', 'xyz'); assert.strictEqual(s.level, ''); o.add(l.map(q => q.id).join()); } assert.ok(o.size > 2);
+  const t = (await as(u, 'game_home')).themes, g = k => t.find(x => x.k === k); assert.strictEqual(g('').n, L.length); assert.deepStrictEqual(g('Cardiologia').lv, Object.fromEntries(['facil', 'media', 'dificil'].map(v => [v, count(x => x.topic === 'Cardiologia' && x.level === v)])));
+  assert.strictEqual(g('Variadas').n, count(x => !x.topic)); assert.strictEqual(g('sem:3').n, count(x => x.sem === 3));
 });
 
 test('duelo ao vivo: começam juntos, veem o progresso, um vence, revanche única', async () => {
@@ -130,7 +134,7 @@ test('duelo em horários diferentes: placar do outro acompanha a mesma altura; e
 
 test('abandono nunca prende o outro; prazo, recusa e cancelamento', async () => {
   let a = await as(ana, 'game_challenge', dora, ''), id = a.id; await as(dora, 'game_go', id); await begin(id); await play(dora, id, 2, 2); a = await play(ana, id, 6);
-  assert.strictEqual(a.status, 'live'); await db.query('update game_players set seen_at = seen_at - 61000, done_at = done_at - 6000 where round_id = $1', [id]);
+  assert.strictEqual(a.status, 'live'); await db.query('update game_players set seen_at = seen_at - 61000, done_at = done_at - 6000, starts_at = starts_at - 90000 where round_id = $1', [id]);
   assert.strictEqual((await as(ana, 'game_peek', id)).result, 'win'); assert.strictEqual((await as(dora, 'game_state', id)).done, true);
   // recusar
   a = await as(ana, 'game_challenge', dora, ''); await rejects(as(caio, 'game_go', a.id), /não encontrada/); await db.query('update game_players set seen_at = 0 where round_id = $1', [a.id]);
@@ -174,4 +178,59 @@ test('dias seguidos, limite diário no ranking e virada de liga uma vez só', as
 test('apagar a conta leva o jogo junto', async () => {
   await db.query('delete from notices where user_id = $1', [dora]); await db.query('delete from auth.users where id = $1', [dora]);
   assert.strictEqual((await one('select count(*)::int c from game_players where user_id = $1', [dora])).c, 0); await as(caio, 'game_home');
+});
+
+// ---------- Falhas achadas na revisão: não podem voltar ----------
+const P = (id, u) => one('select * from game_players where round_id = $1 and user_id = $2', [id, u]);
+const R = id => one('select * from game_rounds where id = $1', [id]);
+const notes = async u => JSON.stringify(await as(u, 'notices_list'));
+const duel = async () => { const n = Math.random().toString(36).slice(2, 7), a = await signup('A' + n), b = await signup('B' + n); return [a, b, (await as(a, 'game_challenge', b, '')).id]; };
+
+test('quem saiu da sala de espera não é puxado para o duelo; quem sumiu na contagem joga depois', async () => {
+  let [a, b, id] = await duel(); await as(a, 'game_leave', id); await as(b, 'game_go', id); assert.strictEqual((await P(id, a)).starts_at, null); await begin(id); await play(b, id, 2);
+  assert.match(await notes(a), /já jogou. É a sua vez/); assert.strictEqual((await as(a, 'ping')).duels, 1);
+  [a, b, id] = await duel(); await as(b, 'game_go', id); assert.ok((await P(id, a)).starts_at); // fechou o app sem avisar
+  await begin(id); await play(b, id, 2); await db.query('update game_players set starts_at = starts_at - 80000, seen_at = seen_at - 70000 where round_id = $1', [id]); await db.query('update game_players set done_at = done_at - 6000 where round_id = $1 and user_id = $2', [id, b]);
+  await as(b, 'game_peek', id); const p = await P(id, a); assert.strictEqual(p.starts_at, null); assert.strictEqual(p.done_at, null); assert.strictEqual((await R(id)).status, 'live'); assert.match(await notes(a), /É a sua vez/);
+  await as(a, 'game_go', id); await begin(id); assert.strictEqual((await play(a, id, 5)).result, 'win');
+});
+
+test('duelo em horários diferentes não fecha por 1 minuto fora; prazo de meia hora', async () => {
+  const [a, b, id] = await duel(); await as(a, 'game_leave', id); await as(b, 'game_go', id); await begin(id); await play(b, id, 1);
+  await db.query('update game_players set done_at = done_at - 7200000 where round_id = $1 and user_id = $2', [id, b]); await as(a, 'game_go', id); const p = await P(id, a); assert.strictEqual(p.limit_at - p.starts_at, 1800000);
+  await begin(id); await play(a, id, 1, 1); await db.query('update game_players set seen_at = seen_at - 65000 where round_id = $1 and user_id = $2', [id, a]); const s = await as(a, 'game_state', id); assert.strictEqual(s.done, false); assert.strictEqual(s.pos, 1);
+});
+
+test('avisos: o resultado prometido chega; recusar, desistir e cancelar avisam só quem deve', async () => {
+  let [a, b, id] = await duel(); await as(b, 'game_go', id); await begin(id); await play(a, id, 1); await as(a, 'game_leave', id); await play(b, id, 2); assert.match(await notes(a), /venceu o duelo contra você/);
+  await db.query("insert into settings values ('push_url','http://x') on conflict (key) do update set value = excluded.value");
+  [a, b, id] = await duel(); for (const u of [a, b]) await as(u, 'push_on', 'https://fcm.googleapis.com/fcm/send/' + u, 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg', false);
+  const pushed = async u => (await db.query('select * from push_queue where user_id = $1', [u])).rows;
+  await as(a, 'game_go', id); await begin(id); await play(a, id, 1, 1); await as(b, 'game_decline', id); assert.strictEqual((await pushed(b)).length, 0, 'quem recusa não é chamado para jogar'); assert.strictEqual((await R(id)).status, 'declined'); assert.ok((await P(id, a)).done_at);
+  assert.strictEqual((await pushed(a)).length, 0, 'com a partida na tela não vibra'); assert.match(await notes(a), /não quis/);
+  [a, b, id] = await duel(); await as(a, 'game_leave', id); await as(b, 'game_go', id); await begin(id); await play(b, id, 1, 1); await as(b, 'game_quit', id); assert.strictEqual((await R(id)).status, 'cancelled'); assert.match(await notes(a), /saiu antes do fim/);
+});
+
+test('limite de 30 desafios por dia, mesmo cancelando', async () => {
+  const [a, b, id] = await duel(); await as(a, 'game_decline', id); await db.query("insert into game_rounds(kind, qs, n, status, owner_id, created_at, expires_at) select 'duel', '[]', 10, 'cancelled', $1, _now(), 0 from generate_series(1, 29)", [a]);
+  await rejects(as(a, 'game_challenge', b, ''), /30 desafios/);
+});
+
+test('conta apagada no meio do duelo encerra a partida do outro', async () => {
+  const [a, b, id] = await duel(); await as(b, 'game_go', id); await begin(id); await play(a, id, 2, 2); await db.query('delete from auth.users where id = $1', [b]); await db.query('delete from profiles where id = $1', [b]);
+  await as(a, 'ping'); assert.strictEqual((await R(id)).status, 'expired'); const s = await as(a, 'game_state', id); assert.ok(s.done && s.xp > 0); assert.strictEqual(s.rival.user.name, 'Conta apagada');
+});
+
+test('ping não espera nem prende uma rodada em uso, e fecha no máximo uma por vez', async () => {
+  const [a, b, id] = await duel(), c = await signup('Terceiro'), id2 = (await as(a, 'game_challenge', c, '')).id;
+  for (const [i, o] of [[id, b], [id2, c]]) { await as(a, 'game_go', i); await as(o, 'game_go', i); await begin(i); await play(a, i, 1, 1); await play(o, i, 1, 1); } await db.query('update game_players set limit_at = 1 where round_id = any($1)', [[id, id2]]);
+  await c2.query('begin'); await c2.query('select 1 from game_rounds where id = $1 for update', [id]);
+  assert.ok('calls' in await as(a, 'ping')); assert.strictEqual((await R(id2)).status, 'done'); assert.strictEqual((await R(id)).status, 'live'); await c2.query('rollback');
+  await db.query("update game_rounds set status = 'live' where id = $1", [id2]); await db.query('update game_players set done_at = null, limit_at = 1 where round_id = $1', [id2]);
+  await as(a, 'ping'); assert.deepStrictEqual([(await R(id)).status, (await R(id2)).status], ['done', 'live']); await as(a, 'ping'); assert.strictEqual((await R(id2)).status, 'done');
+});
+
+test('todos os convites ao vivo aparecem no ping, não só o último', async () => {
+  const [a, b, id] = await duel(), c = await signup('Outro'), id2 = (await as(c, 'game_challenge', b, '')).id; assert.deepStrictEqual((await as(b, 'ping')).calls.map(x => x.id), [id2, id]);
+  await as(c, 'game_decline', id2); await as(a, 'game_leave', id); assert.deepStrictEqual((await as(b, 'ping')).calls, []);
 });

@@ -2233,8 +2233,9 @@ $$ delete from push_subs where id = any(p_ids) $$;
 
 -- =====================================================================
 -- Jogo de quiz: rodada sozinho e duelo entre dois estudantes
---  * O gabarito nunca vai para o aparelho antes da resposta: o banco entrega uma pergunta
---    por vez, marca o tempo dela, confere e só então devolve a certa e a explicação.
+--  * O banco entrega uma pergunta por vez, marca o tempo dela, confere e só então devolve a
+--    certa e a explicação. (As respostas também estão em quiz/prontos.json, que é público: quem
+--    quiser colar consegue. É um jogo de estudo, sem prêmio, então isso foi aceito.)
 --  * O relógio de cada pergunta começa quando ela é entregue. Recarregar a página devolve
 --    a mesma pergunta com o tempo que sobrou.
 --  * Pontos: acerto vale de 1000 (na hora) a 500 (no fim do tempo), mais 100 por acerto
@@ -2383,17 +2384,17 @@ end $$;
 
 -- Sorteia as perguntas: primeiro as que ninguém da partida viu há mais tempo, deixando por último
 -- as de quiz que ainda está valendo ponto na Comunidade. Vai das fáceis para as difíceis.
--- Com nível escolhido: se o tema tem 10 ou mais desse nível, vêm só elas; se tem menos, o resto da
--- rodada é completado com outros níveis, antes de repetir o que alguém viu nos últimos 7 dias.
+-- Com nível escolhido: se o tema tem 20 ou mais desse nível, vêm só elas; se tem menos, completa
+-- com outros níveis antes de repetir o que alguém viu nos últimos 7 dias.
 create or replace function public._game_pick(p_theme text, p_level text, p_users uuid[]) returns jsonb language plpgsql security definer set search_path = public as $$
 declare out jsonb;
 begin
   with c as (
-    select g.*, coalesce((select max(a.at) from game_answers a where a.user_id = any(p_users) and a.qid = g.id), 0) / 3600000 as seen,
+    select g.*, coalesce((select max(a.at) from game_answers a where a.user_id = any(p_users) and a.qid = g.id), 0) as seen,
       exists(select 1 from posts x where x.quiz_ref = g.id and not x.removed and _quiz_running(x)) as open, random() as rnd,
       p_level <> '' and g.level <> p_level as other, count(*) filter (where p_level <> '' and g.level = p_level) over () as same
     from game_questions g where _game_theme(g, p_theme)
-  ), t as (select * from c where not other or same < 10 order by open, seen > _now() / 3600000 - 168, other, seen, rnd limit 10)
+  ), t as (select * from c where not other or same < 20 order by open, seen > _now() - 604800000, case when seen > _now() - 604800000 then seen else other::int end, other, seen, rnd limit 10)
   select jsonb_agg(jsonb_build_object('id', t.id, 'ord', case when t.kind = 'vf' then '[0,1]'::jsonb
     else (select jsonb_agg(i order by random()) from generate_series(0, jsonb_array_length(t.options) - 1) i) end)
     order by case t.level when 'facil' then 0 when 'dificil' then 2 else 1 end, t.rnd) into out from t;
@@ -2450,7 +2451,7 @@ begin
       insert into game_weeks values (_game_week(), x.user_id, v, _now()) on conflict (week, user_id) do update set xp = game_weeks.xp + excluded.xp, at = excluded.at;
     end if;
     m := _game_medals(s, r, x); if m <> '[]' then perform _game_give(r.id, x.user_id, m); end if;
-    if x.seen_at < _now() - 8000 then perform _game_notify(x.user_id, r.id); end if; -- quem está com a partida aberta já vê o resultado
+    perform _game_notify(x.user_id, r.id);
   end loop;
 end $$;
 
@@ -2484,48 +2485,75 @@ begin
   m := _game_medals(s, r, p); if m <> '[]' then perform _game_give(r.id, p_user, m); end if;
   if r.kind = 'solo' then update game_rounds set status = case when full_ then 'done' else 'quit' end, ended_at = _now() where id = r.id; return; end if;
   select * into other from game_players where round_id = r.id and user_id <> p_user;
+  if r.status not in ('wait','live') or other.user_id is null then return; end if; -- recusado, ou a outra conta foi apagada
   if other.done_at is not null then perform _game_close(r.id);
   elsif other.starts_at is null then
-    if p_quit then update game_rounds set status = 'cancelled', ended_at = _now() where id = r.id; update notices set seen = true where user_id = other.user_id and kind = 'duel' and ref = r.id;
+    if p_quit then
+      update game_rounds set status = 'cancelled', ended_at = _now() where id = r.id; update notices set seen = true where user_id = other.user_id and kind = 'duel' and ref = r.id;
+      if other.user_id = r.owner_id then perform _game_notify(other.user_id, r.id); end if; -- quem desafiou fica sabendo
     else perform _game_notify(other.user_id, r.id); end if; -- "já jogou, é a sua vez"
   end if;
 end $$;
 
--- Resolve prazos de uma rodada. Trava a rodada só quando há algo a fazer.
-create or replace function public._game_check(p_round bigint) returns void language plpgsql security definer set search_path = public as $$
-declare r game_rounds; x record; t bigint := _now();
+-- Duelo: a contagem acabou há 15 s, a pessoa não está na tela e nunca recebeu a primeira pergunta.
+create or replace function public._game_never(g public.game_rounds, p public.game_players, t bigint) returns boolean language sql immutable as $$
+  select g.kind = 'duel' and p.done_at is null and p.pos = 0 and p.asked_at is null and p.starts_at < t - 15000 and p.seen_at < t - 15000
+$$;
+-- Duelo ao vivo: sumiu há 1 minuto e o outro, que jogava ao mesmo tempo, já terminou.
+create or replace function public._game_gone(p public.game_players, t bigint) returns boolean language sql stable security definer set search_path = public as $$
+  select p.done_at is null and p.starts_at is not null and p.seen_at < t - 60000
+    and exists (select 1 from game_players o where o.round_id = p.round_id and o.user_id <> p.user_id and o.done_at > p.starts_at and o.done_at < t - 5000)
+$$;
+-- Resolve prazos de uma rodada. Trava a rodada só quando há algo a fazer. Devolve true se encerrou
+-- a partida de alguém (ou seja, se travou placares). p_skip: se a rodada está em uso, deixa para depois.
+create or replace function public._game_check(p_round bigint, p_skip boolean default false) returns boolean language plpgsql security definer set search_path = public as $$
+declare r game_rounds; x record; t bigint := _now(); acted boolean := false; alone boolean;
 begin
-  if not exists (select 1 from game_rounds g join game_players p on p.round_id = g.id where g.id = p_round and g.status in ('wait','live') and p.done_at is null and (
-    (p.starts_at is null and t > g.expires_at) or t > p.limit_at
-    or (p.starts_at is not null and p.seen_at < t - 60000 and exists (select 1 from game_players o where o.round_id = g.id and o.user_id <> p.user_id and o.done_at is not null and o.done_at < t - 5000)))) then return; end if;
-  select * into r from game_rounds where id = p_round for update;
-  if r.status not in ('wait','live') then return; end if;
-  -- Quem começou e passou do prazo, ou sumiu por 1 minuto com o outro já esperando, fecha com os pontos que fez.
-  for x in select p.* from game_players p where p.round_id = r.id and p.done_at is null and p.starts_at is not null and (t > p.limit_at
-    or (p.seen_at < t - 60000 and exists (select 1 from game_players o where o.round_id = r.id and o.user_id <> p.user_id and o.done_at is not null))) order by p.user_id loop
-    perform _game_finish(r.id, x.user_id, false);
+  if not exists (select 1 from game_rounds g join game_players p on p.round_id = g.id where g.id = p_round and g.status in ('wait','live') and (
+    (g.kind = 'duel' and not exists (select 1 from game_players o where o.round_id = g.id and o.user_id <> p.user_id)) or (p.done_at is null and (
+    (p.starts_at is null and t > g.expires_at) or t > p.limit_at or _game_never(g, p, t) or _game_gone(p, t))))) then return false; end if;
+  if p_skip then select * into r from game_rounds where id = p_round for update skip locked; else select * into r from game_rounds where id = p_round for update; end if;
+  if r.id is null or r.status not in ('wait','live') then return false; end if;
+  -- Começou junto com o outro, mas não chegou a receber pergunta nenhuma: joga depois, em vez de perder de zero.
+  for x in select p.* from game_players p where p.round_id = r.id and _game_never(r, p, t) loop
+    update game_players set starts_at = null, limit_at = null where round_id = r.id and user_id = x.user_id;
+    if exists (select 1 from game_players where round_id = r.id and user_id <> x.user_id and done_at is not null) then perform _game_notify(x.user_id, r.id); end if; -- senão, avisa quando o outro terminar
   end loop;
-  if t > r.expires_at and exists (select 1 from game_players where round_id = r.id and starts_at is null)
-    and not exists (select 1 from game_players where round_id = r.id and starts_at is not null and done_at is null) then
+  -- Quem passou do prazo, ou sumiu por 1 minuto num duelo ao vivo com o outro já esperando, fecha com os pontos que fez.
+  alone := r.kind = 'duel' and (select count(*) from game_players where round_id = r.id) < 2; -- a outra conta foi apagada
+  for x in select p.* from game_players p where p.round_id = r.id and p.done_at is null and p.starts_at is not null and (alone or t > p.limit_at or _game_gone(p, t)) order by p.user_id loop
+    perform _game_finish(r.id, x.user_id, false); acted := true;
+  end loop;
+  if alone or (t > r.expires_at and exists (select 1 from game_players where round_id = r.id and starts_at is null)
+    and not exists (select 1 from game_players where round_id = r.id and starts_at is not null and done_at is null)) then
     update game_rounds set status = 'expired', ended_at = t where id = r.id and status in ('wait','live');
     for x in select * from game_players where round_id = r.id loop
-      if x.done_at is not null then perform _game_notify(x.user_id, r.id); else update notices set seen = true where user_id = x.user_id and kind = 'duel' and ref = r.id; end if;
+      if x.done_at is not null and not alone then perform _game_notify(x.user_id, r.id); else update notices set seen = true where user_id = x.user_id and kind = 'duel' and ref = r.id; end if;
     end loop;
   end if;
+  return acted;
 end $$;
+-- A cada consulta encerra no máximo uma partida: travar placares de várias na mesma transação poderia
+-- prender (deadlock) com alguém respondendo. As outras ficam para a próxima, segundos depois.
 create or replace function public._game_sweep(p_user uuid) returns void language plpgsql security definer set search_path = public as $$
 declare x record;
 begin
-  for x in select g.id from game_players p join game_rounds g on g.id = p.round_id where p.user_id = p_user and g.status in ('wait','live') order by g.id loop perform _game_check(x.id); end loop;
+  for x in select g.id from game_players p join game_rounds g on g.id = p.round_id where p.user_id = p_user and g.status in ('wait','live') order by g.id loop
+    if _game_check(x.id, true) then return; end if;
+  end loop;
 end $$;
 
 -- Aviso no sino e no celular. O texto é montado por _notice_duel, conforme o momento do duelo.
 create or replace function public._game_notify(p_user uuid, p_round bigint) returns void language plpgsql security definer set search_path = public as $$
-begin perform _notify_push(p_user, 'duel', p_round);
+begin
+  if exists (select 1 from game_players where round_id = p_round and user_id = p_user and seen_at > _now() - 15000) then
+    perform _notify(p_user, 'duel', p_round, _now()); -- está com a partida aberta: só o sino, que ela mesma marca como visto ao mostrar o resultado
+    update notices n set seen = true where n.user_id = p_user and n.kind = 'duel' and n.ref = p_round and _notice(n) is null;
+  else perform _notify_push(p_user, 'duel', p_round); end if;
 exception when others then raise warning 'aviso: %', sqlerrm; end $$;
 create or replace function public._game_theme_name(t text, lv text) returns text language sql immutable as
 $$ select case when t = '' then 'Tudo misturado' when t like 'sem:%' then substr(t, 5) || 'º semestre' when t = 'Variadas' then 'Perguntas variadas' else t end
-  || case lv when 'facil' then ' · Fácil' when 'media' then ' · Média' when 'dificil' then ' · Difícil' else '' end $$;
+  || case lv when 'facil' then ' · Fácil' when 'media' then ' · Médio' when 'dificil' then ' · Difícil' else '' end $$;
 create or replace function public._notice_duel(n public.notices) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare r game_rounds; a game_players; b game_players; u profiles; who text; txt text; sub text;
 begin
@@ -2538,11 +2566,13 @@ begin
   if r.status in ('wait','live') then
     if a.starts_at is not null then return null; end if;
     if r.owner_id = u.id then txt := 'desafiou você para um duelo'; if b.done_at is not null then sub := sub || ' · já jogou, é a sua vez'; end if;
-    elsif b.done_at is not null then txt := 'aceitou o duelo e já jogou. É a sua vez'; else return null; end if;
+    elsif b.done_at is not null then txt := 'aceitou o duelo e já jogou. É a sua vez';
+    else return null; end if;
   elsif r.status = 'done' then
     if a.result = 'draw' then txt := 'empatou o duelo com você'; elsif a.result = 'win' then who := 'Você venceu'; txt := 'o duelo contra ' || u.name; else txt := 'venceu o duelo contra você'; end if;
     sub := 'Placar: ' || a.points || ' x ' || b.points;
   elsif r.status = 'declined' and r.owner_id = n.user_id then txt := 'não quis o duelo desta vez';
+  elsif r.status = 'cancelled' and r.owner_id = n.user_id and b.quit then txt := 'aceitou o duelo, mas saiu antes do fim';
   elsif r.status = 'expired' and a.done_at is not null then txt := 'não jogou o duelo a tempo';
   else return null; end if;
   return jsonb_build_object('id', n.id, 'kind', n.kind, 'who', who, 'text', txt, 'sub', sub, 'url', 'jogo/' || r.id, 'icon', 'swords', 'at', n.updated_at, 'new', not n.seen,
@@ -2553,7 +2583,8 @@ create or replace function public._game_ping(p_user uuid) returns jsonb language
 declare out jsonb;
 begin
   perform _game_sweep(p_user);
-  select jsonb_build_object('duels', count(*), 'duel', (array_agg(jsonb_build_object('id', g.id, 'name', u.name, 'avatar', u.avatar_url, 'uid', u.id, 'live', o.starts_at is null and o.seen_at > _now() - 7000) order by g.id desc))[1]) into out
+  select jsonb_build_object('duels', count(*), 'calls', coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', u.name, 'avatar', u.avatar_url, 'uid', u.id) order by g.id desc)
+    filter (where o.starts_at is null and o.seen_at > _now() - 7000), '[]')) into out
   from game_players p join game_rounds g on g.id = p.round_id and g.kind = 'duel' and g.status in ('wait','live') join game_players o on o.round_id = g.id and o.user_id <> p.user_id join profiles u on u.id = o.user_id and not u.banned
   where p.user_id = p_user and p.starts_at is null and (g.owner_id <> p_user or o.done_at is not null);
   return out;
@@ -2579,7 +2610,7 @@ begin
   select * into b from game_players where round_id = r.id and user_id <> me.id;
   select * into u from profiles where id = b.user_id;
   ghost := b.done_at is not null and a.done_at is null and (a.starts_at is null or b.done_at <= a.starts_at);
-  return jsonb_build_object('user', jsonb_build_object('id', u.id, 'name', u.name, 'avatar', u.avatar_url, 'faculty', u.faculty), 'ghost', ghost,
+  return jsonb_build_object('user', jsonb_build_object('id', u.id, 'name', coalesce(u.name, 'Conta apagada'), 'avatar', u.avatar_url, 'faculty', u.faculty), 'ghost', ghost,
     'answered', case when ghost then least(a.pos, b.pos) else b.pos end,
     'points', case when ghost then (select coalesce(sum(points), 0) from game_answers where round_id = r.id and user_id = b.user_id and pos < a.pos) else b.points end,
     'hits', case when a.done_at is not null then b.hits end, 'started', b.starts_at is not null, 'done', b.done_at is not null, 'quit', b.quit and not ghost,
@@ -2629,11 +2660,10 @@ begin
   perform _game_sweep(me.id); perform _game_settle();
   wk := _game_week(); lg := coalesce((select league from game_stats where user_id = me.id), 0);
   return jsonb_build_object('me', _game_stats(me.id),
-    'themes', (select coalesce(jsonb_agg(jsonb_build_object('k', k, 'name', _game_theme_name(k, ''), 'n', n) order by o, k), '[]') from (
-      select '' k, 0 o, count(*) n from game_questions where active
-      union all select 'sem:' || sem, 1, count(*) from game_questions where active and sem is not null group by sem
-      union all select topic, 2, count(*) from game_questions where active and topic <> '' group by topic
-      union all select 'Variadas', 3, count(*) from game_questions where active and topic = '') x where n >= 5),
+    'themes', (select coalesce(jsonb_agg(jsonb_build_object('k', k, 'name', _game_theme_name(k, ''), 'n', n, 'lv', jsonb_build_object('facil', f, 'media', m, 'dificil', d)) order by o, k), '[]') from (
+      select t.k, t.o, count(*) n, count(*) filter (where q.level = 'facil') f, count(*) filter (where q.level = 'media') m, count(*) filter (where q.level = 'dificil') d
+      from game_questions q cross join lateral (values ('', 0), ('sem:' || q.sem, 1), (case when q.topic = '' then 'Variadas' else q.topic end, case when q.topic = '' then 3 else 2 end)) t(k, o)
+      where q.active and t.k is not null group by t.k, t.o) x where n >= 5),
     'solo', (select jsonb_build_object('id', g.id, 'pos', p.pos, 'n', g.n, 'theme_name', _game_theme_name(g.theme, g.level)) from game_rounds g join game_players p on p.round_id = g.id where p.user_id = me.id and g.kind = 'solo' and g.status = 'live' order by g.id desc limit 1),
     'open', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'theme_name', _game_theme_name(g.theme, g.level), 'owner', g.owner_id = me.id, 'started', p.starts_at is not null, 'done', p.done_at is not null, 'left', greatest(g.expires_at - _now(), 0), 'rival', _game_rival(g, me)) order by (p.starts_at is null and g.owner_id <> me.id) desc, g.id desc), '[]')
       from game_rounds g join game_players p on p.round_id = g.id join game_players o on o.round_id = g.id and o.user_id <> me.id join profiles u on u.id = o.user_id and not u.banned where p.user_id = me.id and g.kind = 'duel' and g.status in ('wait','live')),
@@ -2689,6 +2719,8 @@ begin
     perform _fail('Você já tem 5 desafios esperando resposta. Espere alguém jogar ou cancele um.'); end if;
   if (select count(*) from game_rounds where pair = v_pair and owner_id = me.id and status in ('declined','cancelled','expired') and created_at > t - 86400000) >= 3 then
     perform _fail('Você já chamou esta pessoa várias vezes hoje. Tente de novo amanhã.'); end if;
+  if p_rematch is null and (select count(*) from game_rounds where owner_id = me.id and kind = 'duel' and rematch_of is null and created_at > t - 86400000) >= 30 then
+    perform _fail('Você já fez 30 desafios hoje. Tente de novo amanhã.'); end if;
   v_id := _game_new('duel', coalesce(p_theme, ''), _game_lv(p_level), me, o.id, p_rematch);
   perform _game_notify(o.id, v_id);
   return v_id;
@@ -2713,9 +2745,11 @@ begin
     select * into b from game_players where round_id = r.id and user_id <> me.id;
     v := t + 4500;
     if b.starts_at > t + 1500 then v := b.starts_at; end if;
-    update game_players set starts_at = v, limit_at = v + r.n * 45000, seen_at = t where round_id = r.id and user_id = me.id;
+    -- Jogando ao mesmo tempo o prazo é curto, para ninguém esperar demais; sozinho, meia hora.
+    update game_players set starts_at = v, limit_at = v + case when b.starts_at is not null and b.done_at is null then r.n * 45000 else 1800000 end, seen_at = t where round_id = r.id and user_id = me.id;
+    update game_players set limit_at = least(limit_at, v + r.n * 45000) where round_id = r.id and user_id = b.user_id and starts_at is not null and done_at is null;
     if r.owner_id <> me.id and b.starts_at is null and b.seen_at > t - 7000 then
-      update game_players set starts_at = v, limit_at = v + r.n * 45000 where round_id = r.id and user_id = b.user_id;
+      update game_players set starts_at = v, limit_at = v + r.n * 45000 where round_id = r.id;
     end if;
     update game_rounds set status = 'live' where id = r.id;
   end if;
@@ -2730,10 +2764,10 @@ begin
   if r.status not in ('wait','live') then return _game_state(r.id, me); end if;
   if r.kind <> 'duel' or a.starts_at is not null then perform _fail('A partida já começou.'); end if;
   if r.owner_id = me.id and b.starts_at is not null then perform _fail('A outra pessoa já aceitou. Jogue a sua parte.'); end if;
-  if b.starts_at is not null and b.done_at is null then perform _game_finish(r.id, b.user_id, false); end if;
   update game_rounds set status = case when r.owner_id = me.id then 'cancelled' else 'declined' end, ended_at = _now() where id = r.id;
+  if b.starts_at is not null and b.done_at is null then perform _game_finish(r.id, b.user_id, false); end if;
   update notices set seen = true where user_id in (me.id, b.user_id) and kind = 'duel' and ref = r.id;
-  if r.owner_id <> me.id and b.seen_at < _now() - 8000 then perform _game_notify(b.user_id, r.id); end if;
+  if r.owner_id <> me.id then perform _game_notify(b.user_id, r.id); end if;
   return _game_state(r.id, me);
 end $$;
 -- Revanche: uma por duelo. Se o outro já pediu, entra na dele.
@@ -2809,6 +2843,13 @@ begin
   select * into p from game_players where round_id = r.id and user_id = me.id;
   return jsonb_build_object('status', r.status, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'result', p.result, 'rival', _game_rival(r, me),
     'rematch', (select x.id from game_rounds x where x.rematch_of = r.id and x.status in ('wait','live') and x.owner_id <> me.id));
+end $$;
+-- Saiu da tela (não da partida): deixa de contar como presente na hora, para não começar um duelo sem a pessoa e para o aviso chegar.
+create or replace function public.game_leave(p_round bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  update game_players set seen_at = least(seen_at, _now() - 20000) where round_id = p_round and user_id = me.id;
+  return jsonb_build_object('ok', true);
 end $$;
 create or replace function public.game_quit(p_round bigint) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); r game_rounds;

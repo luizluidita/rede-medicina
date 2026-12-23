@@ -59,7 +59,7 @@
 .jg-rk{display:flex;align-items:center;gap:8px;min-height:52px;padding:6px 8px;border-radius:14px;color:inherit;text-decoration:none}
 .jg-rk.me{background:var(--soft)}
 .jg-rk>b{width:22px;text-align:center;color:var(--mut);font-size:15px}
-.jg-rk>span:not(.jg-lg){flex:1;display:grid}.jg-rk span b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.jg-rk small{font-size:13px;color:var(--mut)}
+.jg-rk>span:not(.jg-lg){flex:1;display:grid}.jg-rk span b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.jg-rk small{font-size:13px;color:var(--mut);white-space:nowrap}
 .jg-rk em{font-style:normal;font-weight:700;font-size:14px;white-space:nowrap}
 .jg-lg{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:700;padding:3px 8px 3px 5px;border-radius:999px;background:#f7dcc6;color:#7a3d0c}
 .jg-lg.l1{background:#e3e8f2;color:#3d4a63}.jg-lg.l2{background:#ffe9a8;color:#624600}.jg-lg.l3{background:#c9ecff;color:#064a70}
@@ -77,7 +77,7 @@
 .jg-pod .p1{--m:var(--gold);--h:76px}.jg-pod .p2{--m:var(--silver);--h:52px}.jg-pod .p3{--m:var(--bronze);--h:34px}
 .jg-pod .p1 .jg-pa{animation-delay:.5s}.jg-pod .p1 u{animation-delay:.25s}
 .jg-q>.jg-pod{color:inherit}
-.jg-pod .no{opacity:.6}.jg-pa .jg-q{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--card);font-weight:700;font-size:20px;padding:0}
+.jg-pod .no{color:var(--mut)}.jg-pod .no u,.jg-pod .no .jg-pa{opacity:.55}.jg-pa .jg-q{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--card);font-weight:700;font-size:20px;padding:0}
 @keyframes jgGr{from{transform:scaleY(0)}}
 @keyframes jgUp{from{opacity:0;transform:translateY(30px) scale(.7)}}
 
@@ -90,7 +90,7 @@
 /* folha de temas */
 .jg-lb{font-size:14px;font-weight:600;color:var(--mut);margin:6px 0 -4px}
 .jg-ch.four{grid-template-columns:repeat(4,1fr)}
-.jg-th.all{width:100%;background:linear-gradient(110deg,#5b21d6,#b3107a 70%,#c2410c) border-box}
+.jg-th.all{width:100%;grid-column:1/-1;background:linear-gradient(110deg,#5b21d6,#b3107a 70%,#c2410c) border-box}
 .jg-sm{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
 .jg-sm button{min-height:44px;border:0;border-radius:14px;background:var(--lil);font-weight:700;font-size:15px}
 .jg-sm button:active{transform:scale(.95)}
@@ -99,13 +99,13 @@
 .jg-f select{width:100%;min-height:48px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
 .jg-ths{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .jg-th{display:flex;align-items:center;gap:10px;min-height:68px;padding:10px 12px;border:3px solid transparent;border-radius:18px;color:#fff;text-align:left;transition:transform .12s}
-.jg-th span{display:grid;gap:2px}.jg-th b{font-size:15px;line-height:1.2}.jg-th small{font-size:13px}
+.jg-th span{display:grid;gap:2px;flex:1}.jg-th b{font-size:15px;line-height:1.2}.jg-th small{font-size:13px}
 .c0{background:var(--jg1)}.c1{background:var(--jg2)}.c2{background:var(--jg3)}.c3{background:var(--jg4)}
 
 /* ---------- partida: tela inteira ---------- */
 .scr.jgp{position:fixed;inset:0;z-index:15;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:0;color:#fff;background:#4a1bb0}
 .jgp .ib{color:#fff}.jgp .ib:hover{background:rgba(255,255,255,.16)}
-.jgp :focus-visible{outline-color:#fff}
+.jgp :focus-visible{outline-color:#fff}.jg-end h2{outline:0}
 .jg-bg{position:fixed;inset:0;overflow:hidden;background:linear-gradient(160deg,#4a1bb0,#8d1290 55%,#b01258);pointer-events:none}
 .jg-bg i{position:absolute;width:70vmax;height:70vmax;border-radius:50%;opacity:.5;animation:jgBl 14s ease-in-out infinite alternate}
 .jg-bg i:nth-child(1){left:-30vmax;top:-30vmax;background:radial-gradient(closest-side,#2f5dff,transparent)}
@@ -157,9 +157,12 @@
 .jg-card.q h2{font:600 20px/1.35 Inter,sans-serif;overflow-wrap:anywhere;text-wrap:balance}
 .jg-card.q img{max-width:100%;max-height:28vh;border-radius:14px;background:#fff;object-fit:contain}
 @keyframes jgQi{from{opacity:0;transform:translateY(24px) scale(.96)}}
+/* nível da pergunta, discreto no canto */
+.jg-ql{font-size:13px;font-weight:600;color:var(--mut);display:inline-flex;align-items:center;gap:6px}
+.jg-ql::before{content:"";width:8px;height:8px;border-radius:50%;background:#14a354}.jg-ql.media::before{background:#e59a00}.jg-ql.dificil::before{background:#d3222b}
 .jg-k{font-size:14px;font-weight:700;color:var(--pink)}
 .jg-cl{margin:0;padding:0 0 0 24px;text-align:left;display:grid;gap:10px;font-size:16px;font-weight:500;line-height:1.4}
-.jg-cl li{transition:opacity .4s,transform .4s}.jg-cl li::marker{color:var(--pink);font-weight:700}.jg-cl .hid{opacity:0;transform:translateX(-14px)}
+.jg-cl li{transition:opacity .4s,transform .4s}.jg-cl li::marker{color:var(--pink);font-weight:700}.jg-cl .hid{opacity:0;visibility:hidden;transform:translateX(-14px)}
 .jg-os{display:grid;gap:8px}
 .jg-o{position:relative;display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 14px 8px 10px;border:3px solid transparent;border-radius:18px;color:#fff;font-size:16px;font-weight:600;line-height:1.3;text-align:left;box-shadow:inset 0 -4px 0 rgba(0,0,0,.2);transition:transform .15s,opacity .2s;animation:jgOi .32s var(--d) cubic-bezier(.2,1.2,.3,1) backwards}
 .jg-o>span{flex:1;overflow-wrap:anywhere}
@@ -211,7 +214,7 @@
 .jg-rev b{font-size:15px;font-weight:600;overflow-wrap:anywhere}.jg-rev small{font-size:13px;color:var(--mut)}.jg-rev small.r{color:light-dark(#0f7a3d,#5fd99a);font-weight:600}.jg-rev p{font-size:14px}.jg-rev img{max-width:180px;border-radius:12px;background:#fff}
 
 /* convite ao vivo */
-.jg-inv{position:fixed;z-index:18;top:max(10px,env(safe-area-inset-top));left:50%;width:calc(100% - 20px);max-width:460px;margin-left:calc(min(100% - 20px,460px)/-2);display:flex;align-items:center;gap:10px;padding:10px 6px 10px 12px;border-radius:20px;color:#fff;background:linear-gradient(110deg,#5b21d6,#b3107a);box-shadow:0 12px 36px rgba(30,5,70,.4);animation:jgIv .4s cubic-bezier(.2,1.3,.4,1)}
+.jg-inv{position:fixed;z-index:18;top:calc(62px + env(safe-area-inset-top));left:50%;width:calc(100% - 20px);max-width:460px;margin-left:calc(min(100% - 20px,460px)/-2);display:flex;align-items:center;gap:10px;padding:10px 6px 10px 12px;border-radius:20px;color:#fff;background:linear-gradient(110deg,#5b21d6,#b3107a);box-shadow:0 12px 36px rgba(30,5,70,.4);animation:jgIv .4s cubic-bezier(.2,1.3,.4,1)}
 .jg-inv>span{flex:1;display:grid}.jg-inv b{font-size:15px}.jg-inv small{font-size:13px}.jg-inv .btn{background:#fff;color:#8a0f5e}.jg-inv .ib{color:#fff}
 @keyframes jgIv{from{opacity:0;transform:translateY(-80px)}}
 
@@ -224,5 +227,13 @@
   .jg-e{padding:14px 12px}.jg-e b{font-size:18px}.jg-e em{padding:8px 14px}
   .jg-rk .jg-lg{font-size:0;gap:0;padding:5px}.jg-vs{gap:8px}.jg-vs>i{width:46px;height:46px;font-size:19px}
 }
-@media(max-height:620px){.jg-card.q{min-height:96px;padding:12px}.jg-o{min-height:52px}.jg-sc{min-height:38px}.jg-n{height:140px}}
+@media(max-width:400px){.jg-rk .jg-lg{font-size:0;gap:0;padding:5px}}
+@media(max-height:620px){.jg-n{height:140px}}
+/* fit() em jogo.js soma estas classes até tudo caber sem rolar */
+.ft .jg-card.q img{height:24vh}
+.f1 .jg-card.q{min-height:96px;padding:12px;gap:8px}.f1 .jg-o{min-height:52px;padding-block:5px}.f1 .jg-os{gap:7px}.f1 .jg-sc{min-height:34px}.f1 .jg-top{min-height:46px}.f1 .jg-q{gap:8px}.f1 .jg-rv{padding:5px 12px;margin-bottom:6px}.f1 .jg-cb{padding-block:3px}
+.f1 .jg-t b{width:36px;height:36px;font-size:16px}.f1 .jg-o i{width:34px;height:34px}.f1.ft .jg-card.q img{height:20vh}.f1 .jg-cl{gap:6px}
+.f2 .jg-card.q h2{font-size:17px}.f2 .jg-card.q{min-height:72px;gap:5px;padding:10px 12px}.f2 .jg-o{min-height:46px;font-size:15px;line-height:1.2}.f2 .jg-cl{font-size:15px;gap:3px;line-height:1.3}
+.f3 .jg-os{grid-template-columns:1fr 1fr}.f3 .jg-o{gap:8px;padding-inline:7px}.f3 .jg-o i{width:28px;height:28px;border-radius:9px}.f3 .jg-o i .i{width:20px;height:20px}
+.f4 .jg-card.q h2{font-size:15px}.f4 .jg-o{font-size:14px;hyphens:auto}.f4.ft .jg-card.q img{height:15vh}.jg-in.f4{padding-bottom:6px}
 @media(prefers-reduced-motion:reduce){.jg-fsh{display:none}.jg-pa,.jg-pod u,.jg-o,.jg-md i{animation-delay:0s!important}}

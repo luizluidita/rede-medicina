@@ -49,7 +49,7 @@ const missing = e => /não foi ativada/.test(e && e.message);
 const mine = d => d.open.filter(x => !x.started && (!x.owner || x.rival.done)); // duelos esperando a minha parte
 const duelH = x => {
   const r = x.rival, n = esc(first(r.user.name)), my = !x.started && (!x.owner || r.done);
-  const t = my ? (x.owner ? `${n} já jogou. É a sua vez` : `${n} desafiou você`) : x.done ? `Esperando ${n} jogar` : x.started ? `Duelo com ${n} em andamento` : `Esperando ${n} aceitar`;
+  const t = my ? (x.owner ? `${n} já jogou. É a sua vez` : x.rematch ? `${n} quer revanche` : `${n} desafiou você`) : x.quit ? `Você saiu do duelo com ${n}` : x.done ? `Esperando ${n} jogar` : x.started ? `Duelo com ${n} em andamento` : `Esperando ${n} aceitar`;
   return `<a class="jg-row ${my ? 'my' : ''}" href="#jogo/${x.id}">${av(r.user, 42)}<span><b>${t}</b><small>${esc(x.theme_name)}${my && r.here ? ' · está esperando agora' : x.started && !x.done ? '' : ` · até ${leftT(x.left)}`}</small></span><em class="btn sm ${my || x.started && !x.done ? '' : 'gh'}">${my ? 'Jogar' : x.started && !x.done ? 'Voltar' : 'Ver'}</em></a>`;
 };
 function drawEntry() {
@@ -88,7 +88,7 @@ function drawHome() {
     ${H.solo ? `<a class="jg-row my" href="#jogo/${H.solo.id}"><span class="jg-ri">${ic('play', 22)}</span><span><b>Continuar a rodada</b><small>${esc(H.solo.theme_name)} · ${H.solo.pos} de ${H.solo.n} respondidas</small></span><em class="btn sm">Voltar</em></a>` : ''}
     <div class="jg-2"><button class="jg-go a" data-j="solo"><i>${shp(2, 34)}</i><b>Jogar sozinho</b><small>10 perguntas, 20 s cada</small></button><button class="jg-go b" data-j="duel"><i>${ic('swords', 34)}</i><b>Desafiar colega</b><small>Duelo ao vivo</small></button></div>
     ${op.length ? `<h3>Duelos</h3><div class="jg-l">${op.map(duelH).join('')}</div>` : ''}
-    <h3>Ranking da semana</h3><div class="jg-c" id="jgR">${rankH()}</div>
+    <h3>Ranking do jogo na semana</h3><div class="jg-c" id="jgR">${rankH()}</div>
     <h3>Medalhas <em>${md.filter(k => s.medals[k]).length} de ${md.length}</em></h3><div class="jg-c jg-mds">${md.map(k => medH(k, s.medals[k])).join('')}</div>
     ${H.past.length ? `<h3>Últimos duelos</h3><div class="jg-l">${H.past.map(x => `<a class="jg-row" href="#jogo/${x.id}">${av(x.rival.user, 42)}<span><b>${x.result === 'win' ? 'Você venceu' : x.result === 'draw' ? 'Empate com' : 'Vitória de'} ${esc(first(x.rival.user.name))}</b><small>${num(x.points)} x ${num(x.rival.points)} · ${esc(x.theme_name)}</small></span><i class="jg-rs ${x.result}">${ic(x.result === 'win' ? 'trophy' : x.result === 'draw' ? 'shield' : 'x', 18)}</i></a>`).join('')}</div>` : ''}
   </div>`;
@@ -118,7 +118,7 @@ async function duelSheet() {
   const l = await themes(); if (!l.length) { toast('As perguntas do jogo ainda não foram carregadas.'); return; }
   if (!l.some(t => t.k === th)) th = l[0].k;
   const op = t => `<option value="${esc(t.k)}" ${t.k === th ? 'selected' : ''}>${esc(t.name)}</option>`;
-  sheet(`<h3>Desafiar colega</h3><div class="jg-f"><label>Tema<select id="jgTh">${l.filter(t => !t.k).map(op).join('')}<optgroup label="Por semestre">${l.filter(isSem).map(op).join('')}</optgroup><optgroup label="Por matéria">${l.filter(t => t.k && !isSem(t)).map(op).join('')}</optgroup></select></label><label>Nível<select id="jgLv">${LVS.map(([k, n]) => `<option value="${k}" ${k === lv ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><p class="jg-nt" id="jgLvN"></p><label class="srch jg-s">${ic('search')}<input type="search" id="jgU" placeholder="Buscar estudante" aria-label="Buscar estudante" autocomplete="off"></label><div id="jgUL"></div>`);
+  sheet(`<h3>Desafiar colega</h3><div class="jg-f"><label>Tema<select id="jgTh">${l.filter(t => !t.k).map(op).join('')}<optgroup label="Por semestre">${l.filter(isSem).map(op).join('')}</optgroup><optgroup label="Por matéria">${l.filter(t => t.k && !isSem(t)).map(op).join('')}</optgroup></select></label><label>Nível<select id="jgLv">${LVS.map(([k, n]) => `<option value="${k}" ${k === lv ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><p class="jg-nt" id="jgLvN"></p><label class="srch jg-s">${ic('search')}<input type="search" id="jgU" placeholder="Buscar estudante" aria-label="Buscar estudante" autocomplete="off"></label><div id="jgUL"></div>`, '#jgTh');
   duelNote(); users('');
 }
 async function users(q) {
@@ -215,7 +215,7 @@ function lobby() {
   const vs = `<div class="jg-vs"><span>${av(me, 92)}<b>Você</b></span><i aria-hidden="true">VS</i><span class="${r.here || r.started ? '' : 'dim'}">${av(r.user, 92)}<b>${n}</b></span></div>`;
   let t, x, b;
   if (ov) { [t, x] = ov; b = '<button class="btn w" data-j="leave">Voltar ao jogo</button>'; }
-  else if (!s.owner) { t = `${n} desafiou você!`; x = r.done ? `${n} já jogou. Agora é a sua vez.` : r.started ? `${n} já começou. Entre agora!` : r.here ? `${n} está esperando: os dois começam juntos.` : `Jogue agora e ${n} joga depois.`; b = `<button class="btn w" data-j="goR">Aceitar e jogar</button><button class="btn gh w" data-j="no">Agora não</button>`; }
+  else if (!s.owner) { t = s.again ? `${n} quer revanche!` : `${n} desafiou você!`; x = r.done ? `${n} já jogou. Agora é a sua vez.` : r.started ? `${n} já começou. Entre agora!` : r.here ? `${n} está esperando: os dois começam juntos.` : `Jogue agora e ${n} joga depois.`; b = `<button class="btn w" data-j="goR">Aceitar e jogar</button><button class="btn gh w" data-j="no">Agora não</button>`; }
   else if (r.started) { t = r.done ? `${n} já jogou!` : `${n} já está jogando!`; x = 'Falta a sua parte.'; b = '<button class="btn w" data-j="goR">Jogar agora</button>'; }
   else { t = `Esperando ${n}…`; x = `Quando ${n} aceitar, os dois começam juntos. Se preferir, jogue agora: ${n} tem 48\u00a0h para responder.`; b = '<button class="btn w" data-j="goR">Jogar agora</button><button class="btn gh w" data-j="no">Cancelar desafio</button>'; }
   const had = box().contains(document.activeElement) && document.activeElement.dataset.j;
@@ -294,7 +294,7 @@ function result(s) {
   document.querySelectorAll('.jg-cl .hid').forEach(x => x.classList.remove('hid'));
   const net = $('#jgNet'); if (net) net.remove(); const tm = $('#jgT'); if (tm) tm.classList.add('off');
   const pr = document.querySelector('.jg-pr .jg-b i'); if (pr) pr.style.transform = `scaleX(${s.pos / s.n})`;
-  const cb = $('#jgCb'); cb.classList.toggle('on', s.combo > 1); cb.querySelector('b').textContent = s.combo > 1 ? s.combo + ' seguidas' : '';
+  const cb = $('#jgCb'); cb.classList.toggle('on', s.combo > 1); cb.querySelector('b').textContent = s.combo > 1 ? s.combo + ' seguidas' : ''; cb.classList.toggle('hot', s.combo > 1);
   paintRival();
   const late = r.opt === null && P.pick >= 0; // escolheu, mas a internet só entregou depois do prazo
   const title = late ? 'Sua resposta não chegou a tempo' : r.ok ? ['Boa!', 'Certíssimo!', 'Mandou bem!', 'É isso!'][s.pos % 4] : r.opt === null ? 'O tempo acabou' : 'Não foi dessa vez';
@@ -336,17 +336,17 @@ function end(fresh) {
   let hd;
   if (duel && s.status === 'done') {
     const w = s.result, a = [me, s.points, 'Você', s.hits], b = [r.user, r.points, n, r.hits], [x, y] = w === 'loss' ? [b, a] : [a, b];
-    const col = ([u, p, nm, h], k) => `<div class="p${k}"><span class="jg-pa">${av(u, k === 1 ? 84 : 66)}<i>${w === 'draw' ? '=' : k}</i></span><b>${nm}</b><small>${num(p)} pts · ${h}/${s.n}</small><u></u></div>`;
-    hd = `<div class="jg-tr ${w}">${ic(w === 'draw' ? 'shield' : 'trophy', 52)}</div><h2>${w === 'win' ? 'Você venceu!' : w === 'draw' ? 'Empate!' : `${n} venceu`}</h2>${r.quit ? `<p>${n} saiu da partida.</p>` : s.quit ? '<p>Você saiu da partida.</p>' : w === 'loss' ? `<p>${r.points - s.points < 1500 ? 'Foi por pouco. ' : ''}Peça revanche!</p>` : ''}<div class="jg-pod d2">${col(y, 2)}${col(x, 1)}</div>`;
+    const col = ([u, p, nm, h], k) => `<div class="p${k}"><span class="jg-pa">${av(u, k === 1 || w === 'draw' ? 84 : 66)}<i>${w === 'draw' ? '=' : k}</i></span><b>${nm}</b><small>${num(p)} pts · ${h}/${s.n}</small><u></u></div>`;
+    hd = `<div class="jg-tr ${w}">${ic(w === 'draw' ? 'shield' : 'trophy', 52)}</div><h2>${w === 'win' ? 'Você venceu!' : w === 'draw' ? 'Empate!' : `${n} venceu`}</h2>${r.quit ? `<p>${n} saiu da partida.</p>` : s.quit ? '<p>Você saiu da partida.</p>' : w === 'loss' ? `<p>${r.points - s.points < 1500 ? 'Foi por pouco. ' : ''}Peça revanche!</p>` : ''}<div class="jg-pod d2 ${w === 'draw' ? 'eq' : ''}">${col(y, 2)}${col(x, 1)}</div>`;
   } else if (duel) {
     const ex = { expired: `${n} não jogou a tempo. Seus pontos valeram XP.`, declined: `${n} não quis o duelo. Seus pontos valeram XP.`, cancelled: 'Este duelo foi cancelado.' }[s.status];
-    hd = `<div class="jg-tr">${ic('timer', 52)}</div><h2>${ex ? 'Duelo encerrado' : 'Você terminou!'}</h2><p class="jg-big">${num(s.points)} <small>pontos · ${s.hits} de ${s.n} certas</small></p>${ex ? `<p>${ex}</p>` : `<div class="jg-rv in" id="jgRv">${rivalH()}</div><p id="jgW"></p>`}`;
+    hd = `<div class="jg-tr">${ic('timer', 52)}</div><h2>${ex ? 'Duelo encerrado' : s.quit ? 'Você saiu do duelo' : 'Você terminou!'}</h2><p class="jg-big">${num(s.points)} <small>pontos · ${s.hits} de ${s.n} certas</small></p>${ex ? `<p>${ex}</p>` : s.quit ? `<p>A vitória fica com ${n}. Quando a partida acabar, dá para pedir revanche.</p>` : `<div class="jg-rv in" id="jgRv">${rivalH()}</div><p id="jgW"></p>`}`;
   } else hd = `<div class="jg-tr ${pc >= .5 ? 'win' : ''}">${ic(pc >= .5 ? 'trophy' : 'flame', 52)}</div><h2>${s.quit || s.pos < s.n ? 'Rodada encerrada' : pc === 1 ? 'Rodada perfeita!' : pc >= .7 ? 'Mandou muito bem!' : pc >= .4 ? 'Boa rodada!' : 'Continue treinando!'}</h2><p class="jg-big">${num(s.points)} <small>pontos</small></p>`;
   const st = s.stats;
   put(`${topH()}<div class="jg-end"><div class="jg-card c">${hd}
     ${duel && s.status === 'done' ? '' : `<div class="jg-sts"><span><b>${s.hits}/${s.n}</b>certas</span><span><b>${s.best}</b>${s.best === 1 ? 'seguida' : 'seguidas'}</span><span><b>${st.streak}</b>${st.streak === 1 ? 'dia' : 'dias'}</span></div>`}
     ${xpH(s)}${s.medals.length ? `<div class="jg-nm"><small>${s.medals.length === 1 ? 'Medalha nova' : 'Medalhas novas'}</small><div class="jg-mds">${s.medals.map(k => medH(k, true)).join('')}</div></div>` : ''}</div>
-    <div class="jg-bt">${duel ? (s.status === 'done' ? `<button class="btn w" data-j="rem" id="jgRm">${remH()}</button>` : '') : `<button class="btn w" data-j="again">${ic('refresh', 20)}Jogar de novo</button>`}<button class="btn gh w" data-j="leave">${open ? 'Sair e esperar o aviso' : 'Início do jogo'}</button></div>
+    <div class="jg-bt">${duel ? (s.status === 'done' ? `<button class="btn w" data-j="rem" id="jgRm">${remH()}</button>` : '') : `<button class="btn w" data-j="again">${ic('refresh', 20)}Jogar de novo</button>`}<button class="btn gh w" data-j="leave">${open && !s.quit ? 'Sair e esperar o aviso' : 'Início do jogo'}</button></div>
     ${s.review.length ? `<details class="jg-card jg-rev" ${P.rvO ? 'open' : ''}><summary>${err ? `Revisar respostas (${err} ${err === 1 ? 'erro' : 'erros'})` : 'Revisar respostas'}${ic('chev', 20)}</summary><ol>${revH(s)}</ol></details>` : ''}</div>`);
   const d = box().querySelector('details'); if (d) d.addEventListener('toggle', () => { P.rvO = d.open; });
   if (open) paintWait();
@@ -363,11 +363,19 @@ function banner(x, what) {
   e.innerHTML = `${av({ id: x.uid, avatar: x.avatar }, 40)}<span><b>${esc(first(x.name))} ${what}</b><small>Esperando você</small></span><button class="btn sm" data-j="inv" data-id="${x.id}">Jogar</button><button class="ib" data-j="invX" aria-label="Fechar">${ic('x', 20)}</button>`; e.hidden = false; shake(30);
   invId = x.id; asked.add(x.id); clearTimeout(invT); invT = setTimeout(invOff, 15000);
 }
+// Entre um ping e outro (20 s), confere só os convites: a cada 5 s em Comunidade e no jogo, a cada 10 s no resto do app.
+let callN = 0, callB = false;
+setInterval(async () => {
+  const c = K.cur(); if (!K.me() || off || callB || document.hidden || navigator.onLine === false || invId || c === 'partida') return;
+  if (!['turma', 'quizzes', 'jogo', 'ranking', 'veteranos'].includes(c) && ++callN % 2) return;
+  const u = K.me().id; callB = true;
+  try { const d = await api('GET', '/game/calls'); if (K.me() && K.me().id === u && d.calls) { K.news({ duels: d.duels }); onPing(d); } } catch (e) { if (missing(e)) off = true; } finally { callB = false; }
+}, 5000);
 function onPing(d) {
   const l = d.calls || [], playing = K.cur() === 'partida' && P && P.ph !== 'end' && P.ph !== 'off';
   if (invId && !l.some(x => x.id === invId) && !(P && P.rem === invId)) invOff(); // quem chamou desistiu
   const x = !invId && l.find(c => !asked.has(c.id));
-  if (x && !playing && !sheetOn()) { banner(x, 'desafiou você'); clearInterval(invP); invP = setInterval(() => { if (!document.hidden) K.ping(); }, 3000); } // com a faixa na tela, confere logo se ainda vale
+  if (x && !playing && !sheetOn()) { banner(x, x.rematch ? 'quer revanche' : 'desafiou você'); clearInterval(invP); invP = setInterval(() => { if (!document.hidden) K.ping(); }, 3000); } // com a faixa na tela, confere logo se ainda vale
   if (!H && K.cur() === 'jogo') home(); // a internet voltou com o erro na tela
   // Listas de duelos na tela: atualiza se algo mudou (o outro jogou, aceitou, desistiu)
   if (H && !sheetOn() && (K.cur() === 'jogo' || K.cur() === 'quizzes') && (H.open.length || d.duels)) fresh();
@@ -400,7 +408,7 @@ document.addEventListener('click', e => {
   case 'no': once(b, async () => { const t = P.t, s = await api('POST', `/game/${P.id}/decline`); if (alive(t)) { toast(s.status === 'cancelled' ? 'Desafio cancelado' : 'Desafio recusado'); leave(); } }); break;
   case 'opt': if (b.getAttribute('aria-disabled') !== 'true') { if (P) P.tap = { x: e.clientX, y: e.clientY, at: Date.now() }; answer(+b.dataset.o); } break;
   case 'next': { // segundo toque sem querer no mesmo lugar da alternativa: a tela rolou e o botão ficou embaixo do dedo
-    const p = P && P.tap, same = p && e.clientX && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 40 && Date.now() - p.at < 1100;
+    const p = P && P.tap, same = p && e.clientX && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 40 && Date.now() - p.at < 750;
     if (!same && P && Date.now() >= (P.rdy || 0)) next(); break;
   }
   case 'again': once(b, async () => start(await api('POST', '/game/solo', { theme: P.s.theme, level: P.s.level }))); break;

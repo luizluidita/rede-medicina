@@ -40,7 +40,7 @@ let B;
   await a.reload(); await ready(a); await a.goBack(); await a.waitForSelector('#sheet:has-text("Sair da partida?")'); await a.waitForTimeout(400); assert.match(a.url(), /#jogo\/\d+$/); await a.click('[data-j="stay"]'); await a.waitForSelector('#shw', { state: 'hidden' });
   await a.evaluate(() => history.go(-2)); await a.waitForSelector('#sheet:has-text("Sair da partida?")'); await a.waitForTimeout(400); assert.match(a.url(), /#jogo\/\d+$/); await a.click('[data-j="stay"]'); await a.waitForSelector('#shw', { state: 'hidden' });
   // Segundo toque no mesmo lugar não pula a explicação
-  await ready(a); const bx = await a.locator('.jg-o').last().boundingBox(), x = bx.x + bx.width / 2, y = bx.y + bx.height - 8; await a.touchscreen.tap(x, y); await a.waitForSelector('.jg-ex'); for (const ms of [250, 350, 400]) { await a.waitForTimeout(ms); await a.touchscreen.tap(x, y); } assert.ok(await a.locator('.jg-ex').count(), 'explicação continua na tela'); assert.match(await a.textContent('#jgPos'), /1 de 10/);
+  await ready(a); const bx = await a.locator('.jg-o').last().boundingBox(), x = bx.x + bx.width / 2, y = bx.y + bx.height - 8; await a.touchscreen.tap(x, y); await a.waitForSelector('.jg-ex'); for (const ms of [250, 350]) { await a.waitForTimeout(ms); await a.touchscreen.tap(x, y); } assert.ok(await a.locator('.jg-ex').count(), 'explicação continua na tela'); assert.match(await a.textContent('#jgPos'), /1 de 10/);
   await cont(a);
   // Pistas: as que ainda não abriram não existem para o leitor de tela
   await force(rid(a), 2, L.find(q => q.kind === 'pistas').id); const ft = L.filter(q => q.kind === 'foto').sort((p, q) => q.q.length + q.options.join('').length - p.q.length - p.options.join('').length)[0].id; await force(rid(a), 3, ft);

@@ -352,7 +352,7 @@ create or replace function public._game_ping(p_user uuid) returns jsonb language
 declare out jsonb;
 begin
   perform _game_sweep(p_user);
-  select jsonb_build_object('duels', count(*), 'calls', coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', u.name, 'avatar', u.avatar_url, 'uid', u.id) order by g.id desc)
+  select jsonb_build_object('duels', count(*), 'calls', coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', u.name, 'avatar', u.avatar_url, 'uid', u.id, 'rematch', g.rematch_of is not null) order by g.id desc)
     filter (where o.starts_at is null and o.seen_at > _now() - 7000), '[]')) into out
   from game_players p join game_rounds g on g.id = p.round_id and g.kind = 'duel' and g.status in ('wait','live') join game_players o on o.round_id = g.id and o.user_id <> p.user_id join profiles u on u.id = o.user_id and not u.banned
   where p.user_id = p_user and p.starts_at is null and (g.owner_id <> p_user or o.done_at is not null);
@@ -405,7 +405,7 @@ begin
   r := _game_get(p_round, me);
   update game_players set seen_at = t where round_id = r.id and user_id = me.id returning * into p;
   update notices set seen = true where user_id = me.id and kind = 'duel' and ref = r.id and not seen;
-  out := jsonb_build_object('id', r.id, 'kind', r.kind, 'theme', r.theme, 'level', r.level, 'theme_name', _game_theme_name(r.theme, r.level), 'n', r.n, 'status', r.status, 'owner', r.owner_id = me.id, 'left', greatest(r.expires_at - t, 0),
+  out := jsonb_build_object('id', r.id, 'kind', r.kind, 'theme', r.theme, 'level', r.level, 'theme_name', _game_theme_name(r.theme, r.level), 'n', r.n, 'status', r.status, 'owner', r.owner_id = me.id, 'again', r.rematch_of is not null, 'left', greatest(r.expires_at - t, 0),
     'pos', p.pos, 'points', p.points, 'combo', p.combo, 'best', p.best, 'hits', p.hits, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'quit', p.quit,
     'rival', _game_rival(r, me));
   if p.done_at is null and p.asked_at is not null then
@@ -422,6 +422,10 @@ begin
 end $$;
 
 -- ---------- Funções que o app chama ----------
+-- Só os convites, para o "desafiou você" aparecer em poucos segundos sem repetir o ping inteiro.
+create or replace function public.game_calls() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin return _game_ping(me.id); end $$;
 create or replace function public.game_home() returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); wk date; lg int;
 begin
@@ -434,7 +438,7 @@ begin
       from game_questions q cross join lateral (values ('', 0), ('sem:' || q.sem, 1), (case when q.topic = '' then 'Variadas' else q.topic end, case when q.topic = '' then 3 else 2 end)) t(k, o)
       where q.active and t.k is not null group by t.k, t.o) x where n >= 5),
     'solo', (select jsonb_build_object('id', g.id, 'pos', p.pos, 'n', g.n, 'theme_name', _game_theme_name(g.theme, g.level)) from game_rounds g join game_players p on p.round_id = g.id where p.user_id = me.id and g.kind = 'solo' and g.status = 'live' order by g.id desc limit 1),
-    'open', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'theme_name', _game_theme_name(g.theme, g.level), 'owner', g.owner_id = me.id, 'started', p.starts_at is not null, 'done', p.done_at is not null, 'left', greatest(g.expires_at - _now(), 0), 'rival', _game_rival(g, me)) order by (p.starts_at is null and g.owner_id <> me.id) desc, g.id desc), '[]')
+    'open', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'theme_name', _game_theme_name(g.theme, g.level), 'owner', g.owner_id = me.id, 'rematch', g.rematch_of is not null, 'started', p.starts_at is not null, 'done', p.done_at is not null, 'quit', p.quit, 'left', greatest(g.expires_at - _now(), 0), 'rival', _game_rival(g, me)) order by (p.starts_at is null and g.owner_id <> me.id) desc, g.id desc), '[]')
       from game_rounds g join game_players p on p.round_id = g.id join game_players o on o.round_id = g.id and o.user_id <> me.id join profiles u on u.id = o.user_id and not u.banned where p.user_id = me.id and g.kind = 'duel' and g.status in ('wait','live')),
     'past', (select coalesce(jsonb_agg(x.j order by x.id desc), '[]') from (select g.id, jsonb_build_object('id', g.id, 'result', p.result, 'points', p.points, 'at', g.ended_at, 'theme_name', _game_theme_name(g.theme, g.level), 'rival', _game_rival(g, me)) j
       from game_rounds g join game_players p on p.round_id = g.id where p.user_id = me.id and g.kind = 'duel' and g.status = 'done' order by g.id desc limit 5) x),

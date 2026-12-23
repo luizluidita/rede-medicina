@@ -271,6 +271,7 @@ const routes = [
   ['GET', /^\/quizzes\/(open|ended|mine)$/, async ([, k], b, q) => { const d = await rpc('quiz_list', { p_which: k, p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   // Jogo de quiz: rodada sozinho e duelo
   ['GET', /^\/game$/, () => rpc('game_home')],
+  ['GET', /^\/game\/calls$/, () => rpc('game_calls')],
   ['POST', /^\/game\/solo$/, (m, b) => rpc('game_solo', { p_theme: b.theme || '', p_level: b.level || '' })],
   ['POST', /^\/game\/challenge$/, (m, b) => rpc('game_challenge', { p_user: b.user_id, p_theme: b.theme || '', p_level: b.level || '' })],
   ['GET', /^\/game\/(\d+)$/, ([, id]) => rpc('game_state', { p_round: +id })],

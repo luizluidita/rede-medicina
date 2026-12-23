@@ -57,9 +57,10 @@ function drawEntry() {
   const s = H && H.me;
   el.innerHTML = `<a class="jg-e" href="#jogo"><i aria-hidden="true">${shp(0, 40)}${shp(1, 34)}${shp(2, 30)}${shp(3, 26)}</i><span><b>Jogo de quiz</b><small>${s && s.streak ? `${ic('flame', 15)}${s.streak} ${s.streak === 1 ? 'dia' : 'dias'}${s.today ? '' : ' · jogue hoje para não perder'}` : 'Jogue sozinho ou desafie um colega'}</small></span><em>Jogar</em></a>${H && mine(H).length ? `<div class="jg-l">${mine(H).slice(0, 3).map(duelH).join('')}</div>` : ''}`;
 }
+const ord = t => (!t.k ? 0 : t.k.startsWith('sem:') ? 1 : t.k === 'Variadas' ? 3 : 2);
 async function getHome() {
   const n = ++hReq, d = await api('GET', '/game'); if (n !== hReq || !K.me()) return null;
-  H = d; off = false; K.news({ duels: mine(d).length }); return d;
+  d.themes.sort((a, b) => ord(a) - ord(b) || a.name.localeCompare(b.name, 'pt', { numeric: true })); H = d; off = false; K.news({ duels: mine(d).length }); return d;
 }
 async function entry() { drawEntry(); try { if (await getHome()) drawEntry(); } catch (e) { if (missing(e)) { off = true; drawEntry(); } } }
 
@@ -94,14 +95,24 @@ function drawHome() {
 }
 
 // ---------- Escolher tema e adversário ----------
-const thB = (t, i, on) => `<button class="jg-th c${i % 4} ${on ? 'on' : ''}" data-j="theme" data-k="${esc(t.k)}" ${on === undefined ? '' : `aria-pressed="${!!on}"`}>${shp(i, 22)}<span><b>${esc(t.name)}</b><small>${t.n} perguntas</small></span></button>`;
-let pickFor = 'solo', th = '', uReq = 0, uT = 0;
+const thB = (t, i) => `<button class="jg-th c${i % 4}" data-j="theme" data-k="${esc(t.k)}">${shp(i, 22)}<span><b>${esc(t.name)}</b><small>${t.n} perguntas</small></span></button>`;
+const LVS = [['', 'Todos'], ['facil', 'Fácil'], ['media', 'Média'], ['dificil', 'Difícil']];
+const isSem = t => t.k.startsWith('sem:');
+let th = '', lv = '', uReq = 0, uT = 0; // tema e nível ficam lembrados enquanto o app está aberto
 const themes = async () => { if (!H) await getHome(); return H ? H.themes : []; };
-async function soloSheet() { pickFor = 'solo'; const l = await themes(); if (!l.length) { toast('As perguntas do jogo ainda não foram carregadas.'); return; } sheet(`<h3>Escolha o tema</h3><div class="jg-ths">${l.map((t, i) => thB(t, i)).join('')}</div>`); }
+const lvH = () => LVS.map(([k, n]) => `<button class="${k === lv ? 'on' : ''}" data-j="lv" data-k="${k}" aria-pressed="${k === lv}">${n}</button>`).join('');
+async function soloSheet() {
+  const l = await themes(); if (!l.length) { toast('As perguntas do jogo ainda não foram carregadas.'); return; }
+  const sm = l.filter(isSem), rest = l.filter(t => t.k && !isSem(t));
+  sheet(`<h3>Jogar sozinho</h3><p class="jg-lb" id="jgLvL">Nível</p><div class="jg-ch four" role="group" aria-labelledby="jgLvL">${lvH()}</div>${l[0].k ? '' : `<button class="jg-th c0 all" data-j="theme" data-k="">${shp(3, 26)}<span><b>Tudo misturado</b><small>${num(l[0].n)} perguntas</small></span>${ic('play', 22)}</button>`}
+    ${sm.length ? `<p class="jg-lb">Por semestre</p><div class="jg-sm">${sm.map(t => `<button data-j="theme" data-k="${esc(t.k)}" aria-label="${esc(t.name)}">${esc(t.k.slice(4))}º</button>`).join('')}</div>` : ''}
+    <p class="jg-lb">Por matéria</p><div class="jg-ths">${rest.map((t, i) => thB(t, i)).join('')}</div>`, '.jg-th.all');
+}
 async function duelSheet() {
-  pickFor = 'duel'; const l = await themes(); if (!l.length) { toast('As perguntas do jogo ainda não foram carregadas.'); return; }
+  const l = await themes(); if (!l.length) { toast('As perguntas do jogo ainda não foram carregadas.'); return; }
   if (!l.some(t => t.k === th)) th = l[0].k;
-  sheet(`<h3>Desafiar colega</h3><div class="jg-ths sm" role="group" aria-label="Tema">${l.map((t, i) => thB(t, i, t.k === th)).join('')}</div><label class="srch jg-s">${ic('search')}<input type="search" id="jgU" placeholder="Buscar estudante" aria-label="Buscar estudante" autocomplete="off"></label><div id="jgUL"></div>`);
+  const op = t => `<option value="${esc(t.k)}" ${t.k === th ? 'selected' : ''}>${esc(t.name)}</option>`;
+  sheet(`<h3>Desafiar colega</h3><div class="jg-f"><label>Tema<select id="jgTh">${l.filter(t => !t.k).map(op).join('')}<optgroup label="Por semestre">${l.filter(isSem).map(op).join('')}</optgroup><optgroup label="Por matéria">${l.filter(t => t.k && !isSem(t)).map(op).join('')}</optgroup></select></label><label>Nível<select id="jgLv">${LVS.map(([k, n]) => `<option value="${k}" ${k === lv ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><label class="srch jg-s">${ic('search')}<input type="search" id="jgU" placeholder="Buscar estudante" aria-label="Buscar estudante" autocomplete="off"></label><div id="jgUL"></div>`);
   users('');
 }
 async function users(q) {
@@ -326,8 +337,9 @@ document.addEventListener('click', e => {
   case 'som': som = !som; try { localStorage.setItem('m_som', som ? '1' : '0'); } catch { /* sem armazenamento */ } somB(); beep('ok'); break;
   case 'solo': once(b, soloSheet); break;
   case 'duel': once(b, duelSheet); break;
-  case 'theme': if (pickFor === 'duel') { th = b.dataset.k; document.querySelectorAll('.jg-th').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); } else once(b, async () => start(await api('POST', '/game/solo', { theme: b.dataset.k }))); break;
-  case 'vs': once(b, async () => start(await api('POST', '/game/challenge', { user_id: id, theme: th }))); break;
+  case 'theme': once(b, async () => start(await api('POST', '/game/solo', { theme: b.dataset.k, level: lv }))); break;
+  case 'lv': lv = b.dataset.k; b.parentElement.innerHTML = lvH(); document.querySelector(`#sheet [data-j="lv"][data-k="${lv}"]`).focus(); break;
+  case 'vs': once(b, async () => start(await api('POST', '/game/challenge', { user_id: id, theme: th, level: lv }))); break;
   case 'rk': rkT = b.dataset.k; $('#jgR').innerHTML = rankH(); $(`#jgR [data-k="${rkT}"]`).focus(); break;
   case 'med': { const k = b.dataset.k; toast(`${MED[k][1]}: ${MED[k][2].toLowerCase()}`); break; }
   case 'leave': if (midGame()) quitSheet(); else leave(); break;
@@ -338,15 +350,16 @@ document.addEventListener('click', e => {
   case 'no': once(b, async () => { const t = P.t, s = await api('POST', `/game/${P.id}/decline`); if (alive(t)) { toast(s.status === 'cancelled' ? 'Desafio cancelado' : 'Desafio recusado'); leave(); } }); break;
   case 'opt': if (b.getAttribute('aria-disabled') !== 'true') answer(+b.dataset.o); break;
   case 'next': next(); break;
-  case 'again': once(b, async () => start(await api('POST', '/game/solo', { theme: P.s.theme }))); break;
+  case 'again': once(b, async () => start(await api('POST', '/game/solo', { theme: P.s.theme, level: P.s.level }))); break;
   case 'rem': once(b, async () => start(await api('POST', `/game/${P.id}/rematch`))); break;
   case 'inv': invOff(); go('jogo/' + id); break;
   case 'invX': invOff(); break;
   }
 });
 document.addEventListener('input', e => { if (e.target.id === 'jgU') { clearTimeout(uT); uT = setTimeout(() => users(e.target.value.trim()), 250); } });
+document.addEventListener('change', e => { if (e.target.id === 'jgTh') th = e.target.value; else if (e.target.id === 'jgLv') lv = e.target.value; });
 // Teclado no computador: 1 a 4 respondem.
 document.addEventListener('keydown', e => { if (P && P.ph === 'q' && !sheetOn() && /^[1-4]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { const b = document.querySelector(`.jg-o[data-o="${e.key - 1}"]`); if (b) b.click(); } });
 
-return { entry, home, play, stop, hold, ping: invite, reset() { stop(); H = null; off = false; hReq++; asked.clear(); invOff(); $('#jgE').innerHTML = $('#jgH').innerHTML = ''; } };
+return { entry, home, play, stop, hold, ping: invite, reset() { stop(); H = null; off = false; th = lv = ''; hReq++; asked.clear(); invOff(); $('#jgE').innerHTML = $('#jgH').innerHTML = ''; } };
 };

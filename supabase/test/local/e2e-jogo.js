@@ -25,14 +25,14 @@ async function reply(pg, good, shotName) {
 const cont = pg => pg.click('.jg-ex .btn');
 (async () => {
   fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks; delete from notices where kind = 'duel'");
-  await db.query("update profiles set last_seen = 0, show_online = true");
+  await db.query("update profiles set last_seen = 0, show_online = true; update profiles p set name = initcap(split_part(u.email, '@', 1)) || ' Teste' from auth.users u where u.id = p.id");
   const browser = await chromium.launch(), ana = await open(browser, 'ana@exemplo.com', { deviceScaleFactor: 2 });
 
   // Entrada: um cartão só, dentro de Quizzes; nada no Início
   assert.strictEqual(await ana.locator('#s-feed .jg-e, #s-feed [data-j]').count(), 0); await quizzes(ana); await shot(ana, '01-quizzes'); await ana.click('.jg-e'); await ana.waitForSelector('.jg-2'); await shot(ana, '02-inicio-vazio');
 
   // Rodada sozinho
-  await ana.click('[data-j="solo"]'); await ana.waitForSelector('.jg-th'); assert.strictEqual(await ana.locator('.jg-th').count(), 5); await shot(ana, '03-temas'); await ana.click('.jg-th:has-text("Coração")');
+  await ana.click('[data-j="solo"]'); await ana.waitForSelector('.jg-th'); assert.ok(await ana.locator('.jg-th').count() > 20); await ana.click('[data-j="lv"][data-k="facil"]'); await shot(ana, '03-temas'); await ana.click('[data-j="lv"][data-k=""]'); await ana.click('.jg-th:has-text("Coração")');
   await ana.waitForSelector('#jgN b'); assert.ok(await ana.locator('#nav').isHidden()); await shot(ana, '04-contagem', 900);
   await reply(ana, true, '05-pergunta'); await ana.waitForTimeout(150); await ana.screenshot({ path: path.join(OUT, '06-acerto.png') });
   assert.ok(+(await one('select points p from game_players')).p > 500); await cont(ana);
@@ -50,7 +50,7 @@ const cont = pg => pg.click('.jg-ex .btn');
 
   // Duelo ao vivo com o Bruno (tema escuro)
   const bru = await open(browser, 'bruno@exemplo.com', { deviceScaleFactor: 2, colorScheme: 'dark' });
-  await ana.click('[data-j="duel"]'); await ana.waitForSelector('#jgUL .jg-row'); await shot(ana, '12-desafiar'); await ana.fill('#jgU', 'bruno'); await ana.waitForFunction(() => document.querySelectorAll('#jgUL .jg-row').length === 1); await ana.click('#jgUL .jg-row'); await ana.waitForSelector('.jg-vs'); await shot(ana, '13-espera', 700);
+  await ana.click('[data-j="duel"]'); await ana.waitForSelector('#jgUL .jg-row'); await ana.selectOption('#jgTh', 'sem:1'); await shot(ana, '12-desafiar'); await ana.fill('#jgU', 'bruno'); await ana.waitForFunction(() => document.querySelectorAll('#jgUL .jg-row').length === 1); await ana.click('#jgUL .jg-row'); await ana.waitForSelector('.jg-vs'); await shot(ana, '13-espera', 700);
   await bru.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await bru.waitForSelector('#jgInv:not([hidden])'); await shot(bru, '14-convite'); await bru.click('#jgInv [data-j="inv"]'); await bru.waitForSelector('.jg-vs'); await shot(bru, '15-aceitar', 700); await bru.click('[data-j="goR"]');
   await Promise.all([ana, bru].map(p => p.waitForSelector('#jgN'))); const st = (await db.query('select starts_at from game_players where round_id = $1', [rid(ana)])).rows; assert.strictEqual(st[0].starts_at, st[1].starts_at);
   await Promise.all([ana, bru].map(p => p.waitForSelector('.jg-o'))); assert.strictEqual(await ana.textContent('#jgQ'), await bru.textContent('#jgQ'), 'mesma pergunta');
@@ -72,7 +72,7 @@ const cont = pg => pg.click('.jg-ex .btn');
 
   // Computador, sem animação, com teclado e foto
   const pc = await open(browser, 'diego@exemplo.com', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, reducedMotion: 'reduce' }); await quizzes(pc); await shot(pc, '27-pc-quizzes'); await pc.click('.jg-e'); await pc.waitForSelector('.jg-pod'); await shot(pc, '28-pc-inicio');
-  await pc.click('[data-j="solo"]'); await pc.click('.jg-th:has-text("variadas")'); const pid = await pc.waitForFunction(() => /jogo\/\d+/.test(location.hash) && location.hash.split('/')[1]).then(x => x.jsonValue());
+  await pc.click('[data-j="solo"]'); await pc.click('.jg-th:has-text("variadas"):not(.all)'); const pid = await pc.waitForFunction(() => /jogo\/\d+/.test(location.hash) && location.hash.split('/')[1]).then(x => x.jsonValue());
   await db.query(`update game_rounds set qs = jsonb_set(qs, '{0}', '{"id":"foto-01","ord":[0,1,2,3]}') where id = $1`, [+pid]); await pc.waitForSelector('.jg-o'); await shot(pc, '29-pc-foto'); await pc.keyboard.press('4'); await pc.waitForSelector('.jg-ex.ok'); assert.strictEqual(await pc.evaluate(() => document.activeElement.dataset.j), 'next'); await shot(pc, '30-pc-acerto'); assert.strictEqual(await pc.locator('.jg-fx div > i').count(), 0);
   await pc.keyboard.press('Enter'); await pc.waitForSelector('#jgPos:has-text("2 de 10")'); await pc.waitForSelector('.jg-ex.no:has-text("O tempo acabou")', { timeout: 25000 });
 

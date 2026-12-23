@@ -92,6 +92,16 @@ test('sorteio: não repete enquanto houver inéditas; verdadeiro ou falso manté
   assert.strictEqual((await as(caio, 'game_home')).me.xp, 0, 'rodada sem acerto não dá XP');
 });
 
+test('sorteio por nível: só o nível quando há 10 ou mais; senão completa sem repetir; ordem muda a cada rodada', async () => {
+  const u = await signup('Nivel'), qs = async (...a) => { await db.query('update game_rounds set created_at = created_at - 5000'); const s = await as(u, 'game_solo', ...a); return [s, (await one('select qs from game_rounds where id = $1', [s.id])).qs]; };
+  let [s, l] = await qs('', 'dificil'); assert.strictEqual(l.length, 10); assert.ok(l.every(q => byId.get(q.id).level === 'dificil')); assert.strictEqual(s.level, 'dificil'); assert.match(s.theme_name, /Difícil/);
+  const seen = new Set(), t = 'Cardiologia', lvl = id => byId.get(id).level; assert.ok(L.filter(x => x.topic === t && x.level === 'facil').length < 10);
+  [s, l] = await qs(t, 'facil'); assert.strictEqual(l.length, 10); assert.strictEqual(l.filter(q => lvl(q.id) === 'facil').length, L.filter(x => x.topic === t && x.level === 'facil').length);
+  await begin(s.id); await play(u, s.id, 0); l.forEach(q => seen.add(q.id)); [s, l] = await qs(t, 'facil'); assert.strictEqual(l.filter(q => !seen.has(q.id)).length, L.filter(x => x.topic === t).length - 10, 'primeiro as que ainda não viu');
+  [s, l] = await qs('sem:1', 'xyz'); assert.strictEqual(s.level, ''); const o1 = new Set(), o2 = new Set();
+  for (let k = 0; k < 6; k++) { [, l] = await qs('Coração'); o1.add(l.map(q => q.id).join()); l.forEach(q => { if (q.id === 'abcd-01') o2.add(q.ord.join()); }); } assert.ok(o1.size > 4);
+});
+
 test('duelo ao vivo: começam juntos, veem o progresso, um vence, revanche única', async () => {
   let a = await as(ana, 'game_challenge', bia, 'Coração'); const id = a.id;
   assert.strictEqual((await as(ana, 'game_challenge', bia, '')).id, id); assert.strictEqual((await as(bia, 'game_challenge', ana, '')).id, id, 'um duelo aberto por dupla');

@@ -11,19 +11,49 @@ const nb = s => esc(s).replace(/-(?=\p{L}{1,2}(?!\p{L}))/gu, '\u2060-\u2060'); /
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- Som e vibração ----------
-let som = false, AC = null; try { som = localStorage.getItem('m_som') === '1'; } catch { /* sem armazenamento */ }
-const NOTES = { ok: [[660, 0], [990, .09]], no: [[196, 0], [147, .12]], tick: [[880, 0]], go: [[523, 0], [784, .1]], win: [[523, 0], [659, .12], [784, .24], [1047, .36]] };
-function beep(k) {
-  if (!som) return;
-  try {
-    AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume();
-    for (const [f, d] of NOTES[k]) {
-      const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + d;
-      o.type = k === 'no' ? 'triangle' : 'sine'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + .22);
-      o.connect(g).connect(AC.destination); o.start(t); o.stop(t + .24);
-    }
-  } catch { /* sem som */ }
+// Tudo feito na hora pelo aparelho, sem arquivo de áudio. Começa ligado; a escolha da pessoa fica guardada.
+let som = true, AC = null, OUTG, HURG; try { som = localStorage.getItem('m_som') !== '0'; } catch { /* sem armazenamento */ }
+function audio(ctx) { // compressor e uma curva suave no fim: alto, sem estourar
+  const c = ctx.createDynamicsCompressor(), v = ctx.createWaveShaper(); c.threshold.value = -16; c.ratio.value = 6; c.attack.value = .002; c.release.value = .12; v.curve = Float32Array.from({ length: 1025 }, (_, i) => .97 * Math.tanh(1.5 * (i / 512 - 1)) / Math.tanh(1.5));
+  OUTG = ctx.createGain(); OUTG.gain.value = 1.15; HURG = ctx.createGain(); OUTG.connect(c); HURG.connect(OUTG); c.connect(v).connect(ctx.destination); AC = ctx;
 }
+// Uma nota: frequência, começo, duração e { v volume, w onda, to frequência final, lp corte do agudo }
+function note(f, at, d, { v = .3, w = 'triangle', to = 0, lp = 0, out = OUTG } = {}) {
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + at; o.type = w; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + .008); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+  let n = o; if (lp) { const q = AC.createBiquadFilter(); q.type = 'lowpass'; q.frequency.value = lp; n = o.connect(q); } n.connect(g).connect(out); o.start(t); o.stop(t + d + .03);
+}
+// Um sopro de chiado: pratos, brilho, subida
+let HISS = null;
+function hiss(at, d, { v = .2, f = 6000, to = 0, k = 'bandpass', q = .8, out = OUTG } = {}) {
+  if (!HISS || HISS.sampleRate !== AC.sampleRate) { HISS = AC.createBuffer(1, AC.sampleRate, AC.sampleRate); const x = HISS.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; }
+  const s = AC.createBufferSource(), b = AC.createBiquadFilter(), g = AC.createGain(), t = AC.currentTime + at; s.buffer = HISS; s.loop = true; b.type = k; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to) b.frequency.exponentialRampToValueAtTime(to, t + d);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + (to > f ? d * .8 : .006)); g.gain.exponentialRampToValueAtTime(.0001, t + d); s.connect(b).connect(g).connect(out); s.start(t); s.stop(t + d + .02);
+}
+const kick = (at, v = .7, out = OUTG) => { note(150, at, .16, { v, w: 'sine', to: 48, out }); note(320, at, .05, { v: v * .35, to: 90, out }); }; // a segunda nota aparece no alto-falante pequeno do celular
+const up = (n, k) => n * 2 ** (k / 12);
+const SND = {
+  tap: () => { note(520, 0, .1, { v: .7, to: 780 }); },
+  tick: () => { kick(0, .6); note(660, 0, .2, { v: .6, w: 'square', lp: 2600 }); note(1320, 0, .12, { v: .25 }); },
+  go: () => { hiss(0, .3, { v: .3, f: 500, to: 7000 }); [523, 659, 784, 1047].forEach(f => note(f, .24, .5, { v: .2, w: 'sawtooth', lp: 3800 })); kick(.24); hiss(.24, .4, { v: .16, f: 7000, k: 'highpass' }); },
+  // Acerto: cada acerto seguido toca um pouco mais agudo
+  ok: (c = 1) => { const b = up(523, Math.min(c - 1, 5) * 2); [0, 4, 7, 12].forEach((k, i) => { note(up(b, k), i * .065, .3, { v: .34 }); note(up(b, k + 12), i * .065, .22, { v: .13, w: 'sine' }); }); note(up(b, 19), .26, .5, { v: .2, w: 'sine' }); hiss(.2, .35, { v: .1, f: 8000, k: 'highpass' }); if (c > 2) { kick(0, .6); kick(.26, .6); } },
+  no: () => { kick(0, .6); note(233, 0, .22, { v: .42, w: 'sawtooth', to: 208, lp: 1500 }); note(175, .2, .5, { v: .46, w: 'sawtooth', to: 104, lp: 1300 }); note(88, .2, .45, { v: .3, w: 'square', to: 55, lp: 500 }); },
+  time: () => { [0, .13, .26].forEach(t => note(880, t, .11, { v: .36, w: 'square', lp: 3000 })); note(440, .4, .6, { v: .42, w: 'sawtooth', to: 82, lp: 1500 }); kick(.4); },
+  // Últimos segundos: coração batendo e alarme cada vez mais agudo e mais rápido (n = segundos que faltam)
+  hurry: n => { const out = HURG, f = [0, 1175, 1047, 932, 831, 740][n], reps = n > 3 ? 1 : n > 1 ? 2 : 4; kick(0, .8, out); kick(.17, .55, out); for (let i = 0; i < reps; i++) { const at = i / reps * .96; note(f, at, .12, { v: .3 + (5 - n) * .04, w: 'square', lp: 3400, out }); note(f * 1.5, at, .08, { v: .12, out }); } if (n <= 3) kick(.5, .7, out); if (n === 1) hiss(0, .95, { v: .16, f: 700, to: 6000, out }); },
+  win: () => { [[523, 0], [523, .12], [523, .24], [698, .36], [659, .58], [698, .7], [784, .82]].forEach(([f, t]) => { note(f, t, .22, { v: .3, w: 'sawtooth', lp: 3200 }); note(f / 2, t, .2, { v: .2 }); }); [523, 659, 784, 1047, 1319].forEach(f => note(f, 1.02, 1.1, { v: .16, w: 'sawtooth', lp: 4200 })); kick(0); kick(.36); kick(1.02, .8); hiss(1.02, 1, { v: .2, f: 6500, k: 'highpass' }); },
+  end: () => { note(392, 0, .25, { v: .5 }); note(330, .2, .25, { v: .5 }); note(262, .4, .6, { v: .55 }); },
+  shake: () => { for (let i = 0; i < 6; i++) { note(i % 2 ? 210 : 260, i * .13, .09, { v: .6, w: 'square', lp: 1500 }); hiss(i * .13, .05, { v: .16, f: 2600 }); } },
+  open: () => { hiss(0, .5, { v: .28, f: 400, to: 8000 }); [659, 784, 988, 1175, 1319, 1568].forEach((f, i) => note(f, .25 + i * .06, .4, { v: .24 })); kick(.25); },
+  spin: () => { for (let t = 0, i = 0; t < 2.9; t += .045 + (t / 2.9) ** 3 * .3, i++) note(i % 2 ? 1500 : 1250, t, .04, { v: .5, w: 'square', lp: 4200 }); },
+  call: () => { [0, .5].forEach(t => { note(784, t, .16, { v: .34, w: 'square', lp: 3000 }); note(1047, t + .15, .26, { v: .36, w: 'square', lp: 3000 }); }); },
+};
+function beep(k, a) {
+  if (!som || navigator.userActivation && !navigator.userActivation.hasBeenActive) return; // o navegador só toca depois do primeiro toque
+  try { if (!AC) audio(new (window.AudioContext || window.webkitAudioContext)()); if (AC.state === 'suspended') AC.resume(); if (k === 'hurry') HURG.gain.setValueAtTime(1, AC.currentTime); SND[k](a); } catch { /* sem som */ }
+}
+const calmDown = () => { try { if (AC) HURG.gain.setTargetAtTime(0, AC.currentTime, .015); } catch { /* sem som */ } }; // respondeu: o alarme para na hora
 const shake = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* sem vibração */ } };
 const somB = () => document.querySelectorAll('[data-j="som"]').forEach(b => { b.innerHTML = ic(som ? 'sound' : 'mute', 22); b.setAttribute('aria-label', som ? 'Desligar o som do jogo' : 'Ligar o som do jogo'); b.setAttribute('aria-pressed', som); });
 
@@ -169,17 +199,17 @@ const prizeN = z => (z.k === 'tema' && !z.skin ? 'Você já tem todos os temas, 
 function chestOff() { if (!CH) return; CH.el.remove(); CH = null; if (K.cur() === 'jogo' && H) drawHome(); }
 async function openChest(id, kind) {
   if (CH) return; close(); const el = document.createElement('div'), me = CH = { el, id, skip: false }; el.className = 'jg-op'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Abrindo o baú');
-  el.innerHTML = `<div class="jg-opi"><div class="jg-glw">${chestI(170, 'shk')}</div></div><div class="jg-fx" aria-hidden="true"></div>`; document.body.append(el); el.tabIndex = -1; el.focus({ preventScroll: true }); shake([30, 60, 30, 60, 30]);
+  el.innerHTML = `<div class="jg-opi"><div class="jg-glw">${chestI(170, 'shk')}</div></div><div class="jg-fx" aria-hidden="true"></div>`; document.body.append(el); el.tabIndex = -1; el.focus({ preventScroll: true }); shake([30, 60, 30, 60, 30]); beep('shake');
   const nap = async ms => { const t = Date.now() + ms; while (CH === me && !me.skip && Date.now() < t) await wait(40); };
   try {
     const [d] = await Promise.all([api('POST', '/game/chest/' + id), calm() ? 0 : nap(900)]); if (CH !== me) return;
     const box = el.querySelector('.jg-opi');
     if (H) H.wallet = d.wallet; if (P && P.s) { P.s.chest_id = null; P.s.wallet = d.wallet; }
     const fx = calm() || me.skip;
-    if (!fx) { box.querySelector('.jg-glw').classList.add('open'); beep('go'); await nap(750); if (CH !== me) return; }
+    if (!fx) { box.querySelector('.jg-glw').classList.add('open'); beep('open'); await nap(750); if (CH !== me) return; }
     if (!fx && !me.skip && d.kind === 'lucky') {
       const [sl, h] = wheelH(d.wallet.prizes), o = sl.find(x => x.k === d.prize.k); box.innerHTML = `<h2>Baú da sorte</h2>${h}`;
-      const w = box.querySelector('.jg-wh'), to = 360 * 5 - o.m + (Math.random() - .5) * o.w * 180; void w.offsetWidth; w.style.transition = 'transform 3s cubic-bezier(.12,.7,.15,1)'; w.style.transform = `rotate(${to}deg)`; await nap(3250); if (CH !== me) return;
+      const w = box.querySelector('.jg-wh'), to = 360 * 5 - o.m + (Math.random() - .5) * o.w * 180; void w.offsetWidth; w.style.transition = 'transform 3s cubic-bezier(.12,.7,.15,1)'; w.style.transform = `rotate(${to}deg)`; beep('spin'); await nap(3250); if (CH !== me) return;
     }
     const z = d.prize, big = z.skin ? `<i class="jg-pi sk-${z.skin}">${ic('star', 44)}</i>` : `<i class="jg-pi">${(PZ[z.k] ? (z.rounds ? PZ.rodada : PZ[z.k])[1]() : ic('trophy', 24)).replace(/(width|height)="\d+"/g, '$1="48"')}</i>`;
     box.innerHTML = `<div class="jg-card c jg-won">${big}<small>Você ganhou</small><h2>${prizeT(z).join(' e ')}</h2><p class="mut">${prizeN(z)}</p>${z.skin ? `<button class="btn w" data-j="skin" data-k="${z.skin}">Usar agora</button>` : ''}<button class="btn ${z.skin ? 'gh ' : ''}w" data-j="chX">Continuar</button></div>`;
@@ -264,7 +294,7 @@ window.M_PLAYING = () => !!P && P.ph !== 'end' && P.ph !== 'off'; // atualizar.j
 // Avisa o banco que a pessoa saiu da tela: sem isso o duelo poderia começar sem ela, e o aviso do resultado não viria.
 const gone = () => { if (P && P.s && P.s.kind === 'duel' && P.ph !== 'off') api('POST', `/game/${P.id}/leave`).catch(() => {}); };
 function stop(keep) {
-  if (!P) return; if (!keep) gone(); clearInterval(P.tick); clearTimeout(P.pk); clearTimeout(P.auto); clearInterval(P.autoI); P = null; tok++; H = null; $('#s-partida').classList.remove('mst'); $('#jgFx').innerHTML = ''; say(''); box().innerHTML = '';
+  if (!P) return; if (!keep) gone(); clearInterval(P.tick); calmDown(); clearTimeout(P.pk); clearTimeout(P.auto); clearInterval(P.autoI); P = null; tok++; H = null; $('#s-partida').classList.remove('mst'); $('#jgFx').innerHTML = ''; say(''); box().innerHTML = '';
 }
 // Pressionou voltar (ou mudou o endereço) no meio da partida: true = app.js devolve o endereço da partida e ela continua na tela.
 function hold(h, prev) {
@@ -317,6 +347,20 @@ addEventListener('blur', () => veil(true)); addEventListener('focus', () => veil
 document.addEventListener('visibilitychange', () => veil(document.hidden));
 for (const n of ['contextmenu', 'copy', 'cut', 'dragstart', 'selectstart']) document.addEventListener(n, e => { if (P && P.ph === 'q' && e.target.nodeType && $('#s-partida').contains(e.target)) e.preventDefault(); });
 addEventListener('keyup', e => { if (e.key === 'PrintScreen' && P && P.ph === 'q') { veil(true); setTimeout(() => veil(!document.hasFocus()), 1500); } });
+// Sair do app (ou trocar de aba) por 2 segundos ou mais com a pergunta na tela: na 1ª vez avisa, na 2ª a pergunta é perdida.
+// Guardado também no aparelho, para fechar e abrir o app não escapar. Outro aparelho ao lado não dá para perceber.
+const AWAY = 2000, outK = v => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem('m_fora') || 'null'); if (v) sessionStorage.setItem('m_fora', JSON.stringify(v)); else sessionStorage.removeItem('m_fora'); } catch { /* sem armazenamento */ } return null; };
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { const o = outK(); if (P && P.ph === 'q' && P.pick === null && !(o && o.id === P.id && o.pos === P.s.q.pos)) outK({ id: P.id, pos: P.s.q.pos, at: Date.now() }); } else backIn();
+});
+async function backIn() {
+  const o = outK(); if (!o || !P || P.id !== o.id || !P.s || document.hidden) return; outK(null); if (Date.now() - o.at < AWAY) return;
+  const t = P.t, seen = P.s.away || 0, lose = seen > 0 && P.ph === 'q' && P.pick === null && P.s.q.pos === o.pos;
+  if (lose) { P.pick = -1; clearInterval(P.tick); calmDown(); document.querySelectorAll('.jg-o').forEach(b => { b.setAttribute('aria-disabled', 'true'); b.classList.add('dim'); }); }
+  const s = await sure(t, () => api('POST', `/game/${P.id}/away`, { pos: o.pos, seen })); if (!s || !alive(t)) return; P.s.away = s.away;
+  if (lose) { if (!s.res) return step(s); P.fora = true; result(s); return; }
+  if (s.away === 1) { toast('Você saiu do jogo. Se sair de novo, perde a pergunta.'); say('Você saiu do jogo. Se sair de novo, perde a pergunta.'); }
+}
 document.addEventListener('visibilitychange', () => { if (!P || !P.pk) return; if (document.hidden) gone(); else peek(); });
 function onPeek(d) {
   const old = P.rv; P.rv = d.rival;
@@ -352,7 +396,7 @@ function lobby() {
 
 function count(ms) {
   P.ph = 'count'; const t = P.t, at = Date.now() + ms; let last = '';
-  put(`${topH()}<div class="jg-mid"><p class="jg-tg w">${esc(P.s.theme_name)}</p><div class="jg-n" id="jgN" aria-hidden="true"></div>${P.rv ? `<p class="jg-tg w">Você x ${esc(first(P.rv.user.name))}</p>` : P.s.level === 'mestre' ? `<p class="jg-tg w">${hearts(P.s.lives, false, P.s.lives_max || 3)}</p>` : `<p class="jg-tg w">${P.s.n} perguntas</p>`}${P.s.repeats ? '<p class="jg-tg w">Você já viu quase tudo deste tema: algumas vão repetir.</p>' : ''}${P.s.goal ? `<p class="jg-tg w">Meta: acerte ${P.s.goal} de ${P.s.n} e ganhe ${META}.</p>` : ''}</div>`); say('Prepare-se. A partida vai começar.');
+  put(`${topH()}<div class="jg-mid"><p class="jg-tg w">${esc(P.s.theme_name)}</p><div class="jg-n" id="jgN" aria-hidden="true"></div>${P.rv ? `<p class="jg-tg w">Você x ${esc(first(P.rv.user.name))}</p>` : P.s.level === 'mestre' ? `<p class="jg-tg w">${hearts(P.s.lives, false, P.s.lives_max || 3)}</p>` : `<p class="jg-tg w">${P.s.n} perguntas</p>`}${P.s.repeats ? '<p class="jg-tg w">Você já viu quase tudo deste tema: algumas vão repetir.</p>' : ''}${P.s.goal ? `<p class="jg-tg w">Meta: acerte ${P.s.goal} de ${P.s.n} e ganhe ${META}.</p>` : ''}<p class="jg-tg w jg-st">Fique no app: na 2ª vez que sair com a pergunta na tela, você perde ela.</p></div>`); say('Prepare-se. A partida vai começar. Fique no app: quem sai durante a pergunta recebe um aviso e, na segunda vez, perde a pergunta.');
   const f = () => {
     if (!alive(t)) return; const l = at - Date.now(), v = l > 3000 ? 'Prepare-se' : l > 0 ? String(Math.ceil(l / 1000)) : 'Já!';
     if (v !== last) { last = v; const e = $('#jgN'); e.innerHTML = `<b class="${v.length > 3 ? 'sm' : ''}">${v}</b>`; if (v.length < 2) { beep('tick'); shake(15); } }
@@ -402,15 +446,15 @@ function question(s) {
   $('#jgQ').focus({ preventScroll: true }); say(`Pergunta ${q.pos + 1} de ${s.n}.`);
   const f = () => {
     if (!alive(t) || P.ph !== 'q') return; const l = Math.max(0, P.end - Date.now()), n = Math.ceil(l / 1000), sx = $('#jgS');
-    $('#jgTb').style.transform = `scaleX(${Math.min(1, l / tot).toFixed(4)})`; if (sx.textContent !== String(n)) { sx.textContent = n; if (n <= 5 && n > 0 && P.pick === null) { beep('tick'); if (!P.low) { P.low = true; say('5 segundos'); } } }
+    $('#jgTb').style.transform = `scaleX(${Math.min(1, l / tot).toFixed(4)})`; if (sx.textContent !== String(n)) { sx.textContent = n; if (n <= 5 && n > 0 && P.pick === null) { beep('hurry', n); if (!P.low) { P.low = true; say('5 segundos'); } } }
     $('#jgT').classList.toggle('low', l <= 5000);
     if (clues) document.querySelectorAll('.jg-cl .hid').forEach(x => { if (tot - l >= +x.dataset.at) { x.classList.remove('hid'); say('Pista: ' + x.textContent); } });
     if (l <= 0 && P.pick === null) answer(null);
   };
-  f(); P.tick = setInterval(f, 200);
+  f(); P.tick = setInterval(f, 200); backIn(); // saiu e o app recarregou na volta
 }
 async function answer(o) {
-  if (P.ph !== 'q' || P.pick !== null) return; P.pick = o === null ? -1 : o; const t = P.t, pos = P.s.q.pos; clearInterval(P.tick);
+  if (P.ph !== 'q' || P.pick !== null) return; P.pick = o === null ? -1 : o; const t = P.t, pos = P.s.q.pos; clearInterval(P.tick); calmDown(); if (o !== null) beep('tap');
   document.querySelectorAll('.jg-o').forEach((b, i) => { b.setAttribute('aria-disabled', 'true'); b.classList.toggle('sel', i === o); b.classList.toggle('dim', i !== o); });
   const s = await sure(t, () => api('POST', `/game/${P.id}/answer`, { pos, opt: o })); if (!s || !alive(t)) return;
   if (!s.res) return step(s); // a partida fechou enquanto a pessoa respondia
@@ -425,11 +469,11 @@ function result(s) {
   const cb = $('#jgCb'); cb.classList.toggle('on', s.combo > 1); cb.querySelector('b').textContent = s.combo > 1 ? s.combo + ' seguidas' : ''; cb.classList.toggle('jg-hot', s.combo > 1);
   paintRival();
   const late = r.opt === null && P.pick >= 0; // escolheu, mas a internet só entregou depois do prazo
-  const title = late ? 'Sua resposta não chegou a tempo' : r.ok ? ['Boa!', 'Certíssimo!', 'Mandou bem!', 'É isso!'][s.pos % 4] : r.opt === null ? 'O tempo acabou' : 'Não foi dessa vez';
+  const fora = P.fora; P.fora = false; const title = fora ? 'Você saiu do jogo e perdeu esta' : late ? 'Sua resposta não chegou a tempo' : r.ok ? ['Boa!', 'Certíssimo!', 'Mandou bem!', 'É isso!'][s.pos % 4] : r.opt === null ? 'O tempo acabou' : 'Não foi dessa vez';
   const extra = r.combo > 1 ? Math.round(Math.min(r.combo - 1, 5) * 100 * (r.x || 1)) : 0, hs = $('#jgHs');
   if (hs) hs.innerHTML = hearts(s.lives, !r.ok, s.lives_max || 3);
   box().querySelector('.jg-q').insertAdjacentHTML('beforeend', `<div class="jg-ex ${r.ok ? 'ok' : 'no'}" id="jgEx"><b>${ic(r.ok ? 'check' : 'x', 22)}${title}${r.ok ? `<em>+${num(gain)}</em>` : ''}</b>${r.ok ? (extra ? `<small>Inclui ${extra} de bônus por ${r.combo} seguidas</small>` : '') : `<small>Resposta certa: <strong>${esc(r.options[r.right])}</strong></small>`}<p>${esc(r.explain)}</p><button class="btn w" data-j="next">${s.kind === 'duel' ? '<i></i>' : ''}<span>${last ? 'Ver resultado' : 'Continuar'}</span></button></div>`);
-  if (r.ok) { beep('ok'); shake(40); confetti(r.combo >= 3 ? 46 : 26); flash('ok'); fly('+' + num(gain)); } else { beep('no'); shake([60, 50, 60]); flash('no'); const q = $('#jgQ'); q.classList.add('jg-shk'); }
+  if (r.ok) { beep('ok', r.combo); shake(40); confetti(r.combo >= 3 ? 46 : 26); flash('ok'); fly('+' + num(gain)); } else { beep(r.opt === null && !late ? 'time' : 'no'); shake([60, 50, 60]); flash('no'); const q = $('#jgQ'); q.classList.add('jg-shk'); }
   P.rdy = Date.now() + 500; roll($('#jgPts'), from, s.points); say(`${title}. ${r.ok ? `Mais ${gain} pontos.` : `Resposta certa: ${r.options[r.right]}.`} ${r.explain}${hs ? ` ${s.lives} de ${s.lives_max || 3} vidas.` : ''}`);
   const nb = $('#jgEx .btn'); nb.focus({ preventScroll: true });
   if (box().offsetHeight > $('#s-partida').clientHeight) box().querySelector('.jg-q').classList.add('jg-tight'); // não coube: some com as alternativas que não importam mais
@@ -491,6 +535,7 @@ function end(fresh) {
   if (open) paintWait();
   const x = P.xp; setTimeout(() => { const e = $('#jgXp'); if (e) e.style.transform = `scaleX(${Math.max(0, Math.min(1, x.to)).toFixed(4)})`; }, 350);
   const good = duel ? s.result === 'win' : mst ? s.hits > 0 && s.stats.master === s.hits : pc >= .5 && !s.quit; const h2 = $('.jg-end h2'); say(h2.textContent); h2.tabIndex = -1; if (!sheetOn()) h2.focus({ preventScroll: true });
+  if (fresh && !good && !open) beep('end');
   if ((fresh || was === 'end') && good && !P.party) { P.party = true; beep('win'); confetti(70); shake([40, 40, 80]); setTimeout(() => { if (P) confetti(40); }, 600); }
 }
 function paintWait() { paintRival(); const w = $('#jgW'), r = P.rv, n = first(r.user.name); if (w) w.textContent = r.started ? (lost(r) ? `${n} está sem sinal. Se não voltar em cerca de 1 minuto, a partida fecha com os pontos que fez.` : `Esperando ${n} terminar…`) : `${n} tem ${leftT(P.s.left)} para jogar. Você recebe o aviso com o resultado.`; }
@@ -500,7 +545,7 @@ const asked = new Set(); let invT, invP, invId = 0;
 function banner(x, what) {
   let e = $('#jgInv'); if (!e) { e = document.createElement('div'); e.id = 'jgInv'; e.className = 'jg-inv'; e.setAttribute('role', 'alert'); document.body.append(e); }
   e.innerHTML = `${av({ id: x.uid, avatar: x.avatar }, 40)}<span><b>${esc(first(x.name))} ${what}</b><small>Esperando você</small></span><button class="btn sm" data-j="inv" data-id="${x.id}">Jogar</button><button class="ib" data-j="invX" aria-label="Fechar">${ic('x', 20)}</button>`; e.hidden = false; shake(30);
-  invId = x.id; asked.add(x.id); clearTimeout(invT); invT = setTimeout(invOff, 15000);
+  beep('call'); invId = x.id; asked.add(x.id); clearTimeout(invT); invT = setTimeout(invOff, 15000);
 }
 // Entre um ping e outro (20 s), confere só os convites: a cada 5 s em Comunidade, em Praticar e no jogo, a cada 10 s no resto do app.
 let callN = 0, callB = false;

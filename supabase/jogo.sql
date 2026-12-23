@@ -125,6 +125,7 @@ alter table public.game_stats add column if not exists hidden boolean not null d
 alter table public.game_rounds add column if not exists paid text not null default '';          -- free, bonus, bought (sozinho); ficha ou back (duelo; back = devolvida)
 alter table public.game_rounds add column if not exists lives int;                              -- vidas no Desafio Mestre (vazio = 3)
 alter table public.game_players add column if not exists chest text not null default '';        -- o que o fim da rodada deu: lucky, goal, no (não veio) ou max (3 na semana)
+alter table public.game_players add column if not exists away int not null default 0;           -- vezes que saiu do app com a pergunta na tela
 -- O que a pessoa tem para jogar. A conta do dia é refeita no primeiro uso (_game_wallet).
 create table if not exists public.game_wallets (
   user_id uuid primary key references public.profiles(id) on delete cascade,
@@ -684,7 +685,7 @@ begin
     'repeats', r.repeats, 'lives', case when r.level = 'mestre' then greatest(coalesce(r.lives, _game_n('master', 'miss')) - (p.pos - p.hits), 0) end, 'lives_max', case when r.level = 'mestre' then coalesce(r.lives, _game_n('master', 'miss')) end,
     'paid', r.paid, 'goal', case when p.done_at is null and r.paid in ('bonus','bought') and r.level <> 'mestre' and _game_goal_left(me.id) then ceil(r.n * _game_n('chest', 'goal')) end, 'skin', coalesce((select skin from game_wallets where user_id = me.id), ''),
     'mixed', r.level not in ('', 'mestre') and exists (select 1 from jsonb_array_elements(r.qs) x join game_questions q on q.id = x->>'id' where q.level <> r.level), 'status', r.status, 'owner', r.owner_id = me.id, 'again', r.rematch_of is not null, 'left', greatest(r.expires_at - t, 0),
-    'pos', p.pos, 'points', p.points, 'combo', p.combo, 'best', p.best, 'hits', p.hits, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'quit', p.quit,
+    'pos', p.pos, 'points', p.points, 'combo', p.combo, 'best', p.best, 'hits', p.hits, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'quit', p.quit, 'away', p.away,
     'rival', _game_rival(r, me));
   if p.done_at is null and p.asked_at is not null then
     out := out || jsonb_build_object('q', _game_q(r, p.pos, false) || jsonb_build_object('left', greatest(coalesce(p.total_ms, 20000) - (t - p.asked_at), 0), 'total', coalesce(p.total_ms, 20000)));
@@ -893,7 +894,7 @@ begin
   end if;
   if v_ok then v_c := p.combo + 1; v_pts := round((1000 - 500.0 * greatest(v_ms - 500, 0) / (v_tot - 500) + least(v_c - 1, 5) * 100) * _game_mult(q.level)); end if; -- meio segundo de folga para a internet
   -- Conta só a primeira vez da pessoa com esta pergunta (nem no jogo, nem votando na Comunidade), sem alunos de teste nem quem largou a tela.
-  if not (p_opt is null and _now() - p.asked_at > v_tot + 10000) and not exists (select 1 from game_answers where user_id = p.user_id and qid = q.id)
+  if not (p_opt is null and (p.away > 1 or _now() - p.asked_at > v_tot + 10000)) and not exists (select 1 from game_answers where user_id = p.user_id and qid = q.id)
     and not exists (select 1 from poll_votes v join posts x on x.id = v.post_id where v.user_id = p.user_id and x.quiz_ref = q.id)
     and not exists (select 1 from auth.users where id = p.user_id and raw_app_meta_data ? 'demo') then
     insert into game_qstats values (q.id, 1, v_ok::int, v_ms) on conflict (qid) do update set tries = game_qstats.tries + 1, hits = game_qstats.hits + excluded.hits, ms = game_qstats.ms + excluded.ms;
@@ -941,6 +942,19 @@ begin
   select * into p from game_players where round_id = r.id and user_id = me.id;
   return jsonb_build_object('status', r.status, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'result', p.result, 'rival', _game_rival(r, me),
     'rematch', (select x.id from game_rounds x where x.rematch_of = r.id and x.status in ('wait','live') and x.owner_id <> me.id));
+end $$;
+-- Saiu do app com a pergunta na tela: a primeira vez só avisa (pode ser uma ligação); da segunda em diante perde a pergunta.
+-- p_seen é quantas saídas o app já conhecia: repetir o mesmo envio, por internet ruim, não conta duas vezes.
+create or replace function public.game_away(p_round bigint, p_pos int, p_seen int default 0) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); r game_rounds; p game_players;
+begin
+  r := _game_get(p_round, me); select * into r from game_rounds where id = r.id for update;
+  select * into p from game_players where round_id = r.id and user_id = me.id;
+  if p.away = p_seen and p.done_at is null and (p.pos = p_pos and p.asked_at is not null or p.pos = p_pos + 1) then
+    update game_players set away = away + 1 where round_id = r.id and user_id = me.id returning * into p;
+    if p.away > 1 and p.pos = p_pos then perform _game_put(r, p, null); end if;
+  end if;
+  return _game_state(r.id, me) || jsonb_build_object('res', _game_res(r, me.id, p_pos));
 end $$;
 -- Saiu da tela (não da partida): deixa de contar como presente na hora, para não começar um duelo sem a pessoa e para o aviso chegar.
 create or replace function public.game_leave(p_round bigint) returns jsonb language plpgsql security definer set search_path = public as $$

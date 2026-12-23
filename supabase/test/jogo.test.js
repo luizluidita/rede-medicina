@@ -288,7 +288,7 @@ test('abandonar gasta só a pergunta entregue; descanso de 30 dias; rodada curta
 });
 
 // Quiz do banco já publicado antes de 23/12: continua valendo até acabar.
-async function old(u, x, hours = 6) {
+async function bankPost(u, x, hours = 6) {
   const p = await as(u, 'create_post', { type: 'quiz', text: 'Pergunta provisória', options: x.options, quiz: { kind: 'abcd', level: x.level, answer: x.answer, explain: x.explain || 'porque sim', hours } });
   await db.query('update posts set quiz_ref = $2, text = $3 where id = $1', [p.id, x.id, x.q]); return p;
 }
@@ -303,7 +303,7 @@ test('Comunidade só com pergunta escrita pela pessoa: nada de sorteio, código 
 });
 
 test('quiz do banco já publicado: ninguém vê a resposta antes, responder descansa a pergunta, no fim mostra', async () => {
-  const u = await signup('Autora'), w = await signup('Leitor'), b = L.find(y => y.kind === 'abcd' && y.level === 'dificil'), p = await old(u, b);
+  const u = await signup('Autora'), w = await signup('Leitor'), b = L.find(y => y.kind === 'abcd' && y.level === 'dificil'), p = await bankPost(u, b);
   await rejects(as(u, 'vote', p.id, p.quiz.options[0].id), /não responde o próprio/);
   await db.query("update profiles set role = 'admin' where id = $1", [u]).catch(() => {}); await as(w, 'report_post', p.id, 'Outro motivo');
   for (const f of [['get_post', p.id], ['quiz_list', 'mine', null], ['quiz_list', 'open', null], ['feed', null], ['profile', u], ['admin_reports']]) { let o = null; try { o = await as(u, ...f); } catch (e) { if (!/does not exist|Apenas/.test(e.message)) throw e; } if (o) clean(Array.isArray(o) ? o.filter(y => (y.post || y).id === p.id) : o.posts ? o.posts.filter(y => y.id === p.id) : o, b.id, f[0]); }
@@ -343,7 +343,7 @@ test('atualizar o banco com partidas em andamento', async () => {
   try {
     for (const q of [read('test/stubs.sql'), main, perguntas(L)]) await c.query(q);
     const u = await signup('Vera'), v = await signup('Vitor'), s = await as(u, 'game_solo', 'Coração'), d = await as(u, 'game_challenge', v, ''); await as(u, 'game_peek', d.id); await as(v, 'game_go', d.id); await begin(s.id); await begin(d.id);
-    await play(u, s.id, 2, 2); const was = (await as(u, 'game_next', s.id, 2)).q; await play(u, d.id, 10); const x = L[0], post = await as(u, 'create_post', { type: 'quiz', text: x.q, options: x.options, quiz: { kind: x.kind, answer: x.answer, explain: x.explain, ref: x.id } }); await db.query('update posts set quiz_ref = $2 where id = $1', [post.id, x.id]); await as(v, 'vote', post.id, post.quiz.options[0].id);
+    await play(u, s.id, 2, 2); const was = (await as(u, 'game_next', s.id, 2)).q; await play(u, d.id, 10); const x = L[0], post = await bankPost(u, x); await as(v, 'vote', post.id, post.quiz.options[0].id);
     for (let i = 0; i < 2; i++) await c.query(read('jogo.sql'));
     let e = await as(u, 'game_state', s.id); assert.ok(e.q.left > was.left - 8000 && e.q.total === was.total && e.q.text === was.text, 'a pergunta que já estava na tela continua igual'); e = await play(u, s.id, 10); assert.ok(e.done && e.hits === 10); e = await play(v, d.id, 0); assert.strictEqual(e.status, 'done');
     const l = await seen(v); assert.ok(l.includes(x.id)); assert.ok((await seen(u)).length >= 12); clean(await as(u, 'get_post', post.id), x.id); assert.ok((await as(u, 'game_solo', 'Coração')).n >= 5);
@@ -383,7 +383,7 @@ test('acerto real por pergunta: só a primeira vez, sem contas de teste; lista d
 
 test('furos fechados: moderação não vê antes, encerrado descansa para todos, combinar duelo não rende', async () => {
   const u = await signup('Autora'), v = await signup('Autor'), m = await signup('Moderadora'); await db.query("update profiles set role = 'mod' where id = $1", [m]);
-  const x = L.find(y => y.kind === 'abcd'), ref = x.id, p = await old(u, x, 1); await as(v, 'report_post', p.id, 'Outro');
+  const x = L.find(y => y.kind === 'abcd'), ref = x.id, p = await bankPost(u, x, 1); await as(v, 'report_post', p.id, 'Outro');
   for (const f of [['get_post', p.id], ['admin_reports']]) { const o = await as(m, ...f), l = [].concat(o).filter(y => (y.post || y).id === p.id); assert.strictEqual(l.length, 1); clean(l, ref, f[0]); }
   const free = async () => (await db.query('select _game_rested(array[$1]::uuid[]) q', [m])).rows.some(x => x.q === ref); assert.strictEqual(await free(), false);
   await db.query('update posts set quiz_ends_at = _now() - 1000 where id = $1', [p.id]); assert.strictEqual(await free(), false, 'a resposta está na lista de encerrados'); await db.query('update posts set quiz_ends_at = _now() - 8 * 86400000::bigint where id = $1', [p.id]); assert.strictEqual(await free(), true);
@@ -508,4 +508,14 @@ test('material sugerido no fim: só da matéria com mais erros, só anúncio abe
   const ids = [await add(v, ' farmacologia '), await add(v, 'Farmacologia')]; await add(u, 'Farmacologia'); await add(v, 'Farmacologia', 'paused'); await add(v, 'Anatomia');
   let s = await solo(u, 4, 'Farmacologia', 'facil'); assert.deepStrictEqual(s.mats.map(m => m.id).sort(), ids.map(Number).sort()); assert.ok(!JSON.stringify(s.mats).includes(v), 'não diz quem vende');
   s = await solo(u, 9, 'Farmacologia', 'facil'); assert.deepStrictEqual(s.mats, [], 'um erro só não sugere nada');
+});
+
+test('sair do app com a pergunta na tela: avisa na primeira vez, perde a pergunta na segunda, reenvio não conta de novo', async () => {
+  const u = await signup('Saiu'), [s] = await rnd(u, 'Farmacologia'), away = (...a) => as(u, 'game_away', s.id, ...a), raw = async () => one('select away, pos, combo, hits, points from game_players where round_id = $1', [s.id]);
+  await as(u, 'game_next', s.id, 0); let a = await away(0, 0); assert.deepStrictEqual([a.away, a.pos, a.res, !!a.q], [1, 0, null, true]); clean(a);
+  a = await away(0, 0); assert.deepStrictEqual([a.away, a.pos], [1, 0], 'mesmo envio de novo'); assert.ok((await as(u, 'game_answer', s.id, 0, await right(s.id, 0))).res.ok, 'depois do aviso ainda responde');
+  await as(u, 'game_next', s.id, 1); a = await away(1, 1); assert.deepStrictEqual([a.away, a.pos, a.res.ok, a.res.opt, a.combo], [2, 2, false, null, 0]); assert.ok(a.res.explain);
+  a = await away(1, 1); assert.deepStrictEqual([a.away, a.pos, a.res.ok], [2, 2, false], 'internet ruim repete sem perder outra');
+  await as(u, 'game_next', s.id, 2); a = await away(1, 2); assert.strictEqual(a.pos, 2, 'saída de pergunta antiga não tira a atual'); a = await away(2, a.away); assert.strictEqual(a.pos, 3, 'da segunda em diante, sempre perde');
+  assert.strictEqual((await raw()).hits, 1); await rejects(as(await signup('Outro'), 'game_away', s.id, 3, 0), /./);
 });

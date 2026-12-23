@@ -66,7 +66,7 @@ edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',chev:'M9 6l6 6-6 6',star:'M12 3l2.7 5.6 
 doc:'M7 3h10v18H7zM10 7h4',key:'M15 7a4 4 0 1 1-3.9 5H3v3h3v3h3v-3h2.1A4 4 0 0 1 15 7z',
 users:'M16 21a6 6 0 0 0-12 0M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21a6 6 0 0 0-4-5.6M16 4.2a4 4 0 0 1 0 7.6',trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14',
 bag:'M5 8h14l1 13H4zM9 8V7a3 3 0 0 1 6 0v1',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
-play:'M4 5h16v14H4zM10 9l5 3-5 3z',cards:'M4 8h12v12H4zM8 8V4h12v12h-4',
+pulse:'M3 12h4l3-8 4 16 3-8h4',play:'M4 5h16v14H4zM10 9l5 3-5 3z',cards:'M4 8h12v12H4zM8 8V4h12v12h-4',
 map:'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 9V4M12 20v-5M9 12H4M20 12h-5M6 6l3.8 3.8M18 18l-3.8-3.8',
 refresh:'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',pause:'M8 5v14M16 5v14',wallet:'M3 7h16v13H3zM3 7l12-4 2 4M15 13h4v3h-4z',card:'M3 6h18v12H3zM3 10h18M7 15h3',
 swords:'M5 3l12 12M14 18l4-4M16.5 16.5L20 20M19 3L7 15M6 14l4 4M7.5 16.5L4 20',flame:'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.5 2-4.5 0 1.5.7 2.5 2 3C9.5 9 10.5 6 12 3z',trophy:'M7 4h10v6a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 15v3M8 21h8M9 21a3 3 0 0 1 6 0',
@@ -505,6 +505,9 @@ setInterval(tuLive, 60000);
 // ---------- Jogo de quiz (jogo.js) ----------
 const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
 
+// ---------- Caso do Dia (caso.js) ----------
+const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
+
 // ---------- Quizzes ----------
 let qzBusy = false, qzReq = 0;
 const qzRow = q => {
@@ -521,7 +524,7 @@ async function qzPages(k, min = 0) {
 }
 const qzShown = k => document.querySelectorAll(`#qzL [data-qz="${k}"] .mq`).length;
 async function rQuizzes(quiet) {
-  if (JG) JG.entry();
+  if (JG) JG.entry(); if (CS) CS.entry();
   const L = $('#qzL'), n = ++qzReq; if (!L.querySelector('.mq')) L.innerHTML = skel('row', 5);
   qzBusy = true;
   try {
@@ -1566,13 +1569,14 @@ function onHash() {
   route();
 }
 // Telas de dentro acendem o item do menu a que pertencem.
-const NAVUP = { ranking: 'turma', quizzes: 'turma', jogo: 'turma', veteranos: 'turma', conversa: 'chat', material: 'loja', anunciar: 'loja', carteira: 'loja', pagamento: 'loja', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
+const NAVUP = { ranking: 'turma', quizzes: 'turma', jogo: 'turma', caso: 'turma', veteranos: 'turma', conversa: 'chat', material: 'loja', anunciar: 'loja', carteira: 'loja', pagamento: 'loja', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
 function route() {
   let [h, arg] = (location.hash.slice(1) || '').split('/');
   if (h === 'rede') h = '';
   if (h === 'jogo' && arg) h = 'partida'; // #jogo/12 = partida; #jogo = início do jogo
   else if (h === 'partida') h = 'jogo';
   if (NOBOOT) h = 'rede';
+  else if (!ME && h === 'caso') { /* link compartilhado: quem não tem conta vê a primeira pista */ }
   else if (!ME && !PUBLIC.includes(h)) { if (arg && ['post', 'perfil', 'material', 'partida'].includes(h)) ssSet('m_want', (h === 'partida' ? 'jogo' : h) + '/' + arg); h = 'inicio'; }
   if (ME && (PUBLIC.includes(h) || !h)) h = 'feed';
   if (ME && ME.needs_terms) h = 'aceite';
@@ -1595,7 +1599,7 @@ function route() {
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else if (h === 'veteranos') $('#fab').dataset.a = 'pubAsk'; else delete $('#fab').dataset.a; }
   document.body.classList.toggle('fabon', !!f); document.body.classList.toggle('cmpin', h === 'feed'); // no topo do Início a caixa já faz esse papel
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), partida: () => JG && JG.play(+arg), veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), caso: () => CS && CS.home(arg), partida: () => JG && JG.play(+arg), veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
@@ -1663,7 +1667,7 @@ const reboot = () => { if (navigator.onLine === false) boot(); else location.rel
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); vtReq++; vt = 'all'; vtLast = $('#vq').value = $('#vtL').innerHTML = ''; tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
-  if (JG) JG.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
+  if (JG) JG.reset(); if (CS) CS.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; sideOk = false; $('#sdOl').hidden = $('#sdHot').hidden = true; $('#olS3').innerHTML = $('#sdHotL').innerHTML = ''; document.body.classList.remove('desk'); $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; adReq++; auReq++; recOff(); ssSet('m_want', null);
   ['#wlC', '#mtC', '#mtB', '#msgs', '#cvH', '#cvO', '#admC'].forEach(x => { $(x).innerHTML = ''; });

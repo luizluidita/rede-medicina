@@ -269,6 +269,10 @@ const routes = [
   }],
   ['POST', /^\/quiz-draw$/, (m, b) => rpc('quiz_draw', { p_theme: b.theme || '', p_level: b.level || '', p_kind: b.kind || '', p_from: b.from || '' })],
   ['GET', /^\/quizzes\/(open|ended|mine)$/, async ([, k], b, q) => { const d = await rpc('quiz_list', { p_which: k, p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
+  // Caso do Dia
+  ['GET', /^\/caso$/, () => rpc('caso_home')],
+  ['GET', /^\/caso\/preview$/, () => rpc('caso_preview')], // link aberto sem conta
+  ['POST', /^\/caso$/, (m, b) => rpc('caso_guess', { p_track: b.track, p_day: b.day, p_step: b.step, p_opt: b.opt })],
   // Jogo de quiz: rodada sozinho e duelo
   ['GET', /^\/game$/, () => rpc('game_home')],
   ['GET', /^\/game\/calls$/, () => rpc('game_calls')],

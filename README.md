@@ -42,6 +42,14 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - **Mais perguntas:** num arquivo JSON fora do repositório (campos `id`, `kind`, `level`, `subject`, `topic`, `sem`, `q`, `options`, `answer`, `explain`, `img`), rode `node supabase/gera-jogo.js perguntas /caminho/perguntas.json > /tmp/perguntas.sql` e execute o SQL no Supabase. Só acrescenta ou corrige; para tirar uma, `active = false`. Um tema aparece com 5 perguntas ou mais.
 - Testes: `npm test` e, com o servidor local no ar, `e2e-jogo.js`, `e2e-jogo-falhas.js`, `e2e-jogo-niveis.js` e `e2e-jogo-premios.js` em `supabase/test/local/` (podem rodar juntos, cada um com seu banco e porta). Usam perguntas inventadas: `node supabase/test/banco.js | psql ...` carrega no banco local. Com `BANCO=/caminho/perguntas.json` usam as verdadeiras, e `npm test` confere que nenhuma aparece nos arquivos do repositório.
 
+## Caso do Dia
+- Comunidade > Quizzes > cartão **Caso do Dia**. Um paciente por dia em duas trilhas (início do curso e clínico), igual para todos, com até 5 pistas e 8 respostas para tocar. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.
+- Quem abre `#caso` sem ter conta vê a primeira pista e volta para o caso depois de entrar.
+- Regras no banco (`supabase/caso.sql`), telas em `caso.js` e `caso.css`. Não gasta rodada do jogo de quiz nem dá pontos na liga.
+- **Para ligar:** rode `supabase/caso.sql` depois do `schema.sql` (e de novo sempre que rodar o `schema.sql`). Sem isso, ou sem caso ativo, o cartão não aparece.
+- **Os casos não ficam neste repositório, que é público.** Entram na tabela `caso_bank` com `active = false`; ative cada um depois da revisão de um médico ou professor. Quando acabam os inéditos, volta o que saiu há mais tempo.
+- Testes: `node --test supabase/test/caso.test.js` e, com `caso.sql` e `test/caso-exemplo.sql` no banco local e o servidor no ar, `node supabase/test/local/e2e-caso.js`.
+
 ## Novo na v0.4: pagamento pelo app
 - O aluno paga ao app pelo **Mercado Pago** (Pix ou cartão); o acesso é liberado assim que o pagamento é confirmado.
 - O app fica com a **comissão** (20% por padrão) e o resto vira **saldo do vendedor**, "a liberar" por 7 dias (cobre estornos).

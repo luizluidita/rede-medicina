@@ -1,6 +1,6 @@
 // Service worker: deixa o app instalável e abre rápido. Nunca guarda dados da API.
-const CACHE = 'm-v11';
-const ASSETS = ['./', 'index.html', 'app.css', 'jogo.css', 'tema.js', 'app.js', 'jogo.js', 'backend.js', 'config.js', 'vendor-supabase.js', 'icon.svg', 'manifest.webmanifest'];
+const CACHE = 'm-v12';
+const ASSETS = ['./', 'index.html', 'app.css', 'jogo.css', 'caso.css', 'tema.js', 'app.js', 'jogo.js', 'caso.js', 'backend.js', 'config.js', 'vendor-supabase.js', 'icon.svg', 'manifest.webmanifest'];
 // Arquivos do app: sempre confere com o servidor. Sem isso o navegador reaproveita por até 10 minutos a cópia antiga (padrão do GitHub Pages).
 const CORE = /\.(html|js|css|webmanifest)$/;
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll([...ASSETS, 'atualizar.js'].map(a => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting())); });

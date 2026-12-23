@@ -7,10 +7,14 @@
 --    certa e a explicação. As perguntas e respostas NÃO ficam em nenhum arquivo do repositório (que é público).
 --  * O relógio de cada pergunta começa quando ela é entregue. Recarregar a página devolve
 --    a mesma pergunta com o tempo que sobrou.
---  * Tempo e pontos são de cada pergunta: fácil 20 s x1, médio 15 s x1,5, difícil 12 s x2, mais tempo de
---    leitura para texto comprido (_game_secs). Acerto vale de 1000 (na hora) a 500 (no fim do tempo), mais 100
---    por acerto seguido a partir do segundo (até 500), tudo vezes o nível. Erro ou tempo esgotado vale 0.
---  * Pergunta vista (no jogo, no sorteio para publicar ou respondida na Comunidade) descansa 30 dias (game_seen).
+--  * Tempos, tamanhos e limites ficam todos em _game_cfg.
+--  * O tempo é de cada pergunta: ler (180 palavras por minuto) mais pensar, conforme o nível (_game_secs). Acerto vale
+--    de 1000 (na hora) a 500 (no fim do tempo), mais 100 por acerto seguido a partir do segundo (até 500), tudo vezes
+--    o nível (difícil x2, médio x1,5). Erro ou tempo esgotado vale 0.
+--  * Pergunta vista (no jogo, no sorteio para publicar ou respondida na Comunidade) descansa 30 dias (game_seen), e cada
+--    conta vê no máximo 100 diferentes por dia, somando tudo.
+--  * As difíceis só aparecem no jogo, e só no nível Difícil, no Mestre e (até 3) em Todos.
+--  * A certa só é mostrada logo depois da resposta: não existe gabarito da rodada.
 --  * Desafio Mestre: rodada sozinho com level = 'mestre'. Acaba no 3º erro.
 --  * Trava sempre na mesma ordem: rodada, depois jogadores, depois placares por código.
 --  * Sem tarefa agendada: prazos e virada de semana são resolvidos quando alguém usa o app.
@@ -123,8 +127,15 @@ create table if not exists public.quiz_draws (
   qid text,
   day date,                          -- dia das contas abaixo
   first boolean not null default false, -- já usou o primeiro sorteio do dia
-  swaps int not null default 0,      -- trocas usadas (3 por dia)
-  free int not null default 0        -- sorteios depois de publicar (3 por dia)
+  swaps int not null default 0,      -- trocas usadas no dia
+  free int not null default 0        -- sorteios depois de publicar no dia
+);
+-- Primeira vez de cada aluno em cada pergunta, para conferir se o nível dela está certo (sem contas de teste).
+create table if not exists public.game_qstats (
+  qid text primary key references public.game_questions(id) on delete cascade,
+  tries int not null default 0,
+  hits int not null default 0,
+  ms bigint not null default 0       -- soma do tempo das respostas
 );
 -- O que já tinha sido visto antes de existir a tabela.
 insert into public.game_seen(user_id, qid, at)
@@ -136,7 +147,7 @@ insert into public.game_seen(user_id, qid, at)
 do $$
 declare t text;
 begin
-  foreach t in array array['game_questions','game_rounds','game_players','game_answers','game_stats','game_weeks','game_seen','quiz_draws'] loop
+  foreach t in array array['game_questions','game_rounds','game_players','game_answers','game_stats','game_weeks','game_seen','quiz_draws','game_qstats'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -144,9 +155,24 @@ end $$;
 alter table public.notices drop constraint if exists notices_kind_check;
 alter table public.notices add constraint notices_kind_check check (kind in ('comment','like','order','payout','seal','duel'));
 
+-- Números do jogo, todos aqui. Para ajustar, mude e rode de novo (as telas falam em "cerca de" 20, 19 e 17 segundos: jogo.js).
+create or replace function public._game_cfg() returns jsonb language sql immutable as $$ select '{
+  "wpm": 180, "think": {"facil": 15, "media": 12, "dificil": 10}, "secs_min": 12, "secs_max": 45, "secs_pic": 20,
+  "mult": {"facil": 1, "media": 1.5, "dificil": 2},
+  "size": {"": 10, "facil": 10, "media": 15, "dificil": 20}, "size_one": 10, "size_min": 5, "hard_in_all": 3,
+  "master": {"media": 10, "dificil": 20, "min": 15, "miss": 3, "day": 3, "level": 4},
+  "rest_days": 30, "swaps": 3, "free": 3, "day_max": 100,
+  "check_tries": 30, "rate": {"facil": [0.65, 1], "media": [0.35, 0.8], "dificil": [0, 0.5]}
+}'::jsonb $$;
+create or replace function public._game_n(p_key text, p_sub text default null) returns numeric language sql immutable as
+$$ select (case when p_sub is null then _game_cfg()->>p_key else _game_cfg()->p_key->>p_sub end)::numeric $$;
+create or replace function public._game_rest_ms() returns bigint language sql immutable as $$ select _game_n('rest_days')::bigint * 86400000 $$;
+
 -- Dia e semana (começa na segunda) no horário de São Paulo.
 create or replace function public._game_day() returns date language sql volatile as
 $$ select (to_timestamp(_now() / 1000.0) at time zone 'America/Sao_Paulo')::date $$;
+create or replace function public._game_day0() returns bigint language sql volatile as -- começo do dia, em ms
+$$ select (extract(epoch from (_game_day()::timestamp at time zone 'America/Sao_Paulo')) * 1000)::bigint $$;
 create or replace function public._game_week() returns date language sql volatile as
 $$ select date_trunc('week', _game_day()::timestamp)::date $$;
 create or replace function public._game_level(xp int) returns int language sql immutable as
@@ -179,40 +205,71 @@ begin
   insert into settings values ('game_week', wk::text) on conflict (key) do update set value = excluded.value;
 end $$;
 
--- Tempo da pergunta em segundos: pelo nível, mais a leitura do que passa de 120 letras (até 20 s). Pistas e foto: 20 s ou mais.
+-- Tempo da pergunta em segundos: ler enunciado e alternativas, mais pensar.
 create or replace function public._game_secs(q public.game_questions) returns int language sql immutable as $$
-  select greatest(case q.level when 'dificil' then 12 when 'media' then 15 else 20 end
-    + least(20, ceil(greatest(0, length(q.q) + (select coalesce(sum(length(o)), 0) from jsonb_array_elements_text(q.options) o) - 120) / 18.0))::int, case when q.kind in ('pistas','foto') then 20 else 0 end)
+  select least(_game_n('secs_max'), greatest(case when q.kind in ('pistas','foto') then _game_n('secs_pic') else _game_n('secs_min') end,
+    ceil(cardinality(regexp_split_to_array(btrim(q.q || ' ' || (select string_agg(o, ' ') from jsonb_array_elements_text(q.options) o)), '\s+')) * 60 / _game_n('wpm')
+      + coalesce(_game_n('think', q.level), _game_n('think', 'facil')))))::int
 $$;
 create or replace function public._game_mult(p_level text) returns numeric language sql immutable as
-$$ select case p_level when 'dificil' then 2 when 'media' then 1.5 else 1 end $$;
+$$ select coalesce(_game_n('mult', p_level), 1) $$;
 create or replace function public._game_mark(p_user uuid, p_qid text) returns void language sql security definer set search_path = public as
 $$ insert into game_seen values (p_user, p_qid, _now()) on conflict (user_id, qid) do update set at = excluded.at $$;
+-- Quantas perguntas diferentes do banco a pessoa já viu hoje, por qualquer caminho, e se chegou ao máximo.
+create or replace function public._game_today(p_user uuid) returns int language sql volatile security definer set search_path = public as
+$$ select count(*)::int from game_seen where user_id = p_user and at >= _game_day0() $$;
+create or replace function public._game_full(p_user uuid) returns boolean language sql volatile security definer set search_path = public as
+$$ select _game_today(p_user) >= _game_n('day_max') $$;
+-- Só barra partida ou sorteio novo: rodada já começada vai até o fim.
+create or replace function public._game_limit(p_user uuid) returns void language plpgsql security definer set search_path = public as $$
+begin if _game_full(p_user) then perform _fail('Você já viu ' || _game_n('day_max') || ' perguntas hoje. Descanse e volte amanhã!'); end if; end $$;
 -- Perguntas descansadas: nenhuma destas pessoas viu nos últimos 30 dias, e não está valendo num quiz aberto da Comunidade.
 create or replace function public._game_rested(p_users uuid[]) returns setof text language sql stable security definer set search_path = public as $$
   select q.id from game_questions q where q.active
-    and not exists (select 1 from game_seen s where s.user_id = any(p_users) and s.qid = q.id and s.at > _now() - 2592000000)
+    and not exists (select 1 from game_seen s where s.user_id = any(p_users) and s.qid = q.id and s.at > _now() - _game_rest_ms())
     and q.id not in (select quiz_ref from posts where quiz_ref <> '' and not removed and quiz_ends_at > _now())
 $$;
 create or replace function public._game_ord(p_kind text, p_options jsonb) returns jsonb language sql volatile as $$
   select case when p_kind = 'vf' then '[0,1]'::jsonb else (select jsonb_agg(i order by random()) from generate_series(0, jsonb_array_length(p_options) - 1) i) end
 $$;
--- Sorteia as perguntas da rodada, só entre as descansadas:
---  * 10 ou mais do nível escolhido: só elas, até o tamanho do nível (fácil 10, médio 15, difícil 20);
---  * menos que isso: as do nível primeiro e outras completam até 10 (com 5 a 9 descansadas no tema, a rodada é mais curta);
---  * menos de 5 descansadas no tema: completa até 10 com as vistas há mais tempo.
-create or replace function public._game_pick(p_theme text, p_level text, p_users uuid[]) returns jsonb language plpgsql security definer set search_path = public as $$
-declare out jsonb; same int; rest int;
+-- Tamanho da rodada, a partir de quantas perguntas o tema tem por nível: r = descansadas, a = todas.
+--  * Tamanho cheio (fácil 10, médio 15, difícil 20) só em Tudo misturado, Variadas e semestres; uma matéria só, até 10.
+--  * Difícil: só difíceis; com menos de 5, as médias completam até 10. Fácil e Médio completam um com o outro até 10,
+--    nunca com difíceis. Todos: 10, com no máximo 3 difíceis.
+--  * Com 5 a 9 descansadas a rodada é mais curta; com menos de 5, repete as vistas há mais tempo (rep).
+-- n = perguntas da rodada, same = quantas são do nível escolhido.
+create or replace function public._game_plan(p_theme text, p_level text, r jsonb, a jsonb) returns jsonb language plpgsql immutable as $$
+declare v_size int := _game_n('size', p_level); lo int := _game_n('size_min'); one int := _game_n('size_one'); same int; rest int; tot int; need int; h int := _game_n('hard_in_all');
 begin
-  select count(*) filter (where p_level = '' or g.level = p_level), count(*) into same, rest from game_questions g join _game_rested(p_users) f(id) on f.id = g.id where _game_theme(g, p_theme);
+  if p_theme not in ('', 'Variadas') and p_theme not like 'sem:%' then v_size := least(v_size, one); end if;
+  if p_level = '' then
+    rest := (r->>'facil')::int + (r->>'media')::int + least((r->>'dificil')::int, h); tot := (a->>'facil')::int + (a->>'media')::int + least((a->>'dificil')::int, h);
+    return jsonb_build_object('n', least(v_size, case when rest >= lo then rest else tot end), 'same', least(v_size, case when rest >= lo then rest else tot end), 'rep', rest < lo and tot > 0);
+  end if;
+  same := (r->>p_level)::int; need := case when p_level = 'dificil' then lo else one end; -- a partir daqui, só o nível escolhido
+  if same >= need then return jsonb_build_object('n', least(v_size, same), 'same', least(v_size, same), 'rep', false); end if;
+  rest := same + (r->>case p_level when 'media' then 'facil' else 'media' end)::int;
+  if rest >= lo then return jsonb_build_object('n', least(one, rest), 'same', same, 'rep', false); end if;
+  tot := (a->>p_level)::int + (a->>case p_level when 'media' then 'facil' else 'media' end)::int;
+  return jsonb_build_object('n', least(one, tot), 'same', least(one, tot, (a->>p_level)::int), 'rep', true);
+end $$;
+create or replace function public._game_pick(p_theme text, p_level text, p_users uuid[]) returns jsonb language plpgsql security definer set search_path = public as $$
+declare out jsonb; v jsonb; n int; only_ boolean;
+begin
+  select _game_plan(p_theme, p_level, jsonb_build_object('facil', count(f.id) filter (where g.level = 'facil'), 'media', count(f.id) filter (where g.level = 'media'), 'dificil', count(f.id) filter (where g.level = 'dificil')),
+      jsonb_build_object('facil', count(*) filter (where g.level = 'facil'), 'media', count(*) filter (where g.level = 'media'), 'dificil', count(*) filter (where g.level = 'dificil')))
+    into v from game_questions g left join _game_rested(p_users) f(id) on f.id = g.id where _game_theme(g, p_theme);
+  n := (v->>'n')::int; only_ := p_level <> '' and n = (v->>'same')::int and not (v->>'rep')::boolean;
+  if n < _game_n('size_min') then perform _fail('Este tema ainda tem poucas perguntas neste nível. Escolha outro.'); end if;
   with c as (
     select g.*, f.id is not null as ok, coalesce((select max(s.at) from game_seen s where s.user_id = any(p_users) and s.qid = g.id), 0) as seen,
       exists(select 1 from posts x where x.quiz_ref = g.id and not x.removed and _quiz_running(x)) as open, random() as rnd, p_level <> '' and g.level <> p_level as other
-    from game_questions g left join _game_rested(p_users) f(id) on f.id = g.id where _game_theme(g, p_theme)
-  ), t as (select * from c where case when same >= 10 then ok and not other when rest >= 5 then ok else true end order by ok desc, open, other, seen, rnd
-    limit case when same < 10 then 10 when p_level = 'media' then 15 when p_level = 'dificil' then 20 else 10 end)
+    from game_questions g left join _game_rested(p_users) f(id) on f.id = g.id
+    where _game_theme(g, p_theme) and g.level = any(case p_level when '' then array['facil','media','dificil'] when 'media' then array['media','facil'] else array[p_level, 'media'] end)
+  ), k as (select c.*, row_number() over (partition by level order by ok desc, open, seen, rnd) as k from c),
+  t as (select * from k where (p_level <> '' or level <> 'dificil' or k.k <= _game_n('hard_in_all')) and (ok or (v->>'rep')::boolean) and not (only_ and other)
+    order by ok desc, open, other, seen, rnd limit n)
   select jsonb_agg(jsonb_build_object('id', t.id, 'ord', _game_ord(t.kind, t.options)) order by t.other, case t.level when 'facil' then 0 when 'dificil' then 2 else 1 end, t.rnd) into out from t;
-  if coalesce(jsonb_array_length(out), 0) < 5 then perform _fail('Este tema ainda tem poucas perguntas. Escolha outro.'); end if;
   return out;
 end $$;
 -- Desafio Mestre: todas as matérias, 10 médias e depois 20 difíceis (um nível completa o outro), só descansadas.
@@ -224,9 +281,9 @@ begin
     select g.*, f.id is not null as ok, coalesce(s.at, 0) as seen, random() as rnd, exists(select 1 from posts x where x.quiz_ref = g.id and not x.removed and _quiz_running(x)) as open
     from game_questions g left join _game_rested(array[p_user]) f(id) on f.id = g.id left join game_seen s on s.user_id = p_user and s.qid = g.id where g.active and g.level in ('media','dificil')
   ), k as (select c.*, row_number() over (partition by level order by ok desc, open, seen, rnd) as k, count(*) filter (where ok) over () as rest from c),
-  t as (select * from k where ok or rest < 15 order by ok desc, open, k > case level when 'media' then 10 else 20 end, seen, rnd limit (select case when max(rest) < 15 then 15 else 30 end from k))
+  t as (select * from k where ok or rest < _game_n('master', 'min') order by ok desc, open, k > _game_n('master', level), seen, rnd limit (select case when max(rest) < _game_n('master', 'min') then _game_n('master', 'min') else _game_n('master', 'media') + _game_n('master', 'dificil') end from k))
   select jsonb_agg(jsonb_build_object('id', t.id, 'ord', _game_ord(t.kind, t.options)) order by t.level = 'dificil', t.rnd) into out from t;
-  if coalesce(jsonb_array_length(out), 0) < 15 then perform _fail('O Desafio Mestre ainda está recebendo perguntas. Volte em breve.'); end if;
+  if coalesce(jsonb_array_length(out), 0) < _game_n('master', 'min') then perform _fail('O Desafio Mestre ainda está recebendo perguntas. Volte em breve.'); end if;
   return out;
 end $$;
 
@@ -286,7 +343,7 @@ end $$;
 
 -- Desafio Mestre: o terceiro erro acaba a rodada.
 create or replace function public._game_out(r public.game_rounds, p_miss int) returns boolean language sql immutable as
-$$ select r.level = 'mestre' and p_miss >= 3 $$;
+$$ select r.level = 'mestre' and p_miss >= _game_n('master', 'miss') $$;
 -- Termina a partida de uma pessoa: pontos viram XP, dias seguidos, ranking da semana e medalhas.
 -- Chamar com a rodada travada (for update).
 create or replace function public._game_finish(p_round bigint, p_user uuid, p_quit boolean) returns void language plpgsql security definer set search_path = public as $$
@@ -456,11 +513,16 @@ begin
   if r.id is null then perform _fail('Partida não encontrada.'); end if;
   return r;
 end $$;
--- Resposta gravada: o que a tela mostra depois de responder.
+-- Resposta gravada: o que a tela mostra logo depois de responder. Só a última, e por 10 minutos (tempo de a internet
+-- voltar): pedir as anteriores, ou de novo mais tarde, não devolve a certa. Assim a rodada nunca vira um gabarito.
 create or replace function public._game_res(r public.game_rounds, p_user uuid, p_pos int) returns jsonb language sql stable security definer set search_path = public as $$
-  select _game_q(r, p_pos, true) || jsonb_build_object('opt', a.opt, 'ok', a.ok, 'ms', a.ms, 'points', a.points, 'combo', a.combo) from game_answers a where a.round_id = r.id and a.user_id = p_user and a.pos = p_pos
+  select _game_q(r, p_pos, true) || jsonb_build_object('opt', a.opt, 'ok', a.ok, 'ms', a.ms, 'points', a.points, 'combo', a.combo) from game_answers a join game_players p using (round_id, user_id)
+    where a.round_id = r.id and a.user_id = p_user and a.pos = p_pos and p.pos = p_pos + 1 and p.asked_at is null and a.at > _now() - 600000
 $$;
 
+-- O máximo do dia segura o duelo até amanhã. Se o prazo dele acaba antes, deixa jogar.
+create or replace function public._game_blocked(r public.game_rounds, p_user uuid) returns boolean language sql volatile security definer set search_path = public as
+$$ select r.expires_at > _game_day0() + 86400000 + 3600000 and _game_full(p_user) $$;
 -- Tudo o que a tela da partida precisa. Não entrega pergunta nova (isso é game_next).
 create or replace function public._game_state(p_round bigint, me public.profiles) returns jsonb language plpgsql security definer set search_path = public as $$
 declare r game_rounds; p game_players; t bigint := _now(); out jsonb;
@@ -469,18 +531,19 @@ begin
   update game_players set seen_at = t where round_id = r.id and user_id = me.id returning * into p;
   update notices set seen = true where user_id = me.id and kind = 'duel' and ref = r.id and not seen;
   out := jsonb_build_object('id', r.id, 'kind', r.kind, 'theme', r.theme, 'level', r.level, 'theme_name', _game_theme_name(r.theme, r.level), 'n', r.n,
-    'repeats', r.repeats, 'lives', case when r.level = 'mestre' then greatest(3 - (p.pos - p.hits), 0) end,
+    'repeats', r.repeats, 'lives', case when r.level = 'mestre' then greatest(_game_n('master', 'miss') - (p.pos - p.hits), 0) end,
     'mixed', r.level not in ('', 'mestre') and exists (select 1 from jsonb_array_elements(r.qs) x join game_questions q on q.id = x->>'id' where q.level <> r.level), 'status', r.status, 'owner', r.owner_id = me.id, 'again', r.rematch_of is not null, 'left', greatest(r.expires_at - t, 0),
     'pos', p.pos, 'points', p.points, 'combo', p.combo, 'best', p.best, 'hits', p.hits, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'quit', p.quit,
     'rival', _game_rival(r, me));
   if p.done_at is null and p.asked_at is not null then
     out := out || jsonb_build_object('q', _game_q(r, p.pos, false) || jsonb_build_object('left', greatest(coalesce(p.total_ms, 20000) - (t - p.asked_at), 0), 'total', coalesce(p.total_ms, 20000)));
   end if;
+  if p.starts_at is null and r.status in ('wait','live') then out := out || jsonb_build_object('full', case when _game_blocked(r, me.id) then _game_n('day_max') end); end if; -- já viu o máximo de perguntas de hoje
   if p.done_at is null then -- para as fotos já estarem no aparelho quando a pergunta chegar
     out := out || jsonb_build_object('imgs', (select coalesce(jsonb_agg(q.img order by q.img), '[]') from jsonb_array_elements(r.qs) x join game_questions q on q.id = x->>'id' where q.img <> ''));
   else
     out := out || jsonb_build_object('result', p.result, 'xp', p.xp, 'xp_before', p.xp_before, 'counted', p.counted, 'medals', p.medals, 'stats', _game_stats(me.id),
-      'review', (select coalesce(jsonb_agg(_game_res(r, me.id, a.pos) order by a.pos), '[]') from game_answers a where a.round_id = r.id and a.user_id = me.id),
+      'review', '[]'::jsonb, -- app antigo espera a lista; o gabarito da rodada não é mais enviado
       'rematch', (select x.id from game_rounds x where x.rematch_of = r.id and x.status in ('wait','live')));
   end if;
   return out;
@@ -491,9 +554,9 @@ end $$;
 create or replace function public.game_calls() returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me();
 begin return _game_ping(me.id); end $$;
--- Tentativas que ainda restam hoje no Desafio Mestre (3 por dia, no horário de São Paulo).
+-- Tentativas que ainda restam hoje no Desafio Mestre.
 create or replace function public._game_master_left(p_user uuid) returns int language sql stable security definer set search_path = public as $$
-  select greatest(3 - count(*), 0)::int from game_rounds where owner_id = p_user and level = 'mestre' and created_at >= extract(epoch from (_game_day()::timestamp at time zone 'America/Sao_Paulo')) * 1000
+  select greatest(_game_n('master', 'day') - count(*), 0)::int from game_rounds where owner_id = p_user and level = 'mestre' and created_at >= _game_day0()
 $$;
 create or replace function public.game_home() returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); wk date; lg int;
@@ -502,12 +565,13 @@ begin
   perform _game_sweep(me.id); perform _game_settle();
   wk := _game_week(); lg := coalesce((select league from game_stats where user_id = me.id), 0);
   return jsonb_build_object('me', _game_stats(me.id),
-    'themes', (select coalesce(jsonb_agg(jsonb_build_object('k', k, 'name', _game_theme_name(k, ''), 'n', n, 'lv', jsonb_build_object('facil', f, 'media', m, 'dificil', d), 'r', r, 'lr', jsonb_build_object('facil', rf, 'media', rm, 'dificil', rd)) order by o, k), '[]') from (
-      select t.k, t.o, count(*) n, count(*) filter (where q.level = 'facil') f, count(*) filter (where q.level = 'media') m, count(*) filter (where q.level = 'dificil') d,
-        count(f.id) r, count(f.id) filter (where q.level = 'facil') rf, count(f.id) filter (where q.level = 'media') rm, count(f.id) filter (where q.level = 'dificil') rd -- descansadas para esta pessoa
+    -- plan: a rodada que cada nível vai dar agora a esta pessoa (_game_plan)
+    'themes', (select coalesce(jsonb_agg(jsonb_build_object('k', k, 'name', _game_theme_name(k, ''), 'n', n, 'lv', a, 'plan', (select jsonb_object_agg(l, _game_plan(k, l, r, a)) from unnest(array['','facil','media','dificil']) l)) order by o, k), '[]') from (
+      select t.k, t.o, count(*) n, jsonb_build_object('facil', count(*) filter (where q.level = 'facil'), 'media', count(*) filter (where q.level = 'media'), 'dificil', count(*) filter (where q.level = 'dificil')) a,
+        jsonb_build_object('facil', count(f.id) filter (where q.level = 'facil'), 'media', count(f.id) filter (where q.level = 'media'), 'dificil', count(f.id) filter (where q.level = 'dificil')) r
       from game_questions q left join _game_rested(array[me.id]) f(id) on f.id = q.id cross join lateral (values ('', 0), ('sem:' || q.sem, 1), (case when q.topic = '' then 'Variadas' else q.topic end, case when q.topic = '' then 3 else 2 end)) t(k, o)
-      where q.active and t.k is not null group by t.k, t.o) x where n >= 5),
-    'master', jsonb_build_object('level', 4, 'left', _game_master_left(me.id)),
+      where q.active and t.k is not null group by t.k, t.o) x where n >= _game_n('size_min')),
+    'master', jsonb_build_object('level', _game_n('master', 'level'), 'left', _game_master_left(me.id)),
     'solo', (select jsonb_build_object('id', g.id, 'master', g.level = 'mestre', 'pos', p.pos, 'n', g.n, 'theme_name', _game_theme_name(g.theme, g.level)) from game_rounds g join game_players p on p.round_id = g.id where p.user_id = me.id and g.kind = 'solo' and g.status = 'live' order by g.id desc limit 1),
     'open', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'theme_name', _game_theme_name(g.theme, g.level), 'owner', g.owner_id = me.id, 'rematch', g.rematch_of is not null, 'started', p.starts_at is not null, 'done', p.done_at is not null, 'quit', p.quit, 'left', greatest(g.expires_at - _now(), 0), 'rival', _game_rival(g, me)) order by (p.starts_at is null and g.owner_id <> me.id) desc, g.id desc), '[]')
       from game_rounds g join game_players p on p.round_id = g.id join game_players o on o.round_id = g.id and o.user_id <> me.id join profiles u on u.id = o.user_id and not u.banned where p.user_id = me.id and g.kind = 'duel' and g.status in ('wait','live')),
@@ -532,7 +596,7 @@ begin
   insert into game_rounds(kind, theme, level, qs, n, status, owner_id, pair, rematch_of, repeats, created_at, expires_at)
   values (p_kind, p_theme, p_level, v_qs, jsonb_array_length(v_qs), case when p_kind = 'solo' then 'live' else 'wait' end, me.id,
     case when p_other is not null then least(me.id, p_other) || '|' || greatest(me.id, p_other) end, p_rematch,
-    exists (select 1 from jsonb_array_elements(v_qs) x join game_seen s on s.qid = x->>'id' and s.user_id = any(v_us) and s.at > t - 2592000000), t, t + 48 * 3600000::bigint) returning id into v_id;
+    exists (select 1 from jsonb_array_elements(v_qs) x join game_seen s on s.qid = x->>'id' and s.user_id = any(v_us) and s.at > t - _game_rest_ms()), t, t + 48 * 3600000::bigint) returning id into v_id;
   insert into game_players(round_id, user_id, seen_at) values (v_id, me.id, t);
   if p_other is not null then insert into game_players(round_id, user_id) values (v_id, p_other); end if;
   return v_id;
@@ -543,9 +607,10 @@ begin
   perform _need_terms(me); perform pg_advisory_xact_lock(7313, hashtext(me.id::text)); -- dois toques não abrem duas rodadas
   select g.id into v_id from game_rounds g where g.owner_id = me.id and g.kind = 'solo' and g.status = 'live' and g.theme = p_theme and g.level = p_level and g.created_at > _now() - 3000 order by g.id desc limit 1;
   if v_id is null then
+    perform _game_limit(me.id);
     if p_level = 'mestre' then
-      if _game_level(coalesce((select xp from game_stats where user_id = me.id), 0)) < 4 then perform _fail('O Desafio Mestre abre no nível 4.'); end if;
-      if _game_master_left(me.id) < 1 then perform _fail('Você já usou as 3 tentativas de hoje. Amanhã tem mais.'); end if;
+      if _game_level(coalesce((select xp from game_stats where user_id = me.id), 0)) < _game_n('master', 'level') then perform _fail('O Desafio Mestre abre no nível ' || _game_n('master', 'level') || '.'); end if;
+      if _game_master_left(me.id) < 1 then perform _fail('Você já usou as ' || _game_n('master', 'day') || ' tentativas de hoje. Amanhã tem mais.'); end if;
     end if;
     for x in select id from game_rounds where owner_id = me.id and kind = 'solo' and status = 'live' for update loop perform _game_finish(x.id, me.id, true); end loop;
     v_id := _game_new('solo', p_theme, p_level, me, null, null);
@@ -568,7 +633,7 @@ begin
   select id into v_id from game_rounds where pair = v_pair and status in ('wait','live');
   if v_id is not null then perform _game_check(v_id); select id into v_id from game_rounds where pair = v_pair and status in ('wait','live'); end if;
   if v_id is not null then return v_id; end if; -- já existe um duelo aberto entre os dois: abre esse
-  perform pg_advisory_xact_lock(7314, hashtext(me.id::text));
+  perform _game_limit(me.id); perform pg_advisory_xact_lock(7314, hashtext(me.id::text));
   if (select count(*) from game_rounds g join game_players p on p.round_id = g.id and p.user_id <> me.id where g.owner_id = me.id and g.status in ('wait','live') and p.starts_at is null and g.expires_at > t) >= 5 then
     perform _fail('Você já tem 5 desafios esperando resposta. Espere alguém jogar ou cancele um.'); end if;
   if (select count(*) from game_rounds where pair = v_pair and owner_id = me.id and status in ('declined','cancelled','expired') and created_at > t - 86400000) >= 3 then
@@ -600,13 +665,14 @@ begin
   select * into a from game_players where round_id = r.id and user_id = me.id;
   if a.starts_at is null then
     if r.status not in ('wait','live') then perform _fail(case r.status when 'expired' then 'O prazo deste duelo acabou.' when 'cancelled' then 'Este duelo foi cancelado.' else 'Este duelo já foi encerrado.' end); end if;
+    if _game_blocked(r, me.id) then perform _game_limit(me.id); end if;
     select * into b from game_players where round_id = r.id and user_id <> me.id;
     v := t + 4500;
     if b.starts_at > t + 1500 then v := b.starts_at; end if;
     -- Jogando ao mesmo tempo o prazo é curto, para ninguém esperar demais; sozinho, meia hora.
     update game_players set starts_at = v, limit_at = v + case when b.starts_at is not null and b.done_at is null then _game_span(r) else greatest(1800000, r.n * 90000) end, seen_at = t where round_id = r.id and user_id = me.id;
     update game_players set limit_at = least(limit_at, v + _game_span(r)) where round_id = r.id and user_id = b.user_id and starts_at is not null and done_at is null;
-    if r.owner_id <> me.id and b.starts_at is null and b.seen_at > t - 7000 then
+    if r.owner_id <> me.id and b.starts_at is null and b.seen_at > t - 7000 and not _game_blocked(r, b.user_id) then
       update game_players set starts_at = v, limit_at = v + _game_span(r) where round_id = r.id;
     end if;
     update game_rounds set status = 'live' where id = r.id;
@@ -661,6 +727,12 @@ begin
     v_ok := (v_q->'ord'->>p_opt)::int = q.answer;
   end if;
   if v_ok then v_c := p.combo + 1; v_pts := round((1000 - 500.0 * greatest(v_ms - 500, 0) / (v_tot - 500) + least(v_c - 1, 5) * 100) * _game_mult(q.level)); end if; -- meio segundo de folga para a internet
+  -- Conta só a primeira vez da pessoa com esta pergunta (nem no jogo, nem votando na Comunidade), sem alunos de teste nem quem largou a tela.
+  if not (p_opt is null and _now() - p.asked_at > v_tot + 10000) and not exists (select 1 from game_answers where user_id = p.user_id and qid = q.id)
+    and not exists (select 1 from poll_votes v join posts x on x.id = v.post_id where v.user_id = p.user_id and x.quiz_ref = q.id)
+    and not exists (select 1 from auth.users where id = p.user_id and raw_app_meta_data ? 'demo') then
+    insert into game_qstats values (q.id, 1, v_ok::int, v_ms) on conflict (qid) do update set tries = game_qstats.tries + 1, hits = game_qstats.hits + excluded.hits, ms = game_qstats.ms + excluded.ms;
+  end if;
   insert into game_answers values (r.id, p.user_id, p.pos, v_q->>'id', p_opt, v_ok, v_ms, v_pts, v_c, _now());
   update game_players set pos = pos + 1, asked_at = null, points = points + v_pts, combo = v_c, best = greatest(best, v_c), hits = hits + v_ok::int where round_id = r.id and user_id = p.user_id;
   if p.pos + 1 >= r.n or _game_out(r, p.pos + 1 - p.hits - v_ok::int) then perform _game_finish(r.id, p.user_id, false); end if;
@@ -720,35 +792,45 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
+-- Perguntas em que o acerto real não combina com o nível, para revisar. Só no SQL do Supabase: o app não tem acesso.
+create or replace view public.game_level_check with (security_invoker = on) as
+  select q.id, q.subject, q.level, s.tries, round(s.hits::numeric / s.tries, 2) as rate, round(s.ms / 1000.0 / s.tries, 1) as secs,
+    case when s.hits::numeric / s.tries < (_game_cfg()->'rate'->q.level->>0)::numeric then 'mais difícil que o nível' else 'mais fácil que o nível' end as note
+  from game_qstats s join game_questions q on q.id = s.qid
+  where s.tries >= _game_n('check_tries') and s.hits::numeric / s.tries not between (_game_cfg()->'rate'->q.level->>0)::numeric and (_game_cfg()->'rate'->q.level->>1)::numeric;
+revoke all on public.game_level_check from anon, authenticated;
+
 -- ---------- Sorteio para publicar na Comunidade ----------
 -- Devolve a pergunta sorteada da pessoa, sem resposta nem explicação. Só olhar (p_from vazio) nunca sorteia nem gasta.
 -- p_from = 'nova' (sem nenhuma na mão) ou o código da que está na tela pede outra; repetir o mesmo pedido não gasta de novo.
 -- De graça: a primeira do dia e, depois de publicar, até 3 por dia. Fora isso, cada pedido gasta 1 das 3 trocas do dia.
+-- Só fáceis e médias: as difíceis ficam para o jogo. A trocada também conta como vista.
 create or replace function public.quiz_draw(p_theme text default '', p_level text default '', p_kind text default '', p_from text default '') returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); d quiz_draws; g game_questions; pay text; v_new text; t bigint := _now();
 begin
-  perform _need_terms(me); p_theme := coalesce(p_theme, ''); p_level := _game_lv(p_level); p_kind := coalesce(p_kind, '');
+  perform _need_terms(me); p_theme := coalesce(p_theme, ''); p_level := case when p_level in ('facil','media') then p_level else '' end; p_kind := coalesce(p_kind, '');
   insert into quiz_draws(user_id) values (me.id) on conflict do nothing;
   select * into d from quiz_draws where user_id = me.id for update;
   if d.day is distinct from _game_day() then d.day := _game_day(); d.first := false; d.swaps := 0; d.free := 0; end if;
-  select * into g from game_questions c where c.id = d.qid and c.active and not exists (select 1 from posts x where x.quiz_ref = c.id and not x.removed and _quiz_running(x));
+  select * into g from game_questions c where c.id = d.qid and c.active and c.level <> 'dificil' and not exists (select 1 from posts x where x.quiz_ref = c.id and not x.removed and _quiz_running(x));
   -- 'lost': saiu do banco ou outra pessoa publicou antes; troca sem gastar
-  pay := case when g.id is not null then 'swap' when d.qid is not null then 'lost' when not d.first then 'first' when d.free < 3 then 'free' else 'swap' end;
+  pay := case when g.id is not null then 'swap' when d.qid is not null then 'lost' when not d.first then 'first' when d.free < _game_n('free') then 'free' else 'swap' end;
   if p_from = d.qid or (p_from = 'nova' and g.id is null) then
-    if pay = 'swap' and d.swaps >= 3 then perform _fail('Você já usou as 3 trocas de hoje. Amanhã tem mais.'); end if;
+    if pay = 'swap' and d.swaps >= _game_n('swaps') then perform _fail('Você já usou as ' || _game_n('swaps') || ' trocas de hoje. Amanhã tem mais.'); end if;
+    perform _game_limit(me.id);
     -- Por último, nesta ordem: as que valem num quiz aberto, as publicadas ou vistas pela pessoa nos últimos 30 dias.
-    select c.id into v_new from game_questions c left join game_seen s on s.user_id = me.id and s.qid = c.id and s.at > t - 2592000000
-      cross join lateral (select count(*) filter (where _quiz_running(x)) as open, count(*) as n from posts x where x.quiz_ref = c.id and not x.removed and x.created_at > t - 2592000000) u
-      where _game_theme(c, p_theme) and (p_level = '' or c.level = p_level) and (p_kind = '' or c.kind = p_kind) and c.id is distinct from d.qid
+    select c.id into v_new from game_questions c left join game_seen s on s.user_id = me.id and s.qid = c.id and s.at > t - _game_rest_ms()
+      cross join lateral (select count(*) filter (where _quiz_running(x)) as open, count(*) as n from posts x where x.quiz_ref = c.id and not x.removed and x.created_at > t - _game_rest_ms()) u
+      where _game_theme(c, p_theme) and c.level <> 'dificil' and (p_level = '' or c.level = p_level) and (p_kind = '' or c.kind = p_kind) and c.id is distinct from d.qid
       order by u.open > 0, (u.n > 0)::int + (s.at is not null)::int, coalesce(s.at, 0), random() limit 1;
     if v_new is null then perform _fail('Não há outra pergunta com este filtro. Escolha outra matéria ou nível.'); end if;
     d.qid := v_new; perform _game_mark(me.id, v_new); select * into g from game_questions where id = v_new;
     if pay = 'swap' then d.swaps := d.swaps + 1; elsif pay = 'free' then d.free := d.free + 1; elsif pay = 'first' then d.first := true; end if;
   end if;
   update quiz_draws set qid = d.qid, day = d.day, first = d.first, swaps = d.swaps, free = d.free where user_id = me.id;
-  return jsonb_build_object('swaps', 3 - d.swaps, 'free', g.id is null and pay <> 'swap',
+  return jsonb_build_object('swaps', greatest(_game_n('swaps') - d.swaps, 0), 'free', g.id is null and pay <> 'swap',
     'item', case when g.id is not null then jsonb_build_object('ref', g.id, 'kind', g.kind, 'level', g.level, 'topic', g.topic, 'sem', g.sem, 'text', g.q, 'options', g.options, 'img', g.img) end,
-    'bank', (select coalesce(jsonb_agg(jsonb_build_array(x.topic, x.sem, x.level, x.kind, x.n)), '[]') from (select topic, sem, level, kind, count(*) n from game_questions where active group by 1, 2, 3, 4) x));
+    'bank', (select coalesce(jsonb_agg(jsonb_build_array(x.topic, x.sem, x.level, x.kind, x.n)), '[]') from (select topic, sem, level, kind, count(*) n from game_questions where active and level <> 'dificil' group by 1, 2, 3, 4) x));
 end $$;
 -- ---------- fim do jogo de quiz ----------
 
@@ -816,7 +898,7 @@ begin
   -- Pergunta do banco: o app manda só o código, que tem de ser o sorteado para esta pessoa (quiz_draw), e o texto,
   -- as alternativas e a resposta saem daqui. Código que vem com alternativas próprias (app antigo) é ignorado.
   if v_type = 'quiz' and z->>'ref' <> '' and not z ? 'answer' and coalesce(p->'options', '[]') in ('[]', 'null') then
-    select q.* into g from quiz_draws d join game_questions q on q.id = d.qid and q.active where d.user_id = me.id and d.qid = z->>'ref' for update of d;
+    select q.* into g from quiz_draws d join game_questions q on q.id = d.qid and q.active and q.level <> 'dificil' where d.user_id = me.id and d.qid = z->>'ref' for update of d;
     if not found then perform _fail('Esta pergunta não está mais sorteada para você. Sorteie outra.'); end if;
     v_ref := g.id; p := p || jsonb_build_object('text', g.q, 'options', g.options); z := z || jsonb_build_object('kind', g.kind, 'level', g.level, 'answer', g.answer, 'explain', g.explain);
   end if;

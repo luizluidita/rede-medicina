@@ -108,22 +108,18 @@ async function masterSheet() {
   await getHome(); const m = H.master, b = H.me.master;
   sheet(`<div class="jg-mt">${shp(3, 40)}<h3>Desafio Mestre</h3>${hearts(3)}</div><p>Todas as matérias, primeiro as médias e depois as difíceis. No terceiro erro, acaba.</p>${b ? `<p class="mut">Sua melhor marca: ${b} ${b === 1 ? 'acerto' : 'acertos'}.</p>` : ''}<p class="mut">${tries(m.left)}.</p>${m.left ? '<button class="btn w jg-gd" data-j="masterGo">Começar</button>' : '<button class="btn gh w" data-j="stay">Entendi</button>'}`, '.btn');
 }
-const HOW = [['timer', 'Pontos', 'Acertar rápido vale mais. Fácil tem 20 s, médio 15 s (x1,5) e difícil 12 s (x2). Texto comprido ganha tempo extra.'], ['bolt', 'Sequência', 'Cada acerto seguido soma um bônus de até 500 pontos.'],
-  ['star', 'Níveis', 'Os pontos viram XP. No nível 4 abre o Desafio Mestre.'], ['trophy', 'Ligas', 'O ranking vira toda segunda. Os 3 primeiros da liga sobem.'], ['refresh', 'Perguntas novas', 'A pergunta que você já viu descansa 30 dias antes de voltar.']];
+const HOW = [['timer', 'Pontos', 'Acertar rápido vale mais, e o nível multiplica: médio x1,5 e difícil x2. Quanto maior o texto, mais tempo para ler.'], ['bolt', 'Sequência', 'Cada acerto seguido soma um bônus de até 500 pontos.'],
+  ['star', 'Níveis', 'Os pontos viram XP. No nível 4 abre o Desafio Mestre.'], ['trophy', 'Ligas', 'O ranking vira toda segunda. Os 3 primeiros da liga sobem.'], ['refresh', 'Perguntas novas', 'A que você já viu descansa 30 dias. São até 100 por dia.']];
 const howSheet = () => sheet(`<h3>Como funciona</h3><div class="jg-hw">${HOW.map(([i, t, x]) => `<div>${ic(i, 22)}<span><b>${t}</b><small>${x}</small></span></div>`).join('')}</div><button class="btn w" data-j="stay">Entendi</button>`, '.btn');
 
 // ---------- Escolher tema e adversário ----------
 const LVQ = { facil: ['fácil', 'fáceis'], media: ['média', 'médias'], dificil: ['difícil', 'difíceis'] };
-// Regras de cada nível, iguais às do banco (_game_pick e _game_secs): perguntas da rodada, segundos e pontos.
-const SZ = { '': 10, facil: 10, media: 15, dificil: 20 }, RL = { '': '12 a 20 s cada · difíceis valem x2', facil: '20 s cada', media: '15 s cada · pontos x1,5', dificil: '12 s cada · pontos x2' };
+// O que muda em cada nível. Os segundos são a mediana do banco: cada pergunta tem o tempo dela (_game_secs), que chega junto com ela.
+const RL = { '': 'difíceis valem x2', facil: 'cerca de 20 s cada', media: 'cerca de 19 s cada · pontos x1,5', dificil: 'cerca de 17 s cada · pontos x2' };
 const rule = n => `${n} perguntas · ${RL[lv]}`;
-// Quantas perguntas a rodada deste tema vai ter de verdade, contando só as que já descansaram para esta pessoa.
-function plan(t) {
-  const all = t.r ?? t.n, same = lv ? (t.lr || t.lv || {})[lv] || 0 : all;
-  return same >= 10 ? { n: Math.min(SZ[lv], same), same: Math.min(SZ[lv], same) } : all >= 5 ? { n: Math.min(10, all), same } : { n: Math.min(10, t.n), same: Math.min(10, lv ? (t.lv || {})[lv] || 0 : t.n), rep: true };
-}
-const howMany = t => { const p = plan(t); return p.rep ? `${p.n} perguntas, algumas repetidas` : `${p.n} perguntas${lv && p.same < p.n ? `, ${p.same || 'nenhuma'} ${LVQ[lv][p.same < 2 ? 0 : 1]}` : ''}`; };
-const thB = (t, i) => `<button class="jg-th c${i % 4}" data-j="theme" data-k="${esc(t.k)}">${shp(i, 22)}<span><b>${esc(t.name)}</b><small>${howMany(t)}</small></span></button>`;
+const plan = t => (t.plan && t.plan[lv]) || { n: Math.min(10, t.n), same: 10 }; // o banco diz como fica a rodada para esta pessoa: n, same (do nível) e rep (repete)
+const howMany = t => { const p = plan(t); return p.n < 5 ? 'poucas perguntas neste nível' : p.rep ? `${p.n} perguntas, algumas repetidas` : `${p.n} perguntas${lv && p.same < p.n ? `, ${p.same || 'nenhuma'} ${LVQ[lv][p.same < 2 ? 0 : 1]}` : ''}`; };
+const thB = (t, i) => `<button class="jg-th c${i % 4}" data-j="theme" data-k="${esc(t.k)}" ${plan(t).n < 5 ? 'disabled' : ''}>${shp(i, 22)}<span><b>${esc(t.name)}</b><small>${howMany(t)}</small></span></button>`;
 const LVS = [['', 'Todos'], ['facil', 'Fácil'], ['media', 'Médio'], ['dificil', 'Difícil']];
 const isSem = t => t.k.startsWith('sem:');
 let th = '', lv = '', uReq = 0, uT = 0; // tema e nível ficam lembrados enquanto o app está aberto
@@ -131,12 +127,12 @@ const themes = async () => { if (!H) await getHome(); return H ? H.themes : []; 
 const lvH = () => LVS.map(([k, n]) => `<button class="${k === lv ? 'on' : ''}" data-j="lv" data-k="${k}" aria-pressed="${k === lv}">${n}</button>`).join('');
 const soloH = l => {
   const sm = l.filter(isSem), rest = l.filter(t => t.k && !isSem(t));
-  return `<h3>Jogar sozinho</h3><p class="jg-lb" id="jgLvL">Nível</p><div class="jg-ch four" role="group" aria-labelledby="jgLvL">${lvH()}</div><p class="jg-nt">${lv && SZ[lv] > 10 ? 'Até ' : ''}${rule(SZ[lv])}</p>${l[0].k ? '' : `<button class="jg-th c0 all" data-j="theme" data-k="">${shp(3, 26)}<span><b>Tudo misturado</b><small>${howMany(l[0])}</small></span>${ic('play', 22)}</button>`}
-    ${sm.length ? `<p class="jg-lb">Por semestre</p><div class="jg-sm">${sm.map(t => `<button data-j="theme" data-k="${esc(t.k)}" aria-label="${esc(t.name)}, ${howMany(t)}">${esc(t.k.slice(4))}º</button>`).join('')}</div>` : ''}
+  return `<h3>Jogar sozinho</h3><p class="jg-lb" id="jgLvL">Nível</p><div class="jg-ch four" role="group" aria-labelledby="jgLvL">${lvH()}</div><p class="jg-nt">${rule(plan(l[0]).n)}${plan(l[0]).n > 10 ? '. Rodada cheia em Tudo misturado; uma matéria só tem até 10.' : ''}</p>${l[0].k ? '' : `<button class="jg-th c0 all" data-j="theme" data-k="">${shp(3, 26)}<span><b>Tudo misturado</b><small>${howMany(l[0])}</small></span>${ic('play', 22)}</button>`}
+    ${sm.length ? `<p class="jg-lb">Por semestre</p><div class="jg-sm">${sm.map(t => `<button data-j="theme" data-k="${esc(t.k)}" aria-label="${esc(t.name)}, ${howMany(t)}" ${plan(t).n < 5 ? 'disabled' : ''}>${esc(t.k.slice(4))}º</button>`).join('')}</div>` : ''}
     <p class="jg-lb">Por matéria</p><div class="jg-ths">${rest.map((t, i) => thB(t, i)).join('')}</div>`;
 };
 async function soloSheet() { const l = await themes(); if (!l.length) { toast('As perguntas do jogo ainda não foram carregadas.'); return; } sheet(soloH(l), '.jg-th.all'); }
-const duelNote = () => { const e = $('#jgLvN'), t = H && H.themes.find(x => x.k === th), p = t && plan(t); if (e && p) e.textContent = `${p.n > 10 ? 'Até ' : ''}${rule(p.n)}${p.rep ? '. Você já viu quase tudo deste tema: algumas vão repetir.' : lv && p.same < p.n ? `. Só ${p.same} ${p.same === 1 ? 'é' : 'são'} do nível.` : ''}`; };
+const duelNote = () => { const e = $('#jgLvN'), t = H && H.themes.find(x => x.k === th), p = t && plan(t); if (e && p) e.textContent = p.n < 5 ? 'Este tema tem poucas perguntas neste nível. Escolha outro.' : `${p.n > 10 ? 'Até ' : ''}${rule(p.n)}${p.rep ? '. Você já viu quase tudo deste tema: algumas vão repetir.' : lv && p.same < p.n ? `. Só ${p.same} ${p.same === 1 ? 'é' : 'são'} do nível.` : ''}`; };
 async function duelSheet() {
   const l = await themes(); if (!l.length) { toast('As perguntas do jogo ainda não foram carregadas.'); return; }
   if (!l.some(t => t.k === th)) th = l[0].k;
@@ -241,6 +237,7 @@ function lobby() {
   else if (!s.owner) { t = s.again ? `${n} quer revanche!` : `${n} desafiou você!`; x = r.done ? `${n} já jogou. Agora é a sua vez.` : r.started ? `${n} já começou. Entre agora!` : r.here ? `${n} está esperando: os dois começam juntos.` : `Jogue agora e ${n} joga depois.`; b = `<button class="btn w" data-j="goR">Aceitar e jogar</button><button class="btn gh w" data-j="no">Agora não</button>`; }
   else if (r.started) { t = r.done ? `${n} já jogou!` : `${n} já está jogando!`; x = 'Falta a sua parte.'; b = '<button class="btn w" data-j="goR">Jogar agora</button>'; }
   else { t = `Esperando ${n}…`; x = `Quando ${n} aceitar, os dois começam juntos. Se preferir, jogue agora: ${n} tem 48\u00a0h para responder.`; b = '<button class="btn w" data-j="goR">Jogar agora</button><button class="btn gh w" data-j="no">Cancelar desafio</button>'; }
+  if (!ov && s.full) { x = `Você já viu ${s.full} perguntas hoje. Este duelo espera você até amanhã.`; b = `<button class="btn w" data-j="leave">Voltar ao jogo</button>${r.started ? '' : `<button class="btn gh w" data-j="no">${s.owner ? 'Cancelar desafio' : 'Agora não'}</button>`}`; }
   const had = box().contains(document.activeElement) && document.activeElement.dataset.j;
   put(`${topH()}<div class="jg-mid">${vs}<div class="jg-card c"><h2>${t}</h2><p class="jg-tg">${esc(s.theme_name)} · ${s.n} perguntas</p>${x ? `<p>${x}</p>` : ''}${ov ? '' : s.repeats ? '<p class="jg-nt">Vocês já viram quase tudo deste tema: algumas vão repetir.</p>' : s.mixed ? '<p class="jg-nt">Inclui perguntas de outros níveis, porque o tema tem poucas do nível escolhido.</p>' : ''}${s.owner && !r.started && !ov ? '<span class="jg-dots" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}${b}</div></div>`);
   if (had) { const f = box().querySelector(`[data-j="${had}"]`); if (f) f.focus(); } say(box().querySelector('.jg-card h2').textContent);
@@ -349,7 +346,6 @@ const fly = t => { if (calm()) return; const d = document.createElement('b'); d.
 function roll(el, a, b) { if (!el) return; if (calm() || a === b) { el.textContent = num(b); return; } const t0 = performance.now(), f = t => { const k = Math.min(1, (t - t0) / 600); el.textContent = num(a + (b - a) * (1 - (1 - k) ** 3)); if (k < 1 && el.isConnected) requestAnimationFrame(f); }; requestAnimationFrame(f); }
 
 // ---------- Fim ----------
-const revH = s => s.review.map(x => `<li class="${x.ok ? 'ok' : 'no'}"><i>${ic(x.ok ? 'check' : 'x', 18)}</i><div><b>${esc(x.kind === 'pistas' ? 'Quem sou eu? ' + x.text.split('\n').join(' · ') : x.text)}</b>${x.img ? `<img src="${esc(x.img)}" alt="Imagem da pergunta" loading="lazy">` : ''}${x.ok ? '' : `<small>${x.opt === null ? 'Sem resposta' : 'Você marcou: ' + esc(x.options[x.opt])}</small>`}<small class="r">Certa: ${esc(x.options[x.right])}</small><p>${esc(x.explain)}</p></div></li>`).join('');
 function xpH(s) {
   // Conta só com o que esta partida deu, para um duelo antigo não mostrar o nível de hoje.
   const at = l => 50 * l * (l - 1), of = x => Math.floor((1 + Math.sqrt(1 + 4 * x / 50)) / 2), a = s.xp_before, b = a + s.xp, l0 = of(a), l = of(b), bar = x => (x - at(l)) / (at(l + 1) - at(l));
@@ -358,7 +354,7 @@ function xpH(s) {
 }
 function end(fresh) {
   const s = P.s, r = P.rv, duel = s.kind === 'duel', mst = s.level === 'mestre', me = K.me(), open = duel && s.status === 'live', n = duel ? esc(first(r.user.name)) : ''; const was = P.ph; P.ph = 'end'; clearInterval(P.tick);
-  const err = s.review.filter(x => !x.ok).length, pc = s.n ? s.hits / s.n : 0;
+  const pc = s.n ? s.hits / s.n : 0;
   let hd;
   if (duel && s.status === 'done') {
     const w = s.result, a = [me, s.points, 'Você', s.hits], b = [r.user, r.points, n, r.hits], [x, y] = w === 'loss' ? [b, a] : [a, b];
@@ -375,9 +371,7 @@ function end(fresh) {
   put(`${topH()}<div class="jg-end"><div class="jg-card c">${hd}
     ${duel && s.status === 'done' ? '' : `<div class="jg-sts"><span><b>${s.hits}/${mst ? s.pos : s.n}</b>certas</span><span><b>${s.best}</b>${s.best === 1 ? 'seguida' : 'seguidas'}</span><span><b>${st.streak}</b>${st.streak === 1 ? 'dia' : 'dias'}</span></div>`}
     ${xpH(s)}${s.medals.length ? `<div class="jg-nm"><small>${s.medals.length === 1 ? 'Medalha nova' : 'Medalhas novas'}</small><div class="jg-mds">${s.medals.map(k => medH(k, true)).join('')}</div></div>` : ''}</div>
-    <div class="jg-bt">${duel ? (s.status === 'done' ? `<button class="btn w" data-j="rem" id="jgRm">${remH()}</button>` : '') : mst ? `<button class="btn w jg-gd" data-j="master">Tentar de novo</button>` : `<button class="btn w" data-j="again">${ic('refresh', 20)}Jogar de novo</button>`}<button class="btn gh w" data-j="leave">${open && !s.quit ? 'Sair e esperar o aviso' : 'Início do jogo'}</button></div>
-    ${s.review.length ? `<details class="jg-card jg-rev" ${P.rvO ? 'open' : ''}><summary>${err ? `Revisar respostas (${err} ${err === 1 ? 'erro' : 'erros'})` : 'Revisar respostas'}${ic('chev', 20)}</summary><ol>${revH(s)}</ol></details>` : ''}</div>`);
-  const d = box().querySelector('details'); if (d) d.addEventListener('toggle', () => { P.rvO = d.open; });
+    <div class="jg-bt">${duel ? (s.status === 'done' ? `<button class="btn w" data-j="rem" id="jgRm">${remH()}</button>` : '') : mst ? `<button class="btn w jg-gd" data-j="master">Tentar de novo</button>` : `<button class="btn w" data-j="again">${ic('refresh', 20)}Jogar de novo</button>`}<button class="btn gh w" data-j="leave">${open && !s.quit ? 'Sair e esperar o aviso' : 'Início do jogo'}</button></div></div>`);
   if (open) paintWait();
   const x = P.xp; setTimeout(() => { const e = $('#jgXp'); if (e) e.style.transform = `scaleX(${Math.max(0, Math.min(1, x.to)).toFixed(4)})`; }, 350);
   const good = duel ? s.result === 'win' : mst ? s.hits > 0 && s.stats.master === s.hits : pc >= .5 && !s.quit; const h2 = $('.jg-end h2'); say(h2.textContent); h2.tabIndex = -1; if (!sheetOn()) h2.focus({ preventScroll: true });

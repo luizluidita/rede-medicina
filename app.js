@@ -615,7 +615,7 @@ function qzBody(Q) {
       return `<div class="empty"><b>Não foi possível abrir o banco de perguntas</b><button type="button" class="btn gh sm" data-a="qzRetry">Tentar de novo</button></div>`;
     }
     const it = DR.item, left = DR.swaps;
-    if (!it) return DR.free || left ? `<p class="mut">Escolha a matéria e o nível, ou deixe tudo misturado. Você publica sem ver a resposta, para poder acertar no jogo depois.</p><button type="button" class="btn w" data-a="qzNext" data-k="nova">${ic('refresh', 18)}Sortear pergunta${DR.free ? '' : ` (usa 1 de ${left} ${left === 1 ? 'troca' : 'trocas'})`}</button>`
+    if (!it) return DR.free || left ? `<p class="mut">Escolha a matéria e o nível, ou deixe tudo misturado. Você publica sem ver a resposta. As difíceis ficam só no jogo.</p><button type="button" class="btn w" data-a="qzNext" data-k="nova">${ic('refresh', 18)}Sortear pergunta${DR.free ? '' : ` (usa 1 de ${left} ${left === 1 ? 'troca' : 'trocas'})`}</button>`
       : `<div class="empty"><b>Você já sorteou tudo de hoje</b><p>Amanhã tem mais. Enquanto isso, que tal criar uma pergunta?</p><button type="button" class="btn gh sm" data-a="qzOwn">Escrever a minha</button></div>`;
     const off = !inF({ ...it }, Q);
     return `<div class="qz-c">${qzTag(it.kind, it.level)}${it.kind === 'pistas' ? clueH(lines(it.text), 9) : `<div class="pt">${esc(it.text)}</div>`}${it.img ? `<img class="ph-img qz-i" src="${esc(it.img)}" alt="Imagem do quiz">` : ''}<div class="qz"><div class="qz-o">${it.options.map((o, i) => `<div class="po r">${it.kind === 'vf' ? '' : `<b class="qz-l">${ltr(i)}</b>`}<span>${esc(o)}</span></div>`).join('')}</div><small>A resposta aparece quando o tempo acabar, para você também.</small></div></div>

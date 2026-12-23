@@ -16,7 +16,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.
 
 ## Quiz
-- Publicar > **Quiz**: a pessoa escolhe matéria, nível e tipo e toca em "Sortear pergunta". O sorteio é do banco (`quiz_draw`): a mesma pergunta fica guardada até publicar ou trocar, com 3 trocas por dia e até 3 sorteios novos por dia depois de publicar. "Escrever a minha" abre o mesmo modelo em branco.
+- Publicar > **Quiz**: a pessoa escolhe matéria, nível e tipo e toca em "Sortear pergunta". O sorteio é do banco (`quiz_draw`): a mesma pergunta fica guardada até publicar ou trocar, com 3 trocas por dia e até 3 sorteios novos por dia depois de publicar. Só entram fáceis e médias: as difíceis ficam para o jogo. "Escrever a minha" abre o mesmo modelo em branco.
 - Quatro modelos: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
 - O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso, nem para quem publicou, se a pergunta é do banco.
 - **As perguntas e respostas ficam só no banco** (tabela `game_questions`), nunca neste repositório, que é público. As imagens e os créditos estão em `quiz/`.
@@ -24,7 +24,12 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 ## Jogo de quiz (rodada sozinho e duelo)
 - Comunidade > Quizzes > cartão **Jogo de quiz**. O aluno joga sozinho ou desafia um colega: se os dois estão na tela, começam juntos e cada um vê o progresso e os pontos do outro; se não, o outro joga em até 48 h e o aviso chega no sino.
-- Níveis: Todos e Fácil têm 10 perguntas, Médio até 15, Difícil até 20. O relógio e os pontos são de cada pergunta: fácil 20 s, médio 15 s (x1,5), difícil 12 s (x2), mais tempo de leitura para texto comprido; foto e pistas têm 20 s ou mais.
+- Níveis: em Tudo misturado, Variadas ou um semestre, Todos e Fácil têm 10 perguntas, Médio 15 e Difícil 20; uma matéria só, até 10. Difícil só traz difíceis (médias completam se houver menos de 5); Fácil e Médio se completam, sem difíceis; Todos tem no máximo 3 difíceis.
+- O relógio é de cada pergunta: leitura (180 palavras por minuto) mais 15 s (fácil), 12 s (médio) ou 10 s (difícil) para pensar, entre 12 e 45 s; foto e pistas, 20 s ou mais. Médio vale x1,5 e difícil x2.
+- **Todos os números ajustáveis** (tempos, tamanhos, descanso, trocas, limites) ficam na função `_game_cfg`, no `schema.sql`.
+- Cada conta vê no máximo 100 perguntas diferentes por dia (jogo, sorteio e quizzes respondidos). O limite só barra partida nova, nunca corta uma começada; um duelo recebido espera até o dia seguinte.
+- A certa e a explicação aparecem só logo depois de responder; não há gabarito no fim da rodada.
+- `game_qstats` guarda o acerto da primeira vez de cada aluno (sem contas de teste). No SQL do Supabase, `select * from game_level_check` lista as perguntas cujo acerto real não combina com o nível, a partir de 30 respostas.
 - Descanso: a pergunta que a pessoa viu (no jogo, no sorteio para publicar ou num quiz da Comunidade) só volta depois de 30 dias (`game_seen`). Com poucas descansadas a rodada fica mais curta; com menos de 5, repete as mais antigas e avisa. Sair no meio gasta só as que apareceram.
 - **Desafio Mestre:** abre no nível 4, sem perguntas fáceis, até 30 perguntas, acaba no terceiro erro, 3 tentativas por dia.
 - Pontos: 1000 a 500 pela rapidez, mais 100 por acerto seguido (até 500), vezes o nível da pergunta. Pontos viram XP, níveis, medalhas, dias seguidos, ranking da semana (10 primeiras rodadas de cada dia) e ligas, que viram na segunda-feira.

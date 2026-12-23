@@ -51,8 +51,8 @@ let B;
   // Sem internet também dá para sair
   await ready(a); await a.context().setOffline(true); await a.click('.jg-top [data-j="leave"]'); await a.click('[data-j="quit"]'); await a.waitForSelector('#s-jogo:not([hidden])'); await a.context().setOffline(false);
 
-  // Escolha do nível: mostra quantas há de verdade e avisa quando completa
-  await a.waitForSelector('.jg-2'); await a.click('[data-j="solo"]'); await a.click('[data-j="lv"][data-k="dificil"]'); await a.waitForSelector('#sheet .jg-nt:has-text("20 perguntas · 12 s cada · pontos x2")'); assert.match(await a.textContent('.jg-th:has-text("Cardiologia")'), /perguntas, (\d+|nenhuma) difíce?i|repetidas/); assert.match(await a.textContent('.jg-th.all'), /20 perguntas$/); await shot(a, 'nivel-360'); await a.click('[data-j="lv"][data-k=""]'); await a.keyboard.press('Escape');
+  // Escolha do nível: mostra quantas há de verdade
+  await a.waitForSelector('.jg-2'); await a.click('[data-j="solo"]'); await a.click('[data-j="lv"][data-k="dificil"]'); await a.waitForSelector('#sheet .jg-nt:has-text("20 perguntas · cerca de 17 s cada · pontos x2")'); assert.match(await a.textContent('.jg-th:has-text("Cardiologia")'), /^Cardiologia\d+ perguntas$/); assert.match(await a.textContent('.jg-th.all'), /20 perguntas$/); await shot(a, 'nivel-360'); await a.click('[data-j="lv"][data-k=""]'); await a.keyboard.press('Escape');
 
   // Duelo: quem saiu da espera não é puxado
   await b.evaluate(() => { location.hash = 'jogo'; }); await b.waitForSelector('.jg-2'); await a.waitForSelector('#shw', { state: 'hidden' }); await a.click('[data-j="duel"]'); await a.fill('#jgU', 'bruno'); await a.waitForFunction(() => document.querySelectorAll('#jgUL .jg-row').length === 1); await a.click('#jgUL .jg-row'); await a.waitForSelector('.jg-vs'); const id = rid(a);

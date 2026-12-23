@@ -45,7 +45,7 @@ const cont = async pg => { await pg.waitForFunction(() => document.querySelector
   // Internet cai na hora de responder: reenvia sozinho e conta uma vez
   await ana.waitForSelector('#jgPos:has-text("3 de 10")'); let cut = 2; await ana.route(/__rpc\/game_answer/, r => (cut-- > 0 ? r.abort() : r.continue())); await reply(ana, true); await ana.unroute(/__rpc\/game_answer/); assert.strictEqual((await one('select count(*)::int c from game_answers')).c, 3); await cont(ana);
   for (let i = 3; i < 10; i++) { await reply(ana, i !== 9, i === 5 ? '09-sequencia' : ''); await cont(ana); }
-  await ana.waitForSelector('.jg-end'); await shot(ana, '10-fim', 1500); assert.match(await ana.textContent('.jg-sts'), /8\/10/); await ana.click('.jg-rev summary'); assert.strictEqual(await ana.locator('.jg-rev li').count(), 10); await shot(ana, '11-revisao'); assert.ok(await wide(ana) <= 0);
+  await ana.waitForSelector('.jg-end'); await shot(ana, '10-fim', 1500); assert.match(await ana.textContent('.jg-sts'), /8\/10/); assert.strictEqual(await ana.locator('.jg-end details').count(), 0, 'sem gabarito no fim'); assert.ok(await wide(ana) <= 0);
   await ana.click('.jg-bt [data-j="leave"]'); await ana.waitForSelector('.jg-pod .p1:has-text("Você")');
 
   // Duelo ao vivo com o Bruno (tema escuro)

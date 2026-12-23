@@ -301,3 +301,5 @@ button.jg-ms:active{transform:scale(.98)}
 @media print{#s-partida{display:none!important}}
 @media(max-width:350px){.jg-th{gap:7px;padding:10px 8px}.jg-th b{font-size:14px}}
 .jg-lk{min-height:44px;padding:0 14px;border:0;background:none;color:var(--mut);font:500 14px Inter,sans-serif;text-decoration:underline;text-underline-offset:3px}
+.jg-st{font-size:13px;opacity:.85;max-width:290px;margin-left:auto;margin-right:auto;text-align:center}
+body:has(.jg-os) .toast{bottom:auto;top:calc(8px + env(safe-area-inset-top))}

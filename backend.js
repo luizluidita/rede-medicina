@@ -313,6 +313,7 @@ const routes = [
   ['GET', /^\/game\/(\d+)\/peek$/, ([, id]) => rpc('game_peek', { p_round: +id })],
   ['POST', /^\/game\/(\d+)\/next$/, ([, id], b) => rpc('game_next', { p_round: +id, p_pos: b.pos })],
   ['POST', /^\/game\/(\d+)\/answer$/, ([, id], b) => rpc('game_answer', { p_round: +id, p_pos: b.pos, p_opt: b.opt })],
+  ['POST', /^\/game\/(\d+)\/away$/, ([, id], b) => rpc('game_away', { p_round: +id, p_pos: b.pos, p_seen: b.seen })],
   ['POST', /^\/game\/(\d+)\/(go|decline|rematch|quit|leave)$/, ([, id, a]) => rpc('game_' + a, { p_round: +id })],
   // Provas do Revalida
   ['GET', /^\/reval$/, () => rpc('reval_home')],

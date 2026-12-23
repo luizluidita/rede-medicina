@@ -27,7 +27,7 @@ const URL = process.env.APP_URL || 'http://localhost:8787/', errors = [];
   await pg.keyboard.press('Escape');
 
   // A aba Veteranos saiu: a Comunidade tem três abas e o endereço antigo cai no Início
-  await go('#turma'); await pg.waitForSelector('#s-turma .sg'); assert.deepStrictEqual(await pg.locator('#s-turma .sg a').allTextContents(), ['Estudantes', 'Mais úteis', 'Quizzes']);
+  await go('#turma'); await pg.waitForSelector('#s-turma .sg'); assert.deepStrictEqual(await pg.locator('#s-turma .sg a').allTextContents(), ['Estudantes', 'Destaques']);
   await go('#veteranos'); await pg.waitForSelector('#s-feed:not([hidden])');
   // Falha ao buscar os comentários não derruba a publicação
   await pg.evaluate(() => { const f = window.M_API; window.M_API = (m, u, b) => /comments$/.test(u) ? Promise.reject(new Error('teste')) : f(m, u, b); });

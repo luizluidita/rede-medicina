@@ -29,7 +29,7 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await land.check('#adulto'); await land.check('#termos'); await land.click('#lgBtn');
   await land.waitForSelector('#s-perfil:not([hidden]) #pfC .tabs');
   await shot(land, 'b-perfil-novo');
-  await land.click('#nav a[data-n="loja"]'); await land.waitForSelector('#shG .lc');
+  await land.click('#nav a[data-n="estudar"]'); await land.click('#s-quizzes [data-est] [data-k="x"]'); await land.waitForSelector('#shG .lc');
   assert.strictEqual(await land.locator('#shG .nwt').count(), 0, 'conta nova não vê tudo como novo');
   await land.click('#shT [data-k="c"]'); await land.waitForSelector('#shL .empty'); await shot(land, 'c-compras-vazio');
   await land.click('#shT [data-k="v"]'); await land.waitForSelector('#shL .empty'); await shot(land, 'd-vendas-vazio');
@@ -63,7 +63,7 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   const fo = sofia.locator('#feedL .post [data-a="fo"][aria-pressed="false"]').first(); await fo.click();
   await sofia.waitForSelector('#toast:has-text("Fofoca")');
   S('monitoria: pedir, recusar, pedir de novo, confirmar');
-  await sofia.click('#nav a[data-n="loja"]'); await sofia.click('#shC [data-k="monitoria"]'); await sofia.waitForFunction(() => document.querySelectorAll('#shG .lc').length === 1);
+  await sofia.click('#nav a[data-n="estudar"]'); await sofia.click('#s-quizzes [data-est] [data-k="x"]'); await sofia.click('#shC [data-k="monitoria"]'); await sofia.waitForFunction(() => document.querySelectorAll('#shG .lc').length === 1);
   await sofia.click('#shG .lc'); await sofia.waitForSelector('#mtB [data-a="buy"]:has-text("Quero agendar")');
   await sofia.click('#mtB [data-a="buy"]'); await sofia.click('#sheet [data-a="buyOk"]'); await sofia.waitForSelector('#cvO .ob');
   await sofia.setInputFiles('#cim', { name: 'c.png', mimeType: 'image/png', buffer: PNG });
@@ -112,12 +112,12 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await lucas.click('a.btn.gh[href="#entrar"]'); await lucas.fill('#email', 'lucas@exemplo.com'); await lucas.fill('#senha', 'x'); await lucas.click('#lgBtn'); await lucas.waitForSelector('#feedL .post:not(.sk)');
   S('modo escuro e tela larga');
   const dark = await open(browser, 'ana@exemplo.com', { colorScheme: 'dark' });
-  await shot(dark, 'r-escuro-feed'); await dark.click('#nav a[data-n="loja"]'); await dark.waitForSelector('#shG .lc'); await shot(dark, 's-escuro-loja');
+  await shot(dark, 'r-escuro-feed'); await dark.click('#nav a[data-n="estudar"]'); await dark.click('#s-quizzes [data-est] [data-k="x"]'); await dark.waitForSelector('#shG .lc'); await shot(dark, 's-escuro-loja');
   await dark.click('#shG .lc'); await dark.waitForSelector('#mtB'); await shot(dark, 't-escuro-material');
   const wide = await open(browser, 'ana@exemplo.com', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
-  await wide.click('#nav a[data-n="loja"]'); await wide.waitForSelector('#shG .lc'); await shot(wide, 'u-largo-loja');
+  await wide.click('#nav a[data-n="estudar"]'); await wide.click('#s-quizzes [data-est] [data-k="x"]'); await wide.waitForSelector('#shG .lc'); await shot(wide, 'u-largo-loja');
   const small = await open(browser, 'ana@exemplo.com', { viewport: { width: 320, height: 568 } });
-  await small.click('#nav a[data-n="loja"]'); await small.waitForSelector('#shG .lc'); await shot(small, 'v-pequeno-loja'); await small.goto(URL + '#feed'); await shot(small, 'w-pequeno-feed');
+  await small.click('#nav a[data-n="estudar"]'); await small.click('#s-quizzes [data-est] [data-k="x"]'); await small.waitForSelector('#shG .lc'); await shot(small, 'v-pequeno-loja'); await small.goto(URL + '#feed'); await shot(small, 'w-pequeno-feed');
   await browser.close();
   if (errors.length) { console.error('Erros:\n' + errors.join('\n')); process.exit(1); }
   console.log('OK');

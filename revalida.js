@@ -1,5 +1,5 @@
 'use strict';
-// Provas do Revalida: cartão na aba Quizzes, tela do pacote (#revalida) e prova ou treino (#revalida/12).
+// Provas do Revalida: cartão em Estudar > Praticar, tela do pacote (#revalida) e prova ou treino (#revalida/12).
 // O banco só entrega questões a quem comprou, e a certa só depois da resposta (treino) ou do fim (prova).
 // app.js cria tudo com window.M_REVAL(ajudas).
 window.M_REVAL = K => {
@@ -11,13 +11,14 @@ const CC = 'https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR';
 const src = (t, u) => `<p class="rv-src">Fonte: ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t)}, sem alterações, licença <a href="${CC}" target="_blank" rel="noopener noreferrer">CC BY-ND 3.0</a>. Este app não tem vínculo com o Inep.</p>`;
 let H = null, R = null, at = 1, tick, req = 0, off = false; // H: pacote; R: prova aberta; at: questão na tela
 
-// ---------- Cartão na aba Quizzes ----------
-function drawEntry() {
-  const e = $('#rvE'); if (off || !H || !H.exams.length || !(H.open || H.selling)) { e.innerHTML = ''; return; } // só aparece quando dá para abrir ou comprar
-  const n = H.exams.reduce((s, x) => s + x.n, 0);
-  e.innerHTML = `<div class="mqs"><a class="mq" href="#revalida"><span class="mq-i">${ic('school', 20)}</span><span><b>Provas do Revalida</b><small>${n} questões oficiais${H.open ? '' : ' · ' + brl(H.price)}</small></span></a></div>`;
-}
-async function entry() { drawEntry(); try { H = await api('GET', '/reval'); off = false; drawEntry(); } catch (e) { if (/não foi ativada/.test(e.message)) { off = true; drawEntry(); } } }
+// ---------- Cartão em Praticar ----------
+const shown = () => !off && H && H.exams.length && (H.open || H.selling); // só aparece quando dá para abrir ou comprar
+const rowH = () => `<div class="mqs"><a class="mq" href="#revalida"><span class="mq-i">${ic('school', 20)}</span><span><b>Provas do Revalida</b><small>${H.exams.reduce((s, x) => s + x.n, 0)} questões oficiais${H.open ? '' : ' · ' + brl(H.price)}</small></span></a></div>`;
+function drawEntry() { $('#rvE').innerHTML = shown() ? `<h3 class="qz-hd">Provas</h3>${rowH()}` : ''; }
+async function load() { try { H = await api('GET', '/reval'); off = false; } catch (e) { if (/não foi ativada/.test(e.message)) off = true; } }
+async function entry() { drawEntry(); await load(); drawEntry(); }
+async function card() { if (!H) await load(); return shown() ? rowH() : ''; } // atalho em Materiais
+async function owned() { await load(); return !!(shown() && H.open); } // linha em Compras
 
 // ---------- Tela do pacote ----------
 const top = (t, x = '') => { $('#rvTop').innerHTML = `<button class="ib" data-rv="back" aria-label="Voltar">${ic('back')}</button><h2>${t}</h2>${x}`; };
@@ -132,5 +133,5 @@ document.addEventListener('click', e => {
   case 'res': result(); break;
   }
 });
-return { entry, show, stop, reset };
+return { entry, card, owned, show, stop, reset };
 };

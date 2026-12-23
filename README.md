@@ -6,9 +6,10 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 ## O que já funciona
 - Conta: cadastro com e-mail e senha (18+ e aceite dos Termos), login, sair, **esqueci minha senha**, trocar senha, login com Google (opcional).
 - Feed único: texto, foto, arquivo (PDF, Word, PowerPoint, Excel), enquete e quiz; publicar anônimo (escolhendo mostrar ou não a faculdade); Gostei / Não gostei; Fofoca; comentários abertos ou travados (anônimo começa travado; o autor anônimo comenta como "Autor (anônimo)"); salvar; copiar link; apagar; denunciar.
-- Comunidade: online agora, vistos recentemente, top da semana, busca. Quem esconde o status não vê o dos outros.
+- Comunidade > Estudantes: online agora, vistos recentemente, busca. Quem esconde o status não vê o dos outros.
+- Comunidade > Destaques: publicações mais úteis (semana, mês, sempre) e estudantes com mais Gostei na semana.
+- Estudar: Praticar (jogos e provas), Materiais, Compras e Vendas. Praticar é o que se responde no app; Materiais é o que os alunos vendem.
 - Perguntas entre alunos são publicações comuns do Início. A aba Veteranos (perguntas só para quem já passou por isso) saiu em 23/12/2026; no banco continuam `posts.ask` e `ask_list`, sem uso, para uma possível volta só com alunos verificados.
-- Ranking dos posts mais úteis (semana, mês, sempre).
 - Chat 1 a 1 com texto, fotos e arquivos; mensagens temporárias (1 h, 24 h, 7 dias, depois de vistas); apagar mensagem.
 - Perfil estilo Instagram, editar perfil, foto de perfil, abas Salvos e Minhas anônimas.
 - Selo de verificado (pedido no app, documentos por e-mail, liberação no painel).
@@ -20,10 +21,11 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Quatro modelos em branco: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
 - O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso.
 - **As perguntas e respostas ficam só no banco** (tabela `game_questions`), nunca neste repositório, que é público. As imagens e os créditos estão em `quiz/`.
+- O quiz é uma publicação comum. No Início aparece resumido (pergunta e botão Responder); as alternativas ficam na publicação, e o histórico em Perfil > Meus quizzes.
 - Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
 
 ## Jogo de quiz (rodada sozinho e duelo)
-- Comunidade > Quizzes > cartão **Jogo de quiz**. O aluno joga sozinho ou desafia um colega: se os dois estão na tela, começam juntos e cada um vê o progresso e os pontos do outro; se não, o outro joga em até 48 h e o aviso chega no sino.
+- Estudar > Praticar > cartão **Jogo de quiz**. O aluno joga sozinho ou desafia um colega: se os dois estão na tela, começam juntos e cada um vê o progresso e os pontos do outro; se não, o outro joga em até 48 h e o aviso chega no sino.
 - Níveis: em Tudo misturado, Variadas ou um semestre, Todos e Fácil têm 10 perguntas, Médio 15 e Difícil 20; uma matéria só, até 10. Difícil só traz difíceis (médias completam se houver menos de 5); Fácil e Médio se completam, sem difíceis; Todos tem no máximo 3 difíceis.
 - O relógio é de cada pergunta: leitura (180 palavras por minuto) mais 15 s (fácil), 12 s (médio) ou 10 s (difícil) para pensar, entre 12 e 45 s; foto e pistas, 20 s ou mais. Médio vale x1,5 e difícil x2.
 - **Todos os números ajustáveis** (tempos, tamanhos, descanso, trocas, limites) ficam na função `_game_cfg`, no `schema.sql`.
@@ -43,7 +45,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Testes: `npm test` e, com o servidor local no ar, `e2e-jogo.js`, `e2e-jogo-falhas.js`, `e2e-jogo-niveis.js` e `e2e-jogo-premios.js` em `supabase/test/local/` (podem rodar juntos, cada um com seu banco e porta). Usam perguntas inventadas: `node supabase/test/banco.js | psql ...` carrega no banco local. Com `BANCO=/caminho/perguntas.json` usam as verdadeiras, e `npm test` confere que nenhuma aparece nos arquivos do repositório.
 
 ## Caso do Dia
-- Comunidade > Quizzes > cartão **Caso do Dia**. Um paciente por dia em duas trilhas (início do curso e clínico), igual para todos, com até 5 pistas e 8 respostas para tocar. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.
+- Estudar > Praticar > cartão **Caso do Dia**. Um paciente por dia em duas trilhas (início do curso e clínico), igual para todos, com até 5 pistas e 8 respostas para tocar. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.
 - Quem abre `#caso` sem ter conta vê a primeira pista e volta para o caso depois de entrar.
 - Regras no banco (`supabase/caso.sql`), telas em `caso.js` e `caso.css`. Não gasta rodada do jogo de quiz nem dá pontos na liga.
 - **Para ligar:** rode `supabase/caso.sql` depois do `schema.sql` (e de novo sempre que rodar o `schema.sql`). Sem isso, ou sem caso ativo, o cartão não aparece.
@@ -51,7 +53,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Testes: `node --test supabase/test/caso.test.js` e, com `caso.sql` e `test/caso-exemplo.sql` no banco local e o servidor no ar, `node supabase/test/local/e2e-caso.js`.
 
 ## Provas do Revalida (pacote pago)
-- Comunidade > Quizzes > cartão **Provas do Revalida**. Quem compra (uma vez, por Pix ou cartão) abre as provas oficiais do Inep: **Fazer a prova** (5 horas, a certa só no fim) ou **Treinar** (a certa na hora, sem relógio). Questão anulada não conta.
+- Estudar > Praticar > cartão **Provas do Revalida**. Quem compra (uma vez, por Pix ou cartão) abre as provas oficiais do Inep: **Fazer a prova** (5 horas, a certa só no fim) ou **Treinar** (a certa na hora, sem relógio). Questão anulada não conta.
 - Compra: `supabase/produtos.sql` (o que o próprio app vende, sem comissão de vendedor). Provas: `supabase/revalida.sql`. Telas: `revalida.js` e `revalida.css`. Rode os dois SQL depois do `schema.sql`; se a função `pagamento` ainda for a antiga, publique a nova.
 - **As questões e o gabarito não ficam neste repositório, que é público.** `node supabase/gera-revalida.js provas.json > /fora/daqui.sql` escreve o SQL que as carrega.
 - O pacote entra fora de venda. Para vender: `update app_products set active = true where key = 'revalida'`, com a chave `app_sales` ligada (não depende do pagamento da loja).
@@ -69,7 +71,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 ## Novo na v0.3
 - **Materiais de estudo (loja):** o aluno anuncia resumo, mapa mental, questões comentadas, flashcards, aula gravada ou monitoria, com preço em reais (guardado em centavos), prévia (capa e trecho) e o arquivo ou link. Pode anunciar com o nome ou anônimo. A compra abre uma conversa com o vendedor para combinar o pagamento; o vendedor libera o acesso; o comprador avalia (1 a 5 estrelas) e o vendedor ganha reputação. A compra só é vista pelo comprador e pelo vendedor. Denúncia, ocultação automática e moderação também na loja.
-- **Ponto de novidades:** bolinha em Início (posts novos), em Materiais (anúncios novos, pedidos e acessos liberados) e número em Mensagens. No feed aparece o aviso "1 publicação nova".
+- **Ponto de novidades:** bolinha em Início (posts novos), em Estudar (anúncios novos), número em Estudar (duelos, pedidos, vendas e acessos liberados) e número em Mensagens. No feed aparece o aviso "1 publicação nova".
 - **Fluidez:** barra inferior com nomes, botão Publicar/Anunciar, transições entre telas, Gostei/Fofoca/enquete respondem na hora, mensagem aparece na hora ao enviar, carregamento em esqueleto, erro com "Tentar de novo", rolagem mantida ao voltar, foto ampliada, aviso sem internet, carregar mais automático.
 - **Pagamento dentro do app (feito na v0.4):** a tabela `orders` já tem `payment_method`, `payment_ref`, `payment_status` e `fee_amount`; a função `_release_order` é a que o retorno do gateway (Mercado Pago) chama. A comissão fica em `settings.shop_fee_percent`.
 

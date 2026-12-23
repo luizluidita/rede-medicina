@@ -99,7 +99,7 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await adm.waitForSelector('#admC .wle .os.ok');
   S('vendedor recebe aviso');
   await seller.evaluate(() => { location.hash = 'loja/vendas'; }); await seller.waitForSelector('#shL .wlr');
-  await seller.waitForFunction(() => !document.querySelector('#bdLoja').hidden || document.querySelector('#shT .un'), null, { timeout: 30000 }).catch(() => {});
+  await seller.waitForFunction(() => !document.querySelector('#bdEst').hidden || document.querySelector('#shT .un'), null, { timeout: 30000 }).catch(() => {});
   await seller.evaluate(() => { location.hash = 'carteira'; }); await seller.waitForSelector('#wlC .os.ok');
   assert.ok(/Transferido/.test(await seller.textContent('#wlC')));
   await shot(seller, '13-saque-transferido');

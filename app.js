@@ -162,14 +162,15 @@ function paintNews() {
   const d = NEWS, un = d.unread || 0, shopN = (d.shop_new || 0) + (d.shop_orders || 0) + (d.shop_released || 0) + (d.wallet_news || 0) + (d.shop_sold || 0);
   const b = $('#navBd'); b.hidden = !un; b.textContent = un > 99 ? '99+' : un || '';
   $('#bdFeed').hidden = !(d.feed_new > 0) || CUR === 'feed';
-  $('#bdLoja').hidden = !shopN || (CUR === 'loja' && !d.shop_orders && !d.shop_released && !d.wallet_news && !d.shop_sold);
-  const z = (d.quiz_open || 0) + (d.duels || 0), zb = $('#bdQz'); zb.hidden = !z || CUR === 'quizzes'; zb.textContent = z > 9 ? '9+' : z || '';
+  // Estudar: número para o que espera a pessoa (duelos, pedidos, acessos, vendas) e bolinha para material novo.
+  const act = (CUR === 'quizzes' ? 0 : d.duels || 0) + shopN - (d.shop_new || 0), nb = $('#bdEst'); nb.hidden = !act; nb.textContent = act > 9 ? '9+' : act || '';
+  $('#bdLoja').hidden = !!act || !d.shop_new || CUR === 'loja';
   const pill = $('#newPill'); pill.hidden = !(d.feed_new > 0);
   if (d.feed_new > 0) pill.innerHTML = ic('up', 16) + (d.feed_new === 1 ? '1 publicação nova' : `${d.feed_new > 98 ? '99+' : d.feed_new} publicações novas`);
   document.title = (un ? `(${un}) ` : '') + 'M · Rede de estudantes de medicina';
   const nn = d.notices || 0, bn = $('#bellN'), tot = un + nn; bn.hidden = !nn; bn.textContent = nn > 9 ? '9+' : nn || ''; $('#bell').setAttribute('aria-label', nn ? `Notificações, ${nn} ${nn === 1 ? 'nova' : 'novas'}` : 'Notificações');
   try { if (navigator.setAppBadge) tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge(); } catch { /* sem selo no ícone */ }
-  if (CUR === 'loja') paintShopTabs();
+  if (CUR === 'loja' || CUR === 'quizzes') paintEst();
 }
 
 // ---------- Publicações ----------
@@ -222,10 +223,17 @@ function quizH(q) {
   const n = tot ? `${fmt(tot)} ${tot === 1 ? 'resposta' : 'respostas'}` : run ? 'Ninguém respondeu ainda' : 'Ninguém respondeu', pct = done && tot ? ` · ${Math.round(Z.hits / tot * 100)}% de acerto` : '';
   return `<div class="qz" data-q="${q.id}">${h}<small>${run ? `<span class="qz-w">${ic('timer', 15)}Termina em <span class="qz-left">${leftT(Z)}</span></span> · ` : 'Encerrado · '}${n}${pct}</small></div>`;
 }
+// No Início o quiz ocupa uma linha: a pergunta em cima e o botão que abre a publicação para responder.
+function quizC(q) {
+  const Z = q.quiz, mine = Z.my_vote !== null, left = `<span class="qz-left">${leftT(Z)}</span>`;
+  const st = Z.ended ? mine ? Z.options.some(o => o.correct && o.id === Z.my_vote) ? 'Você acertou' : 'Você errou' : 'Encerrado' : mine ? `Você respondeu · resultado em ${left}` : `Termina em ${left}`;
+  const go = !Z.ended && !mine && !q.mine;
+  return `<div class="qz" data-q="${q.id}"><a class="qz-c" href="#post/${q.id}"><span><b>${Z.kind === 'pistas' ? 'Quem sou eu?' : 'Quiz'}</b><small>${st}</small></span><em class="btn sm ${go ? '' : 'gh'}">${go ? 'Responder' : Z.ended ? 'Ver resposta' : 'Ver'}</em></a></div>`;
+}
 async function answer(q, b) {
   const box = b.closest('.qz'), o = picks.get(q.id); if (!o || box.classList.contains('busy')) return;
   box.classList.add('busy'); buzz();
-  try { const n = await api('POST', `/posts/${q.id}/vote`, { option_id: o }); picks.delete(q.id); reActs(keepQz(n)); if (n.quiz.my_vote === null) toast('O tempo deste quiz acabou.'); if (CUR === 'quizzes') rQuizzes(true); }
+  try { const n = await api('POST', `/posts/${q.id}/vote`, { option_id: o }); picks.delete(q.id); reActs(keepQz(n)); if (n.quiz.my_vote === null) toast('O tempo deste quiz acabou.'); }
   catch (e) {
     box.classList.remove('busy'); fail(e);
     if (/ocultada|não encontrada/.test(e.message) && CUR === 'post' && location.hash === '#post/' + q.id) rPost(q.id);
@@ -240,7 +248,6 @@ async function qzTick() {
   if (W && !mqAsk && CUR === 'perfil' && [...W.querySelectorAll('[data-mq]')].some(x => { const q = PC.get(+x.dataset.mq); return q && q.quiz && !q.quiz.ended && q.quiz.until <= Date.now(); })) {
     mqAsk = true; qzPages('mine', W.querySelectorAll('[data-mq]').length).then(d => { if (W.isConnected) W.innerHTML = myQzIn(d); }).catch(() => { /* tenta de novo no próximo ciclo */ }).finally(() => { mqAsk = false; });
   }
-  if (CUR === 'quizzes' && !qzBusy && [...document.querySelectorAll('#qzL [data-end]')].some(x => +x.dataset.end <= Date.now())) rQuizzes(true); // um quiz da lista acabou
   const put = (x, t) => { if (x.textContent !== t) x.textContent = t; };
   document.querySelectorAll('[data-until]').forEach(x => put(x, leftT({ until: +x.dataset.until }))); // contagem nas listas
   for (const el of document.querySelectorAll('.qz[data-q]')) {
@@ -274,7 +281,7 @@ function actsH(q) {
   + `<button class="ac ${q.anon || q.mine ? 'off' : ''}" data-a="msg" data-id="${q.id}" aria-label="Enviar mensagem ao autor">${ic('send', 20)}</button>`;
 }
 const fofH = q => q.fofoca > 0 ? `<span class="fof">${ic('fofoca', 14)}Fofoca</span>` : '';
-function postH(q) {
+function postH(q, feed) { // feed: no Início, com o quiz resumido
   PC.set(q.id, q);
   if (q.hidden) return `<article class="post hid" id="p${q.id}">${ic('eyeoff')}<div><b>Publicação ocultada</b><p>${q.hidden_reason === 'auto' ? 'Ocultada automaticamente após várias denúncias. A moderação está revisando.' : 'Ocultada pela moderação.'}</p></div></article>`;
   const w = whoH(q);
@@ -283,21 +290,22 @@ function postH(q) {
   if ((q.type === 'photo' || Z) && q.file) m = `<button class="zoom" data-a="zoom" data-src="${esc(q.file.url)}" aria-label="Ampliar foto"><img class="ph-img${Z ? ' qz-i' : ''}" src="${esc(q.file.url)}" alt="${Z ? 'Imagem do quiz' : 'Foto publicada'}" loading="lazy"></button>`;
   else if (q.file) m = fileH(q.file);
   if (q.type === 'poll' && q.poll) m += pollH(q);
-  if (Z) m += quizH(q);
-  const tx = Z && Z.kind === 'pistas' ? '' : q.text;
-  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}<span class="fofw">${fofH(q)}</span></div><div class="ps">${w.sub} <a href="#post/${q.id}" style="color:inherit;text-decoration:none;white-space:nowrap">· ${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${Z ? qzTag(Z.kind, Z.level) : ''}${tx ? `<div class="pt">${esc(tx)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
+  if (Z) m += feed ? quizC(q) : quizH(q);
+  const tx = Z && Z.kind === 'pistas' ? feed ? lines(q.text)[0] : '' : q.text;
+  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}<span class="fofw">${fofH(q)}</span></div><div class="ps">${w.sub} <a href="#post/${q.id}" style="color:inherit;text-decoration:none;white-space:nowrap">· ${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${Z && !feed ? qzTag(Z.kind, Z.level) : ''}${tx ? `<div class="pt">${esc(tx)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
 }
-const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q); }); };
+const inFeed = el => !!el.closest('#feedL'), feedH = q => postH(q, true);
+const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q, inFeed(el)); }); };
 // Atualiza só os botões (sem recarregar foto nem piscar o post).
 function reActs(q, pop) {
   PC.set(q.id, q); document.querySelectorAll(`[data-hr="${q.id}"] .upn`).forEach(x => { x.outerHTML = upN(q); });
   document.querySelectorAll('#p' + q.id).forEach(el => {
     const a = el.querySelector('.acts'), f = el.querySelector('.fofw'), pl = el.querySelector('.poll'), qz = el.querySelector('.qz');
-    if (!a || q.hidden) { el.outerHTML = postH(q); return; }
+    if (!a || q.hidden) { el.outerHTML = postH(q, inFeed(el)); return; }
     const fe = document.activeElement, fk = el.contains(fe) && fe.dataset.a ? fe.dataset : null; // o teclado continua de onde estava
     a.innerHTML = actsH(q); if (f) f.innerHTML = fofH(q);
     if (pl && q.poll) pl.outerHTML = pollH(q);
-    if (qz && q.quiz) qz.outerHTML = quizH(q);
+    if (qz && q.quiz) qz.outerHTML = inFeed(el) ? quizC(q) : quizH(q);
     const b = pop && a.querySelector(`[data-a="${pop}"]`); if (b) b.classList.add('pop');
     if (fk && !el.contains(document.activeElement)) {
       const t = el.querySelector(`[data-a="${fk.a}"]${fk.o ? `[data-o="${fk.o}"]` : ''}`) || el.querySelector('.qz-r');
@@ -330,7 +338,7 @@ async function optimistic(q, next, pop, call) {
 
 let feedMore = false, feedLast = 0, feedLoaded = false;
 let fdReq = 0; // só a última carga do início pode desenhar a tela
-const fdPosts = d => d.posts.filter(q => q.type !== 'quiz' && !feedHot.has(q.id)); // quizzes ficam em Comunidade
+const fdPosts = d => d.posts.filter(q => !feedHot.has(q.id));
 const fdEmpty = () => empty('Nada por aqui ainda', 'Seja a primeira pessoa a compartilhar um resumo, uma dúvida ou uma dica.', 'edit', '<a class="btn sm" href="#novo">Criar publicação</a>');
 // ---------- Em alta no Início ----------
 // Posts mais úteis da semana que a pessoa ainda não viu entram logo abaixo dos novos.
@@ -362,10 +370,10 @@ const VIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es
 const watchPosts = () => { if (VIO) document.querySelectorAll('#feedL .post[id],.hr').forEach(el => VIO.observe(el)); };
 // Se o ranking falhar ou demorar, o Início abre sem o destaque.
 const getHot = () => Promise.race([api('GET', '/ranking?period=week'), new Promise(r => setTimeout(r, 2500, []))]).catch(() => []);
-const pickHot = (l, top) => l.filter(q => q.type !== 'quiz' && !q.hidden && !q.mine && !q.my && q.up - q.dn >= HOT_MIN && !(q.id > top) && !viewed().has(q.id)).slice(0, HOT_MAX);
+const pickHot = (l, top) => l.filter(q => !q.hidden && !q.mine && !q.my && q.up - q.dn >= HOT_MIN && !(q.id > top) && !viewed().has(q.id)).slice(0, HOT_MAX);
 // Uma linha por post: o destaque chama, e o toque abre a publicação inteira.
 const hotRow = q => { PC.set(q.id, q); return `<a class="hr" data-hr="${q.id}" href="#post/${q.id}">${q.anon ? anonAv(32) : av(q.author, 32)}<b>${esc(briefT(q))}</b>${upN(q)}</a>`; };
-const hotH = l => `<section class="hot"><div class="olh"><span>${ic('star', 18)}Em alta na semana</span><a href="#ranking">Ver todos</a></div><div class="hrs">${l.map(hotRow).join('')}</div></section>`;
+const hotH = l => `<section class="hot"><div class="olh"><span>${ic('star', 18)}Em alta na semana</span><a href="#ranking" data-a="hotAll">Ver todos</a></div><div class="hrs">${l.map(hotRow).join('')}</div></section>`;
 
 // ---------- Computador: menu à esquerda e, na lateral, quem está online e o Em alta ----------
 const WIDE = matchMedia('(min-width:900px)'); // o mesmo valor está no app.css
@@ -388,8 +396,8 @@ async function rFeed() {
     feedMore = d.more; feedLast = d.posts.length ? d.posts[d.posts.length - 1].id : 0;
     const hot = pickHot(rank, top); feedHot = new Set(hot.map(q => q.id)); sideHot(hot);
     const l = fdPosts(d), news = l.filter(q => q.id > top).length, at = Math.min(first ? 3 : news, HOT_AFTER);
-    const rest = l.slice(at).map(postH).join('');
-    L.innerHTML = (hot.length ? l.slice(0, at).map(postH).join('') + hotH(hot) + (rest ? '<div class="olh rec"><span>Mais recentes</span></div>' : '') + rest : l.map(postH).join('')) + moreBtn() || fdEmpty();
+    const rest = l.slice(at).map(feedH).join('');
+    L.innerHTML = (hot.length ? l.slice(0, at).map(feedH).join('') + hotH(hot) + (rest ? '<div class="olh rec"><span>Mais recentes</span></div>' : '') + rest : l.map(feedH).join('')) + moreBtn() || fdEmpty();
     feedLoaded = true; markSeen('feed', d.posts.length ? d.posts[0].id : 0); autoMore(); watchPosts();
     return { news, hot: hot.length };
   } catch (e) { if (n !== fdReq) return; if (feedLoaded) fail(e); else L.innerHTML = errH(e); }
@@ -397,7 +405,7 @@ async function rFeed() {
 const moreBtn = () => feedMore ? '<button class="btn gh sm more" data-a="feedMore">Carregar mais</button>' : '';
 async function feedMoreLoad(b) {
   if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
-  try { const d = await api('GET', '/posts?before=' + feedLast); if (!b.isConnected) return; feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = fdPosts(d).map(postH).join('') + moreBtn(); autoMore(); watchPosts(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
+  try { const d = await api('GET', '/posts?before=' + feedLast); if (!b.isConnected) return; feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = fdPosts(d).map(feedH).join('') + moreBtn(); autoMore(); watchPosts(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
 let OLN = 0; // quantos online: a mesma fila aparece no Início e em Mensagens
 const olChat = () => { $('#olWrap2').hidden = !OLN || !!$('#cs').value.trim(); }; // some enquanto a pessoa busca uma conversa
@@ -458,10 +466,19 @@ async function cmSheet(q) {
 // ---------- Ranking ----------
 // Marca o filtro escolhido (na cor e para leitores de tela).
 const pickChip = (box, k) => document.querySelectorAll(box + ' .chip').forEach(c => { const on = c.dataset.k === k; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
-let rk = 'week', rkReq = 0; // rkReq: só o último filtro tocado pode desenhar a lista
+let rk = 'week', rkT = 'p', rkReq = 0; // rkT: publicações ou estudantes; rkReq: só o último filtro tocado pode desenhar a lista
 async function rRank() {
-  const n = ++rkReq; pickChip('#rkC', rk);
-  const L = $('#rkL'); L.innerHTML = skel('row', 4);
+  const n = ++rkReq, U = $('#rkU'), L = $('#rkL'), us = rkT === 'u'; pickChip('#rkC', rkT); $('#rkP').value = rk;
+  L.hidden = us; U.hidden = !us; $('#rkC .shf').hidden = us; // o destaque de estudantes é sempre o da semana
+  if (us) {
+    U.innerHTML = skel('row', 5);
+    try {
+      const d = await api('GET', '/users?filter=top'); if (n !== rkReq || !ME) return;
+      U.innerHTML = d.users.length ? `<p class="hint rkh">Quem mais recebeu Gostei nesta semana</p><ul class="stl">${d.users.map((u, i) => stuH(u, i)).join('')}</ul>` : empty('Ainda sem destaques nesta semana', 'Quem recebe mais Gostei na semana aparece aqui.', 'users');
+    } catch (e) { if (n === rkReq) U.innerHTML = errH(e); }
+    return;
+  }
+  L.innerHTML = skel('row', 4);
   try {
     const l = await api('GET', '/ranking?period=' + rk); if (n !== rkReq || !ME) return;
     L.innerHTML = l.length ? l.map((q, i) => {
@@ -474,20 +491,20 @@ async function rRank() {
 
 // ---------- Comunidade ----------
 let tu = 'online', tuReq = 0;
+// Uma pessoa por cartão. pos: colocação em Destaques; pres: mostra quando foi vista.
+const stuH = (u, pos = null, pres) => `<li><a class="st ${pos !== null && pos < 3 ? 'g' + (pos + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${pos !== null ? `<span class="n">${pos + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence && pres ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span>${pos !== null ? `<span class="ct">${ic('up', 16)}<b>${fmt(u.week_likes)}</b><span class="sr">gostei na semana</span></span>` : ''}</a></li>`;
 async function rTurma(quiet) { // quiet: atualiza sem piscar a tela
   const n = ++tuReq; pickChip('#tuC', tu);
   const L = $('#tuL'); if (!quiet) L.innerHTML = skel('row', 5);
   try {
     const d = await api('GET', '/users?filter=' + tu); if (n !== tuReq || !ME) return;
-    const num = tu === 'top';
-    const you = tu !== 'top' ? `<div class="you">${ic(ME.show_online ? 'users' : 'eyeoff', 20)}<div>${ME.show_online ? 'Você aparece como <b>online</b> para os outros estudantes.' : 'Seu status online está <b>oculto</b>. Você também não vê quando os outros foram vistos por último.'}</div><a href="#ajustes">Mudar</a></div>` : '';
-    const l = d.users;
-    L.innerHTML = (ME.show_online ? '' : you) + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence && tu !== 'online' ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span>${num ? `<span class="ct">${ic('up', 16)}<b>${fmt(u.week_likes)}</b><span class="sr">gostei na semana</span></span>` : ''}</a></li>`).join('')}</ul>`
-      : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users')) + (ME.show_online ? you : '');
+    const you = `<div class="you">${ic(ME.show_online ? 'users' : 'eyeoff', 20)}<div>${ME.show_online ? 'Você aparece como <b>online</b> para os outros estudantes.' : 'Seu status online está <b>oculto</b>. Você também não vê quando os outros foram vistos por último.'}</div><a href="#ajustes">Mudar</a></div>`;
+    L.innerHTML = (ME.show_online ? '' : you) + (d.users.length ? `<ul class="stl">${d.users.map(u => stuH(u, null, tu !== 'online')).join('')}</ul>`
+      : empty(tu === 'online' ? 'Ninguém online agora' : 'Ninguém visto recentemente', d.hidden_self ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : '', 'users')) + (ME.show_online ? you : '');
   } catch (e) { if (n === tuReq && !quiet) L.innerHTML = errH(e); }
 }
 // Quem está online muda o tempo todo: confere de novo a cada minuto e quando a pessoa volta ao app.
-const tuLive = () => { if (ME && !document.hidden && CUR === 'turma' && tu !== 'top' && $('#tuL .st') && !$('#tuL').contains(document.activeElement)) rTurma(true); };
+const tuLive = () => { if (ME && !document.hidden && CUR === 'turma' && $('#tuL .st') && !$('#tuL').contains(document.activeElement)) rTurma(true); };
 setInterval(tuLive, 60000);
 
 // ---------- Jogo de quiz (jogo.js) ----------
@@ -499,36 +516,13 @@ const RV = window.M_REVAL ? window.M_REVAL({ $, esc, ic, brl, api, go, back, she
 // ---------- Caso do Dia (caso.js) ----------
 const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
 
-// ---------- Quizzes ----------
-let qzBusy = false, qzReq = 0;
-const qzRow = q => {
-  PC.set(q.id, keepQz(q)); const Z = q.quiz, ok = Z.options.find(o => o.correct), who = q.mine ? 'Seu quiz' : q.anon ? 'Anônimo' : esc(q.author.name.split(' ')[0]);
-  return `<a class="mq" href="#post/${q.id}" ${Z.ended ? '' : `data-end="${Z.until}"`}><span class="mq-i">${ic(Z.ended ? 'check' : 'help', 20)}</span><span><b>${esc(brief(q))}</b><small>${Z.ended ? `Resposta certa: ${esc(ok ? ok.label : '')}` : `${who} · termina em <span data-until="${Z.until}">${leftT(Z)}</span>`}</small></span></a>`;
-};
-const qzMoreB = (d, k) => (d.more ? `<button class="btn gh sm more" data-a="qzlMore" data-k="${k}" data-last="${d.posts[d.posts.length - 1].id}">Carregar mais</button>` : '');
-const qzSec = (t, d, k, none) => `<h3 class="qz-hd">${t}${d.posts.length ? `<em>${d.posts.length}${d.more ? '+' : ''}</em>` : ''}</h3>${d.posts.length ? `<div class="mqs" data-qz="${k}">${d.posts.map(qzRow).join('')}${qzMoreB(d, k)}</div>` : none}`;
-// Busca de novo tantos quizzes quantos já estavam na tela, para a lista não encolher nem perder a posição.
+// ---------- Estudar > Praticar ----------
+function rQuizzes() { paintEst(); if (JG) JG.entry(); if (CS) CS.entry(); if (RV) RV.entry(); }
+// "Meus quizzes": busca de novo tantos quantos já estavam na tela, para a lista não encolher nem perder a posição.
 async function qzPages(k, min = 0) {
   const d = await api('GET', '/quizzes/' + k);
   while (d.more && d.posts.length < min) { const x = await api('GET', `/quizzes/${k}?before=${d.posts[d.posts.length - 1].id}`); d.posts.push(...x.posts); d.more = x.more; }
   return d;
-}
-const qzShown = k => document.querySelectorAll(`#qzL [data-qz="${k}"] .mq`).length;
-async function rQuizzes(quiet) {
-  if (JG) JG.entry(); if (CS) CS.entry(); if (RV) RV.entry();
-  const L = $('#qzL'), n = ++qzReq; if (!L.querySelector('.mq')) L.innerHTML = skel('row', 5);
-  qzBusy = true;
-  try {
-    const [o, e] = await Promise.all(['open', 'ended'].map(k => qzPages(k, qzShown(k)))); if (n !== qzReq || !ME) return;
-    if (!o.more) { NEWS.quiz_open = o.posts.length; paintNews(); }
-    L.innerHTML = qzSec('Para responder', o, 'open', empty('Nenhum quiz para responder agora', 'Quando alguém publicar um novo, ele aparece aqui.', 'help'))
-      + `<div class="mqs"><a class="mq" href="#perfil" data-a="myQz"><span class="mq-i">${ic('lock', 20)}</span><span><b>Meus quizzes</b><small>O que você respondeu, com acertos e erros. Só você vê.</small></span></a></div>`
-      + (e.posts.length ? qzSec('Encerrados', e, 'ended', '') : '');
-  } catch (e) { if (n === qzReq) { if (!L.querySelector('.mq')) L.innerHTML = errH(e); else if (!quiet) fail(e); } } finally { if (n === qzReq) qzBusy = false; }
-}
-async function qzlMore(b) {
-  if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…'; const k = b.dataset.k;
-  try { const d = await api('GET', `/quizzes/${k}?before=${b.dataset.last}`); if (b.isConnected) { const hd = b.parentElement.previousElementSibling.querySelector('em'); b.outerHTML = d.posts.map(qzRow).join('') + qzMoreB(d, k); hd.textContent = qzShown(k) + (d.more ? '+' : ''); } } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
 
 // ---------- Buscar estudantes ----------
@@ -621,7 +615,7 @@ async function publish() {
     if (quiz) { const miss = await quizData(fd); if (miss) { toast(miss); return; } }
     await api('POST', '/posts', fd);
     resetNovo();
-    feedLoaded = false; SCRL.delete('#feed'); if (quiz) { pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil', true); } else go('feed'); toast(quiz ? 'Quiz publicado. Os outros respondem em Comunidade > Quizzes' : an ? 'Publicado como anônimo' : 'Publicado');
+    feedLoaded = false; SCRL.delete('#feed'); go('feed'); toast(an ? 'Publicado como anônimo' : 'Publicado');
   } catch (e) { fail(e); } finally { box.inert = false; b.disabled = false; b.textContent = 'Publicar'; }
 }
 
@@ -757,7 +751,7 @@ let mqLast = 0;
 const mqList = d => { if (d.posts.length) mqLast = d.posts[d.posts.length - 1].id; return d.posts.map(myQzRow).join('') + (d.more ? '<button class="btn gh sm more" data-a="qzMore">Carregar mais</button>' : ''); };
 const myQzH = d => `<div id="mqW">${myQzIn(d)}</div>`;
 const myQzIn = d => `<div class="gnote">${ic('lock', 16)}Só você vê esta lista.</div>${d.answered ? `<div class="mq-s">Você acertou <b>${fmt(d.hits)} de ${fmt(d.answered)}</b> ${d.answered === 1 ? 'quiz encerrado' : 'quizzes encerrados'}</div>` : ''}`
-  + (d.posts.length ? `<div class="mqs">${mqList(d)}</div>` : empty('Nenhum quiz ainda', 'Os quizzes que você responder ou publicar aparecem aqui com o resultado.', 'help', '<button class="btn sm" data-a="goQz">Ver quizzes abertos</button>'));
+  + (d.posts.length ? `<div class="mqs">${mqList(d)}</div>` : empty('Nenhum quiz ainda', 'Os quizzes que você responder ou publicar aparecem aqui com o resultado.', 'help', '<a class="btn sm" href="#feed">Ir para o Início</a>'));
 async function myQzMore(b) {
   if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
   try { const d = await api('GET', '/quizzes/mine?before=' + mqLast); if (b.isConnected) b.outerHTML = mqList(d); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
@@ -1092,13 +1086,17 @@ function paintShopFilters() {
   if (S.dataset.o !== subs && (document.activeElement !== S || !S.options.length)) { S.innerHTML = subs; S.dataset.o = subs; }
   [['#shSem', shSem], ['#shFac', shFac], ['#shSub', shSub]].forEach(([id, v]) => { const e = $(id); if (e.value !== v) e.value = v; e.classList.toggle('on', !!v); });
 }
-function paintShopTabs() {
-  $('#shT').innerHTML = [['x', 'Explorar', 0], ['c', 'Compras', NEWS.shop_released || 0], ['v', 'Vendas', (NEWS.shop_orders || 0) + (NEWS.wallet_news || 0) + (NEWS.shop_sold || 0)]].map(t => `<button class="${shTab === t[0] ? 'on' : ''}" data-a="shTab" data-k="${t[0]}">${t[1]}${t[2] ? `<i class="un">${t[2]}</i>` : ''}</button>`).join('');
+// As abas de Estudar aparecem em duas telas: Praticar (#quizzes) e a loja (#loja).
+function paintEst() {
+  const at = CUR === 'quizzes' ? 'p' : shTab, d = NEWS;
+  const h = [['p', 'Praticar', at === 'p' ? 0 : d.duels || 0], ['x', 'Materiais', 0], ['c', 'Compras', d.shop_released || 0], ['v', 'Vendas', (d.shop_orders || 0) + (d.wallet_news || 0) + (d.shop_sold || 0)]]
+    .map(([k, t, n]) => `<button class="${at === k ? 'on' : ''}" data-a="shTab" data-k="${k}"${at === k ? ' aria-current="page"' : ''}>${t}${n ? `<i class="un">${n > 9 ? '9+' : n}</i>` : k === 'x' && at !== 'x' && d.shop_new ? '<i class="nvd"><u class="sr"> (novidades)</u></i>' : ''}</button>`).join('');
+  document.querySelectorAll('[data-est]').forEach(e => { if (e.dataset.h !== h) { e.dataset.h = h; e.innerHTML = h; } });
 }
 function rLoja(arg) {
   const t = arg === 'compras' ? 'c' : arg === 'vendas' ? 'v' : 'x';
   if (t !== shTab || t !== 'x') shLoaded = false;
-  shTab = t; paintShopTabs();
+  shTab = t; paintEst();
   $('#shX').hidden = t !== 'x';
   if (t === 'c') return shPurchases();
   if (t === 'v') return shSales();
@@ -1109,10 +1107,12 @@ function rLoja(arg) {
 }
 const shUrl = () => `/shop?category=${shCat}&q=${encodeURIComponent(shQ)}&sort=${shSort}&semester=${shSem}&faculty=${encodeURIComponent(shFac)}&subject=${encodeURIComponent(shSub)}`;
 const shMoreBtn = () => shMore ? '<button class="btn gh sm more" data-a="shMore">Carregar mais</button>' : '';
+// O Revalida é do app, não dos alunos: fica em Praticar, com um atalho para quem procura questões ou provas aqui.
+const shRv = () => RV && !shSem && !shFac && !shSub && (shQ ? /revalida|inep|prova/i.test(shQ) && ['', 'questoes'].includes(shCat) : shCat === 'questoes') ? RV.card() : '';
 async function shExplore() {
   const L = $('#shL'), prev = SEEN.shop, url = shUrl(); if (!shLoaded) L.innerHTML = skel('card', 4);
   try {
-    const d = await api('GET', url);
+    const [d, rv] = await Promise.all([api('GET', url), shRv()]);
     if (CUR !== 'loja' || shTab !== 'x' || url !== shUrl()) return; // o filtro mudou enquanto carregava
     if (d.subjects) { shSubs = d.subjects; paintShopFilters(); }
     else if (shSem || shFac || shSub) { // banco sem o schema.sql novo: ele ignora os filtros, então avisa em vez de mostrar a lista errada
@@ -1121,8 +1121,8 @@ async function shExplore() {
       return;
     }
     shMore = d.more; shLast = d.items.length ? d.items[d.items.length - 1].id : 0;
-    L.innerHTML = d.items.length ? `<div class="lgrid" id="shG">${d.items.map(l => cardH(l, prev !== null && l.id > prev && !l.mine)).join('')}</div>` + shMoreBtn()
-      : shFiltered() ? empty('Nada encontrado', 'Tente outra busca ou mude os filtros.', 'search', '<button class="btn gh sm" data-a="shClr">Limpar filtros</button>') : empty('Nenhum material por aqui ainda', 'Seja a primeira pessoa a anunciar um resumo, mapa mental ou monitoria.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>');
+    L.innerHTML = rv + (d.items.length ? `<div class="lgrid" id="shG">${d.items.map(l => cardH(l, prev !== null && l.id > prev && !l.mine)).join('')}</div>` + shMoreBtn()
+      : rv ? '' : shFiltered() ? empty('Nada encontrado', 'Tente outra busca ou mude os filtros.', 'search', '<button class="btn gh sm" data-a="shClr">Limpar filtros</button>') : empty('Nenhum material por aqui ainda', 'Seja a primeira pessoa a anunciar um resumo, mapa mental ou monitoria.', 'bag', '<a class="btn sm" href="#anunciar">Anunciar material</a>'));
     shLoaded = true; autoMore();
     if (!shFiltered()) markSeen('shop', Math.max(NEWS.shop_top || 0, ...d.items.map(x => x.id)));
   } catch (e) { if (CUR !== 'loja' || shTab !== 'x' || url !== shUrl()) return; L.innerHTML = errH(e); shLoaded = false; }
@@ -1136,10 +1136,10 @@ const ordStatus = o => o.status === 'pending' ? ['pend', o.payment_method !== 'd
 async function shPurchases() {
   const L = $('#shL'); L.innerHTML = skel('row', 3);
   try {
-    const l = await api('GET', '/shop/mine/purchases');
+    const [l, rv] = await Promise.all([api('GET', '/shop/mine/purchases'), RV && ME.role !== 'admin' ? RV.owned() : false]); // a administração abre o Revalida sem comprar
     if (CUR !== 'loja' || shTab !== 'c') return;
     NEWS.shop_released = 0; paintNews();
-    L.innerHTML = l.length ? `<div class="gnote">${ic('lock', 16)}Suas compras são privadas: só você e o vendedor ficam sabendo.</div><ul class="ol">${l.map(o => { const st = ordStatus(o); return `<li><a class="orw" href="#material/${o.listing.id}">${coverH(o.listing, 'sm')}<div><b>${esc(o.listing.title)}</b><small>${brl(o.price)} · ${rel(o.created_at)}</small><span class="os ${st[0]}">${o.seen ? '' : '<i></i>'}${st[1]}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>`
+    L.innerHTML = l.length || rv ? `${l.length ? `<div class="gnote">${ic('lock', 16)}Suas compras são privadas: só você e o vendedor ficam sabendo.</div>` : ''}<ul class="ol">${rv ? `<li><a class="orw" href="#revalida"><span class="cov sm c-questoes">${ic('school', 22)}</span><div><b>Provas do Revalida</b><small>Pacote de provas do app</small><span class="os ok">Acesso liberado</span></div>${ic('chev', 18)}</a></li>` : ''}${l.map(o => { const st = ordStatus(o); return `<li><a class="orw" href="#material/${o.listing.id}">${coverH(o.listing, 'sm')}<div><b>${esc(o.listing.title)}</b><small>${brl(o.price)} · ${rel(o.created_at)}</small><span class="os ${st[0]}">${o.seen ? '' : '<i></i>'}${st[1]}</span></div>${ic('chev', 18)}</a></li>`; }).join('')}</ul>`
       : empty('Você ainda não comprou nada', 'Os materiais que você comprar ficam guardados aqui.', 'bag', '<button class="btn sm" data-a="shTab" data-k="x">Explorar materiais</button>');
   } catch (e) { if (CUR === 'loja' && shTab === 'c') L.innerHTML = errH(e); }
 }
@@ -1507,7 +1507,7 @@ function onHash() {
   route();
 }
 // Telas de dentro acendem o item do menu a que pertencem.
-const NAVUP = { ranking: 'turma', quizzes: 'turma', jogo: 'turma', caso: 'turma', revalida: 'turma', conversa: 'chat', material: 'loja', anunciar: 'loja', carteira: 'loja', pagamento: 'loja', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
+const NAVUP = { ranking: 'turma', quizzes: 'estudar', loja: 'estudar', jogo: 'estudar', caso: 'estudar', revalida: 'estudar', material: 'estudar', anunciar: 'estudar', carteira: 'estudar', pagamento: 'estudar', conversa: 'chat', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
 function route() {
   let [h, arg] = (location.hash.slice(1) || '').split('/');
   if (h === 'rede') h = '';
@@ -1533,8 +1533,8 @@ function route() {
   document.body.classList.toggle('desk', !!ME && h !== 'aceite' && !NOBOOT && !window.M_RECOVERY); document.body.dataset.v = h;
   const own = h === 'perfil' && (!arg || arg === String(ME && ME.id));
   document.querySelectorAll('#nav a[data-n]').forEach(a => { const on = a.dataset.n === h && (h !== 'perfil' || own) || NAVUP[h] === a.dataset.n; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  const f = !ME ? null : h === 'feed' ? ['novo', 'Publicar'] : h === 'quizzes' ? ['novo', 'Criar quiz'] : h === 'loja' && arg !== 'compras' ? ['anunciar', 'Anunciar'] : null;
-  $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else delete $('#fab').dataset.a; }
+  const f = !ME ? null : h === 'feed' ? ['novo', 'Publicar'] : h === 'loja' && arg !== 'compras' ? ['anunciar', 'Anunciar'] : null;
+  $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; }
   document.body.classList.toggle('fabon', !!f); document.body.classList.toggle('cmpin', h === 'feed'); // no topo do Início a caixa já faz esse papel
   close(); lbxClose(); instPaint();
   const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), caso: () => CS && CS.home(arg), revalida: () => RV && RV.show(arg), partida: () => JG && JG.play(+arg), buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
@@ -1603,7 +1603,7 @@ function bootScr(h) {
 const reboot = () => { if (navigator.onLine === false) boot(); else location.reload(); };
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
-  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
+  ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); tu = 'online'; rk = 'week'; rkT = 'p'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#rkU').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   if (JG) JG.reset(); if (CS) CS.reset(); if (RV) RV.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; sideOk = false; $('#sdOl').hidden = $('#sdHot').hidden = true; $('#olS3').innerHTML = $('#sdHotL').innerHTML = ''; document.body.classList.remove('desk'); $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; window.M_FORGET(); adReq++; auReq++; recOff(); ssSet('m_want', null);
@@ -1664,7 +1664,6 @@ document.addEventListener('click', e => {
   case 'feedMore': feedMoreLoad(b); break;
   case 'myQz': e.preventDefault(); pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil'); break;
   case 'tema': M_TEMA.set(b.dataset.k); document.querySelectorAll('[data-a="tema"]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); break;
-  case 'qzlMore': qzlMore(b); break;
   case 'qzMore': myQzMore(b); break;
   case 'pfMore': pfMore(b); break;
   case 'feedNew': scrollTo({ top: 0, behavior: 'smooth' }); NEWS.feed_new = 0; paintNews(); rFeed(); break;
@@ -1680,8 +1679,6 @@ document.addEventListener('click', e => {
   case 'qzLv': nv.qz.level = nv.qz.level === b.dataset.k ? '' : b.dataset.k; rNovo(); break;
   case 'pub': publish(); break;
   case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;
-  case 'pubQz': e.preventDefault(); if (nv.type !== 'quiz') { nv.type = 'quiz'; nv.file = null; nv.preview = ''; } go('novo'); break;
-  case 'goQz': SCRL.delete('#quizzes'); go('quizzes'); break;
   case 'jgVis': if (JG) JG.vis(); break;
   case 'saved': pfTab = 's'; $('#pfC').dataset.u = ''; go('perfil'); break;
   case 'share': { const u = BASE + '#perfil/' + (pfUser ? pfUser.id : ME.id); (navigator.share ? navigator.share({ url: u }) : copy(u, 'Link do perfil copiado')).catch(() => {}); break; }
@@ -1691,7 +1688,8 @@ document.addEventListener('click', e => {
   case 'google': act(async () => { await api('POST', '/auth/google'); }, b); break;
   case 'forgot': act(async () => { const em = $('#email').value.trim(); if (!em) { $('#lgErr').textContent = 'Escreva seu e-mail acima e toque de novo em “Esqueci minha senha”.'; $('#lgErr').hidden = false; return; } await api('POST', '/auth/forgot', { email: em }); $('#lgErr').hidden = true; okMsg('Se existir uma conta com esse e-mail, enviamos um link para criar uma nova senha.'); }, b); break;
   case 'termsOut': case 'logout': act(async () => { leaving = true; await Promise.race([pushStop(), new Promise(ok => setTimeout(ok, 3000))]); await api('POST', '/auth/logout'); signedOut(); go('inicio'); }, b); break;
-  case 'rk': rk = b.dataset.k; rRank(); break;
+  case 'rk': rkT = b.dataset.k; rRank(); break;
+  case 'hotAll': rkT = 'p'; rk = 'week'; break; // o link segue sozinho
   case 'tu': tu = b.dataset.k; rTurma(); break;
   case 'at': at = b.dataset.k; rAdmin(); break;
   case 'reveal': act(async () => { const u = await api('POST', `/admin/posts/${id}/reveal`); $('#who' + id).innerHTML = `Autor real: <b>${esc(u.name)}</b> (@${esc(u.username)} · ${esc(u.email)}). Visível só para administração; esta consulta fica registrada.`; b.remove(); }, b); break;
@@ -1706,7 +1704,7 @@ document.addEventListener('click', e => {
   case 'mod': act(async () => { await api('POST', `/admin/users/${id}/role`, { role: 'mod' }); close(); toast('Moderador(a) nomeado(a)'); rAdmin(); }, b); break;
   case 'ban': act(async () => { await api('POST', `/admin/users/${id}/ban`, { banned: b.dataset.v === '1' }); toast(b.dataset.v === '1' ? 'Conta suspensa' : 'Conta reativada'); admRe(); }, b); break;
   // Loja
-  case 'shTab': go(b.dataset.k === 'c' ? 'loja/compras' : b.dataset.k === 'v' ? 'loja/vendas' : 'loja', true); break;
+  case 'shTab': go(b.dataset.k === 'p' ? 'quizzes' : b.dataset.k === 'c' ? 'loja/compras' : b.dataset.k === 'v' ? 'loja/vendas' : 'loja', true); break;
   case 'shCat': shCat = b.dataset.k; shLoaded = false; rLoja(); break;
   case 'shClr': shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = ''; shLoaded = false; rLoja(); break;
   case 'shSort': shSort = shSort === 'top' ? 'new' : 'top'; shLoaded = false; rLoja(); break;
@@ -1805,6 +1803,7 @@ document.addEventListener('change', e => {
   if (t.id === 'lim') act(async () => { await api('POST', '/admin/settings', { report_threshold: +t.value }); toast('Limite salvo'); });
   if (t.id === 'anCv' && t.files[0] && !big(t.files[0])) { anSync(); an.cover = t.files[0]; an.coverUrl = URL.createObjectURL(an.cover); drawAn(); }
   if (t.id === 'anFi' && t.files[0] && !big(t.files[0])) { anSync(); an.file = t.files[0]; drawAn(); }
+  if (t.id === 'rkP') { rk = t.value; rRank(); }
   if (['shSem', 'shFac', 'shSub'].includes(t.id)) { shSem = $('#shSem').value; shFac = $('#shFac').value; shSub = $('#shSub').value; shLoaded = false; paintShopFilters(); shExplore(); }
   if (t.id === 'anAn') { const r = $('#anFr'); if (r) r.hidden = !t.checked; $('#anNt').hidden = !t.checked; }
 });

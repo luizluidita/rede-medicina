@@ -21,9 +21,9 @@ const type = async (pg, s, t) => { taps++; keys += t.length; await pg.fill(s, t)
 const shot = async (pg, n, full) => { await pg.waitForTimeout(450); await pg.screenshot({ path: path.join(OUT, n + '.png'), fullPage: !!full }); };
 const wide = pg => pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 const first = '#postC .post:not(.sk) >> nth=0';
-// Marca a alternativa e envia; depois de publicar, abre o quiz por "Meus quizzes".
+// Marca a alternativa e envia; depois de publicar, abre o quiz pelo Início.
 const reply = async (pg, i) => { await pg.locator(first).locator('.po').nth(i).click(); assert.strictEqual(await pg.locator(first).locator('.qz-r').count(), 0); await pg.locator(first).locator('[data-a="answer"]').click(); };
-const own = async pg => { await pg.waitForSelector('#toast:has-text("Quiz publicado")'); await pg.waitForFunction(() => location.hash === '#perfil'); await pg.locator('.mq').first().click(); await pg.waitForSelector(first); };
+const own = async pg => { await pg.waitForSelector('#toast:has-text("Publicado")'); await pg.waitForFunction(() => location.hash === '#feed'); await pg.locator('#feedL .qz-c').first().click(); await pg.waitForSelector(first); };
 (async () => {
   fs.mkdirSync(OUT, { recursive: true }); await db.connect();
   const endIn = ms => db.query('update posts set quiz_ends_at = _now() + $1 where id = (select max(id) from posts)', [ms]); // adianta o fim do último quiz

@@ -1,5 +1,5 @@
 'use strict';
-// Comunidade: filtros com respostas fora de ordem, busca, comentários, quizzes com várias páginas e troca de conta.
+// Comunidade: filtros com respostas fora de ordem, busca, comentários, quiz apagado e troca de conta.
 // Uso: com o servidor local no ar (npm run dev), node supabase/test/local/e2e-comunidade.js [pasta dos prints]
 const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path');
 const { chromium } = require('playwright'), { Client } = require('pg');
@@ -32,14 +32,13 @@ const shot = async (pg, n) => { await pg.waitForTimeout(350); await pg.screensho
   // Filtros: a resposta atrasada do filtro anterior não troca a lista
   await goto(pg, 'turma'); await pg.waitForSelector('#tuL .st, #tuL .empty');
   await db.query('update profiles set last_seen = _now() where id = $1', [diego]);
-  await slow(pg, ['filter=online', 900]); await pg.click('#tuC [data-k="online"]'); await pg.click('#tuC [data-k="top"]');
-  await pg.waitForSelector('#tuL .st .n'); const top = await texts(pg, '#tuL .st b'); await pg.waitForTimeout(1200);
-  assert.deepStrictEqual(await texts(pg, '#tuL .st b'), top); assert.strictEqual(await pg.locator('#tuL .you').count(), 0);
-  assert.strictEqual(await pg.getAttribute('#tuC [data-k="top"]', 'aria-pressed'), 'true');
+  await slow(pg, ['filter=online', 900]); await pg.click('#tuC [data-k="online"]'); await pg.click('#tuC [data-k="recent"]');
+  await pg.waitForSelector('#tuL .st .sta, #tuL .empty'); const rec = await texts(pg, '#tuL .st b'); await pg.waitForTimeout(1200);
+  assert.deepStrictEqual(await texts(pg, '#tuL .st b'), rec); assert.strictEqual(await pg.getAttribute('#tuC [data-k="recent"]', 'aria-pressed'), 'true');
   const old = await post({ t: 'SO DO MES', ago: 10 * 864e5 }); await db.query("insert into reactions(post_id, user_id, value, created_at) select $1, id, 1, _now() from profiles limit 9", [old]);
   await goto(pg, 'ranking'); await pg.waitForSelector('#rkL .pos, #rkL .plain .empty');
-  await slow(pg, ['period=month', 900]); await pg.click('#rkC [data-k="month"]'); await pg.click('#rkC [data-k="week"]'); await pg.waitForTimeout(1300);
-  assert.ok(!(await pg.textContent('#rkL')).includes('SO DO MES')); await pg.click('#rkC [data-k="month"]'); await pg.waitForSelector('#rkL :text("SO DO MES")');
+  await slow(pg, ['period=month', 900]); await pg.selectOption('#rkP', 'month'); await pg.selectOption('#rkP', 'week'); await pg.waitForTimeout(1300);
+  assert.ok(!(await pg.textContent('#rkL')).includes('SO DO MES')); await pg.selectOption('#rkP', 'month'); await pg.waitForSelector('#rkL :text("SO DO MES")');
 
   // Busca: @usuário, sem acento, e respostas fora de ordem
   await goto(pg, 'buscar'); const find = async q => { await pg.fill('#bq', q); await pg.waitForTimeout(600); return texts(pg, '#bL .cl b'); };
@@ -65,18 +64,8 @@ const shot = async (pg, n) => { await pg.waitForTimeout(350); await pg.screensho
   assert.strictEqual(await pg.getAttribute('#postC [data-a="dn"]', 'aria-pressed'), 'true'); assert.strictEqual((await db.query('select value from reactions where post_id = $1', [B])).rows[0].value, -1);
   await db.query('update posts set hidden = true where id = $1', [B]); await pg.click('#postC [data-a="up"]'); await pg.waitForSelector('#postC .post.hid');
 
-  // Quizzes: várias páginas, voltar e tempo esgotado não encolhem a lista
   const mk = await open(browser, 'ana@exemplo.com');
-  const ids = await mk.evaluate(async () => { const r = []; for (let i = 0; i < 45; i++) { const f = new FormData(); f.set('type', 'quiz'); f.set('text', 'Quiz ' + i); f.set('options', '["Sim","Não"]'); f.set('quiz', JSON.stringify({ kind: 'abcd', answer: 0, hours: 24 })); r.push((await M_API('POST', '/posts', f)).id); } return r; });
-  await goto(pg, 'quizzes'); await pg.waitForSelector('[data-qz="open"] .mq'); const n = () => pg.locator('[data-qz="open"] .mq').count();
-  while (await pg.locator('[data-qz="open"] .more').count()) { await pg.locator('[data-qz="open"] .more').click().catch(() => {}); await pg.waitForTimeout(150); }
-  assert.strictEqual(await n(), 45); assert.strictEqual(await pg.textContent('.qz-hd em'), '45');
-  await pg.locator(`#qzL a[href="#post/${ids[2]}"]`).click(); await pg.waitForSelector('#postC .qz'); await slow(pg, ['GET /posts/', 900]);
-  await pg.locator('#postC .po').first().focus(); await pg.keyboard.press('Enter'); assert.strictEqual(await pg.evaluate(() => document.activeElement.dataset.a), 'qzPick');
-  await pg.click('#postC [data-a="answer"]'); await pg.waitForSelector('#postC .qz-r:has-text("Resposta enviada")');
-  await pg.click('#s-post [data-a="back"]'); await pg.waitForTimeout(700); assert.strictEqual(await n(), 44); assert.ok(await pg.evaluate(() => scrollY) > 1500); await shot(pg, 'quizzes');
-  await db.query('update posts set quiz_ends_at = _now() - 1 where id = $1', [ids[5]]); await pg.evaluate(id => { document.querySelector(`#qzL a[href="#post/${id}"]`).dataset.end = 1; }, ids[5]); await pg.waitForTimeout(6000);
-  assert.strictEqual(await n(), 43); assert.ok(await pg.evaluate(() => scrollY) > 1500);
+  const ids = await mk.evaluate(async () => { const r = []; for (let i = 0; i < 6; i++) { const f = new FormData(); f.set('type', 'quiz'); f.set('text', 'Quiz ' + i); f.set('options', '["Sim","Não"]'); f.set('quiz', JSON.stringify({ kind: 'abcd', answer: 0, hours: 24 })); r.push((await M_API('POST', '/posts', f)).id); } return r; });
   // resposta atrasada do post não desfaz a que a pessoa já deu; quiz apagado explica o que houve
   await slow(pg, ['GET /posts/' + ids[3], 1200]); await goto(pg, 'post/' + ids[3]); await pg.locator('#postC .po').first().click(); await pg.click('#postC [data-a="answer"]'); await pg.waitForTimeout(1600);
   assert.ok((await pg.textContent('#postC')).includes('Resposta enviada'));
@@ -87,8 +76,8 @@ const shot = async (pg, n) => { await pg.waitForTimeout(350); await pg.screensho
 
   // Nome comprido e sem espaço não invade o contador; outra conta não vê a busca anterior
   await db.query("update profiles set name = 'anacarolinaoliveira2024', last_seen = _now(), show_online = true where id = $1", [ana]);
-  const small = await open(browser, 'diego@exemplo.com', 320); await goto(small, 'turma'); await small.click('#tuC [data-k="top"]');
-  const st = small.locator('.st', { hasText: 'anacarolina' }); await st.waitFor();
+  const small = await open(browser, 'diego@exemplo.com', 320); await goto(small, 'ranking'); await small.click('#rkC [data-k="u"]'); assert.ok(await small.locator('#rkP').isHidden());
+  const st = small.locator('#rkU .st', { hasText: 'anacarolina' }); await st.waitFor();
   assert.ok(await st.evaluate(e => { const r = document.createRange(); r.selectNodeContents(e.querySelector('.m b')); return r.getBoundingClientRect().right <= e.querySelector('.ct').getBoundingClientRect().left; })); await shot(small, 'nome-320');
   await goto(small, 'buscar'); await small.fill('#bq', 'sofia'); await small.waitForSelector('#bL .cl');
   await goto(small, 'ajustes'); await small.click('[data-a="logout"]'); const ok = small.locator('[data-a="logoutOk"]'); if (await ok.count()) await ok.click();

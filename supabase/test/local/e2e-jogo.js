@@ -15,7 +15,7 @@ async function open(browser, email, opt = {}) {
 const shot = async (pg, n, ms = 450) => { await pg.waitForTimeout(ms); await pg.screenshot({ path: path.join(OUT, n + '.png') }); };
 const wide = pg => pg.evaluate(() => { const s = document.querySelector('#s-partida'); return Math.max(document.documentElement.scrollWidth - innerWidth, s.hidden ? 0 : s.scrollWidth - s.clientWidth); });
 const rid = pg => +pg.url().split('jogo/')[1], one = async (q, a) => (await db.query(q, a)).rows[0];
-const quizzes = async pg => { await pg.click('#nav a[href="#turma"]'); await pg.click('#s-turma .sg a[href="#quizzes"]'); await pg.waitForSelector('.jg-e'); };
+const quizzes = async pg => { await pg.click('#nav a[href="#quizzes"]'); await pg.waitForSelector('.jg-e'); };
 async function reply(pg, good, shotName) {
   await pg.waitForSelector('.jg-o:not([aria-disabled])'); const pos = +(await pg.textContent('#jgPos')).match(/\d+/)[0] - 1;
   const { x } = await one('select qs->$2::int x from game_rounds where id = $1', [rid(pg), pos]), ok = x.ord.indexOf(bank.get(x.id).answer);
@@ -29,7 +29,7 @@ const cont = async pg => { await pg.waitForFunction(() => document.querySelector
   await db.query("update profiles set last_seen = 0, show_online = true; update profiles p set name = initcap(split_part(u.email, '@', 1)) || ' Teste' from auth.users u where u.id = p.id");
   const browser = B = await chromium.launch(), ana = await open(browser, 'ana@exemplo.com', { deviceScaleFactor: 2 });
 
-  // Entrada: um cartão só, dentro de Quizzes; nada no Início
+  // Entrada: um cartão só, dentro de Praticar; nada no Início
   assert.strictEqual(await ana.locator('#s-feed .jg-e, #s-feed [data-j]').count(), 0); await quizzes(ana); await shot(ana, '01-quizzes'); await ana.click('.jg-e'); await ana.waitForSelector('.jg-2'); await shot(ana, '02-inicio-vazio');
 
   // Rodada sozinho
@@ -84,6 +84,6 @@ const cont = async pg => { await pg.waitForFunction(() => document.querySelector
   await pc.keyboard.press('Enter'); await pc.waitForSelector('#jgPos:has-text("2 de 10")'); await pc.waitForSelector('.jg-ex.no:has-text("O tempo acabou")', { timeout: 45000 });
 
   // Banco sem o jogo: o cartão some e o resto da aba funciona
-  await pc.route(/__rpc\/game_home/, r => r.fulfill({ json: { data: null, error: { message: 'Could not find the function public.game_home' } } })); await pc.goto('about:blank'); await pc.goto(URL + '#quizzes'); await pc.waitForSelector('#qzL [data-a="myQz"]'); await pc.waitForSelector('.jg-e', { state: 'detached' });
+  await pc.route(/__rpc\/game_home/, r => r.fulfill({ json: { data: null, error: { message: 'Could not find the function public.game_home' } } })); await pc.goto('about:blank'); await pc.goto(URL + '#quizzes'); await pc.waitForSelector('#s-quizzes [data-est] button'); await pc.waitForSelector('.jg-e', { state: 'detached' });
   assert.deepStrictEqual(errors, []); await browser.close(); await db.end(); console.log('ok: jogo de quiz');
 })().catch(async e => { console.error(e, errors); let i = 0; for (const c of B ? B.contexts() : []) for (const p of c.pages()) await p.screenshot({ path: path.join(OUT, `falha-${i++}.png`) }).catch(() => {}); process.exit(1); }); // tela de cada pessoa na hora da falha

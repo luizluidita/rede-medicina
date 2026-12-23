@@ -13,7 +13,7 @@ async function ctx(b, opt = {}) {
 }
 const login = async (p, email) => { await p.fill('#email', email); await p.fill('#senha', 'demo1234'); await p.click('#lgBtn'); };
 const enter = async (p, email) => { await p.goto(URL); await p.click('a.btn.gh[href="#entrar"]'); await login(p, email); await p.waitForSelector('#feedL .post:not(.sk)'); };
-const quizzes = async p => { await p.click('#nav a[href="#turma"]'); await p.click('#s-turma .sg a[href="#quizzes"]'); await p.waitForSelector('.cs-e'); };
+const quizzes = async p => { await p.click('#nav a[href="#quizzes"]'); await p.waitForSelector('.cs-e'); };
 const shot = async (p, n, full) => { await p.waitForTimeout(500); await p.screenshot({ path: path.join(OUT, n + '.png'), fullPage: !!full }); };
 const fits = async (p, w) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem rolagem para o lado: ' + w);
 const clues = (p, n) => p.waitForFunction(k => document.querySelectorAll('.cs-cl li').length === k, n);

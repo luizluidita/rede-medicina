@@ -22,7 +22,7 @@ async function get() {
   d.end = Date.now() + d.left; H = d; off = false; return d;
 }
 
-// ---------- Cartão na aba Quizzes ----------
+// ---------- Cartão em Praticar ----------
 function drawEntry() {
   const el = $('#csE'), any = H && (H.cases.base || H.cases.clin); if (off || !any) { el.innerHTML = ''; return; }
   const l = Object.keys(TR).filter(k => H.cases[k]), dn = l.filter(k => H.cases[k].done);

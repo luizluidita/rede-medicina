@@ -16,20 +16,27 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.
 
 ## Quiz
-- Publicar > **Quiz** já abre com uma pergunta do banco: é só tocar em "Publicar este quiz". A pessoa pode filtrar por matéria, semestre inteiro e nível, tocar em "Sortear outra" ou em "Escolher da lista"; "Escrever a minha", no topo, abre o mesmo modelo em branco.
+- Publicar > **Quiz**: a pessoa escolhe matéria, nível e tipo e toca em "Sortear pergunta". O sorteio é do banco (`quiz_draw`): a mesma pergunta fica guardada até publicar ou trocar, com 3 trocas por dia e até 3 sorteios novos por dia depois de publicar. Só entram fáceis e médias: as difíceis ficam para o jogo. "Escrever a minha" abre o mesmo modelo em branco.
 - Quatro modelos: alternativas, verdadeiro ou falso, foto ("que estrutura é essa?") e o jogo "Quem sou eu?" (pistas abertas uma a uma).
-- O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso (as das perguntas prontas estão em `quiz/prontos.json`, que é público).
-- Banco de perguntas: `quiz/prontos.json` (imagens e créditos na mesma pasta). Para acrescentar, siga o mesmo formato: `topic` é o tema (sem ele, fica em "Variadas"; um tema novo aparece sozinho na tela), `level` é `facil`, `media` ou `dificil`, o código tem no máximo 4 números e `sem`, o semestre (o mesmo para todo o tema); `npm test` confere todas. As publicadas nos últimos 30 dias não são sugeridas de novo enquanto houver outras.
+- O autor escolhe o tempo para responder: 1, 6 ou 24 horas (padrão). Cada pessoa tem uma tentativa. Quando o tempo acaba, todos veem a resposta certa, a explicação e as porcentagens, e os comentários abrem sozinhos (antes ficam fechados, contra spoiler). O banco não envia a resposta certa antes disso, nem para quem publicou, se a pergunta é do banco.
+- **As perguntas e respostas ficam só no banco** (tabela `game_questions`), nunca neste repositório, que é público. As imagens e os créditos estão em `quiz/`.
 - Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
 
 ## Jogo de quiz (rodada sozinho e duelo)
-- Comunidade > Quizzes > cartão **Jogo de quiz**. O aluno joga 10 perguntas do banco (20 s cada) sozinho ou desafia um colega: se os dois estão na tela, começam juntos e cada um vê o progresso e os pontos do outro; se não, o outro joga em até 48 h e o aviso chega no sino.
-- Pontos: 1000 a 500 pela rapidez, mais 100 por acerto seguido (até 500). Pontos viram XP, níveis, medalhas, dias seguidos, ranking da semana (10 primeiras rodadas de cada dia) e ligas, que viram na segunda-feira.
+- Comunidade > Quizzes > cartão **Jogo de quiz**. O aluno joga sozinho ou desafia um colega: se os dois estão na tela, começam juntos e cada um vê o progresso e os pontos do outro; se não, o outro joga em até 48 h e o aviso chega no sino.
+- Níveis: em Tudo misturado, Variadas ou um semestre, Todos e Fácil têm 10 perguntas, Médio 15 e Difícil 20; uma matéria só, até 10. Difícil só traz difíceis (médias completam se houver menos de 5); Fácil e Médio se completam, sem difíceis; Todos tem no máximo 3 difíceis.
+- O relógio é de cada pergunta: leitura (180 palavras por minuto) mais 15 s (fácil), 12 s (médio) ou 10 s (difícil) para pensar, entre 12 e 45 s; foto e pistas, 20 s ou mais. Médio vale x1,5 e difícil x2.
+- **Todos os números ajustáveis** (tempos, tamanhos, descanso, trocas, limites) ficam na função `_game_cfg`, no `schema.sql`.
+- Cada conta vê no máximo 100 perguntas diferentes por dia (jogo, sorteio e quizzes respondidos). O limite só barra partida nova, nunca corta uma começada; um duelo recebido espera até o dia seguinte.
+- A certa e a explicação aparecem só logo depois de responder; não há gabarito no fim da rodada.
+- `game_qstats` guarda o acerto da primeira vez de cada aluno (sem contas de teste). No SQL do Supabase, `select * from game_level_check` lista as perguntas cujo acerto real não combina com o nível, a partir de 30 respostas.
+- Descanso: a pergunta que a pessoa viu (no jogo, no sorteio para publicar ou num quiz da Comunidade) só volta depois de 30 dias (`game_seen`). Com poucas descansadas a rodada fica mais curta; com menos de 5, repete as mais antigas e avisa. Sair no meio gasta só as que apareceram.
+- **Desafio Mestre:** abre no nível 4, sem perguntas fáceis, até 30 perguntas, acaba no terceiro erro, 3 tentativas por dia.
+- Pontos: 1000 a 500 pela rapidez, mais 100 por acerto seguido (até 500), vezes o nível da pergunta. Pontos viram XP, níveis, medalhas, dias seguidos, ranking da semana (10 primeiras rodadas de cada dia) e ligas, que viram na segunda-feira.
 - As regras ficam no banco (seção "Jogo de quiz" do `schema.sql`): ele entrega uma pergunta por vez, conta o tempo e só mostra a certa depois da resposta. Telas: `jogo.js` e `jogo.css`.
-- **Para ligar num banco que já existe:** rode `supabase/jogo.sql` (tudo o que o jogo muda) **antes** de publicar os arquivos do site. Num banco novo: `schema.sql` e depois `jogo-perguntas.sql`. Sem isso, o cartão não aparece.
-- **Mais perguntas:** acrescente em `quiz/prontos.json`, rode `node supabase/gera-jogo.js` e depois só o `supabase/jogo-perguntas.sql` no Supabase. Um tema aparece com 5 perguntas ou mais.
-- Como `quiz/prontos.json` é público (o site usa em Publicar > Quiz), quem abrir esse arquivo acha as respostas.
-- Testes: `npm test` e `node supabase/test/local/e2e-jogo.js` e `node supabase/test/local/e2e-jogo-falhas.js` (podem rodar juntos, cada um com seu banco e porta), com o servidor local no ar (carregue também o `jogo-perguntas.sql` no banco local).
+- **Para atualizar um banco que já existe:** rode `supabase/jogo.sql` (tudo o que o jogo e o quiz mudam, sem mexer nas perguntas) **antes** de publicar os arquivos do site. Num banco novo: `schema.sql` e depois as perguntas. Quem mexe no jogo dentro do `schema.sql` roda `node supabase/gera-jogo.js` para refazer o `jogo.sql`.
+- **Mais perguntas:** num arquivo JSON fora do repositório (campos `id`, `kind`, `level`, `subject`, `topic`, `sem`, `q`, `options`, `answer`, `explain`, `img`), rode `node supabase/gera-jogo.js perguntas /caminho/perguntas.json > /tmp/perguntas.sql` e execute o SQL no Supabase. Só acrescenta ou corrige; para tirar uma, `active = false`. Um tema aparece com 5 perguntas ou mais.
+- Testes: `npm test` e, com o servidor local no ar, `e2e-jogo.js`, `e2e-jogo-falhas.js` e `e2e-jogo-niveis.js` em `supabase/test/local/` (podem rodar juntos, cada um com seu banco e porta). Usam perguntas inventadas: `node supabase/test/banco.js | psql ...` carrega no banco local. Com `BANCO=/caminho/perguntas.json` usam as verdadeiras, e `npm test` confere que nenhuma aparece nos arquivos do repositório.
 
 ## Novo na v0.4: pagamento pelo app
 - O aluno paga ao app pelo **Mercado Pago** (Pix ou cartão); o acesso é liberado assim que o pagamento é confirmado.

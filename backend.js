@@ -267,12 +267,13 @@ const routes = [
     return fixPost(await rpc('create_post', { p: { type, text: fd.get('text') || '', anon: bool('anon'), show_faculty: bool('show_faculty'),
       comments_open: bool('comments_open'), ask: bool('ask'), options: JSON.parse(fd.get('options') || '[]'), quiz: JSON.parse(fd.get('quiz') || '{}'), file: f } }));
   }],
-  ['GET', /^\/quiz-used$/, () => rpc('quiz_used')],
+  ['POST', /^\/quiz-draw$/, (m, b) => rpc('quiz_draw', { p_theme: b.theme || '', p_level: b.level || '', p_kind: b.kind || '', p_from: b.from || '' })],
   ['GET', /^\/quizzes\/(open|ended|mine)$/, async ([, k], b, q) => { const d = await rpc('quiz_list', { p_which: k, p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   // Jogo de quiz: rodada sozinho e duelo
   ['GET', /^\/game$/, () => rpc('game_home')],
   ['GET', /^\/game\/calls$/, () => rpc('game_calls')],
   ['POST', /^\/game\/solo$/, (m, b) => rpc('game_solo', { p_theme: b.theme || '', p_level: b.level || '' })],
+  ['POST', /^\/game\/master$/, () => rpc('game_master')],
   ['POST', /^\/game\/challenge$/, (m, b) => rpc('game_challenge', { p_user: b.user_id, p_theme: b.theme || '', p_level: b.level || '' })],
   ['GET', /^\/game\/(\d+)$/, ([, id]) => rpc('game_state', { p_round: +id })],
   ['GET', /^\/game\/(\d+)\/peek$/, ([, id]) => rpc('game_peek', { p_round: +id })],

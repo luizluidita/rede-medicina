@@ -5,7 +5,7 @@ const assert = require('node:assert'), fs = require('node:fs'), path = require('
 const { chromium } = require('playwright'), { Client } = require('pg');
 const db = new Client({ connectionString: process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mdev' });
 const URL = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[2] || '/tmp/shots-jogo';
-let B; const errors = [], bank = new Map(JSON.parse(fs.readFileSync(path.join(__dirname, '../../../quiz/prontos.json'), 'utf8')).map(x => [x.id, x]));
+let B; const errors = [], { byId: bank } = require('../banco.js');
 async function open(browser, email, opt = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true, isMobile: true, ...opt });
   const pg = await ctx.newPage(); pg.on('pageerror', e => errors.push(email + ': ' + e.message));
@@ -24,7 +24,7 @@ async function reply(pg, good, shotName) {
 }
 const cont = async pg => { await pg.waitForFunction(() => document.querySelector('.jg-ex')); await pg.waitForTimeout(550); await pg.press('.jg-ex .btn', 'Enter'); }; // o botão ignora toques no primeiro meio segundo
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks; delete from notices where kind = 'duel'");
+  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks, game_seen; delete from notices where kind = 'duel'");
   await db.query("update profiles set last_seen = 0, show_online = true; update profiles p set name = initcap(split_part(u.email, '@', 1)) || ' Teste' from auth.users u where u.id = p.id");
   const browser = B = await chromium.launch(), ana = await open(browser, 'ana@exemplo.com', { deviceScaleFactor: 2 });
 
@@ -32,12 +32,12 @@ const cont = async pg => { await pg.waitForFunction(() => document.querySelector
   assert.strictEqual(await ana.locator('#s-feed .jg-e, #s-feed [data-j]').count(), 0); await quizzes(ana); await shot(ana, '01-quizzes'); await ana.click('.jg-e'); await ana.waitForSelector('.jg-2'); await shot(ana, '02-inicio-vazio');
 
   // Rodada sozinho
-  await ana.click('[data-j="solo"]'); await ana.waitForSelector('.jg-th'); assert.ok(await ana.locator('.jg-th').count() > 20); await ana.click('[data-j="lv"][data-k="facil"]'); await shot(ana, '03-temas'); await ana.click('[data-j="lv"][data-k=""]'); await ana.click('.jg-th:has-text("Coração")');
+  await ana.click('[data-j="solo"]'); await ana.waitForSelector('.jg-th'); assert.ok(await ana.locator('.jg-th').count() > 5); await ana.click('[data-j="lv"][data-k="facil"]'); await shot(ana, '03-temas'); await ana.click('[data-j="lv"][data-k=""]'); await ana.click('.jg-th:has-text("Coração")');
   await ana.waitForSelector('#jgN b'); assert.ok(await ana.locator('#nav').isHidden()); await shot(ana, '04-contagem', 900);
   await reply(ana, true, '05-pergunta'); await ana.waitForTimeout(150); await ana.screenshot({ path: path.join(OUT, '06-acerto.png') });
   assert.ok(+(await one('select points p from game_players')).p > 500); await cont(ana);
   // Recarregar no meio: mesma pergunta, relógio andando
-  await ana.waitForSelector('#jgPos:has-text("2 de 10")'); const q2 = await ana.textContent('#jgQ'); await ana.waitForTimeout(2500); await ana.reload(); await ana.waitForSelector('.jg-o'); assert.strictEqual(await ana.textContent('#jgQ'), q2); assert.ok(+(await ana.textContent('#jgS')) <= 18);
+  await ana.waitForSelector('#jgPos:has-text("2 de 10")'); const q2 = await ana.textContent('#jgQ'); await ana.waitForTimeout(2500); await ana.reload(); await ana.waitForSelector('.jg-o'); assert.strictEqual(await ana.textContent('#jgQ'), q2); { const { t } = await one('select total_ms t from game_players'); assert.ok(+(await ana.textContent('#jgS')) <= t / 1000 - 2); }
   // Voltar do navegador pergunta antes de sair e a partida continua
   await ana.goto('about:blank'); await ana.goto(URL + '#jogo'); await ana.waitForSelector('.jg-row:has-text("Continuar a rodada")'); await ana.click('.jg-row:has-text("Continuar a rodada")'); await ana.waitForSelector('.jg-o');
   await ana.goBack(); await ana.waitForSelector('#sheet:has-text("Sair da partida?")'); assert.match(ana.url(), /#jogo\/\d+$/); await shot(ana, '07-sair'); await ana.click('[data-j="stay"]'); await ana.waitForSelector('#shw', { state: 'hidden' });
@@ -45,7 +45,7 @@ const cont = async pg => { await pg.waitForFunction(() => document.querySelector
   // Internet cai na hora de responder: reenvia sozinho e conta uma vez
   await ana.waitForSelector('#jgPos:has-text("3 de 10")'); let cut = 2; await ana.route(/__rpc\/game_answer/, r => (cut-- > 0 ? r.abort() : r.continue())); await reply(ana, true); await ana.unroute(/__rpc\/game_answer/); assert.strictEqual((await one('select count(*)::int c from game_answers')).c, 3); await cont(ana);
   for (let i = 3; i < 10; i++) { await reply(ana, i !== 9, i === 5 ? '09-sequencia' : ''); await cont(ana); }
-  await ana.waitForSelector('.jg-end'); await shot(ana, '10-fim', 1500); assert.match(await ana.textContent('.jg-sts'), /8\/10/); await ana.click('.jg-rev summary'); assert.strictEqual(await ana.locator('.jg-rev li').count(), 10); await shot(ana, '11-revisao'); assert.ok(await wide(ana) <= 0);
+  await ana.waitForSelector('.jg-end'); await shot(ana, '10-fim', 1500); assert.match(await ana.textContent('.jg-sts'), /8\/10/); assert.strictEqual(await ana.locator('.jg-end details').count(), 0, 'sem gabarito no fim'); assert.ok(await wide(ana) <= 0);
   await ana.click('.jg-bt [data-j="leave"]'); await ana.waitForSelector('.jg-pod .p1:has-text("Você")');
 
   // Duelo ao vivo com o Bruno (tema escuro)
@@ -73,8 +73,8 @@ const cont = async pg => { await pg.waitForFunction(() => document.querySelector
   // Computador, sem animação, com teclado e foto
   const pc = await open(browser, 'diego@exemplo.com', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, reducedMotion: 'reduce' }); await quizzes(pc); await shot(pc, '27-pc-quizzes'); await pc.click('.jg-e'); await pc.waitForSelector('.jg-pod'); await shot(pc, '28-pc-inicio');
   await pc.click('[data-j="solo"]'); await pc.click('.jg-th:has-text("variadas"):not(.all)'); const pid = await pc.waitForFunction(() => /jogo\/\d+/.test(location.hash) && location.hash.split('/')[1]).then(x => x.jsonValue());
-  await db.query(`update game_rounds set qs = jsonb_set(qs, '{0}', '{"id":"foto-01","ord":[0,1,2,3]}') where id = $1`, [+pid]); await pc.waitForSelector('.jg-o'); await shot(pc, '29-pc-foto'); await pc.keyboard.press('4'); await pc.waitForSelector('.jg-ex.ok'); assert.strictEqual(await pc.evaluate(() => document.activeElement.dataset.j), 'next'); await shot(pc, '30-pc-acerto'); assert.strictEqual(await pc.locator('.jg-fx div > i').count(), 0);
-  await pc.keyboard.press('Enter'); await pc.waitForSelector('#jgPos:has-text("2 de 10")'); await pc.waitForSelector('.jg-ex.no:has-text("O tempo acabou")', { timeout: 25000 });
+  await db.query(`update game_rounds set qs = jsonb_set(qs, '{0}', '{"id":"foto-01","ord":[0,1,2,3]}') where id = $1`, [+pid]); await pc.waitForSelector('.jg-o'); await shot(pc, '29-pc-foto'); await pc.keyboard.press(String(bank.get('foto-01').answer + 1)); await pc.waitForSelector('.jg-ex.ok'); assert.strictEqual(await pc.evaluate(() => document.activeElement.dataset.j), 'next'); await shot(pc, '30-pc-acerto'); assert.strictEqual(await pc.locator('.jg-fx div > i').count(), 0);
+  await pc.keyboard.press('Enter'); await pc.waitForSelector('#jgPos:has-text("2 de 10")'); await pc.waitForSelector('.jg-ex.no:has-text("O tempo acabou")', { timeout: 45000 });
 
   // Banco sem o jogo: o cartão some e o resto da aba funciona
   await pc.route(/__rpc\/game_home/, r => r.fulfill({ json: { data: null, error: { message: 'Could not find the function public.game_home' } } })); await pc.goto('about:blank'); await pc.goto(URL + '#quizzes'); await pc.waitForSelector('#qzL [data-a="myQz"]'); await pc.waitForSelector('.jg-e', { state: 'detached' });

@@ -286,6 +286,12 @@ const routes = [
   ['POST', /^\/game\/(\d+)\/next$/, ([, id], b) => rpc('game_next', { p_round: +id, p_pos: b.pos })],
   ['POST', /^\/game\/(\d+)\/answer$/, ([, id], b) => rpc('game_answer', { p_round: +id, p_pos: b.pos, p_opt: b.opt })],
   ['POST', /^\/game\/(\d+)\/(go|decline|rematch|quit|leave)$/, ([, id, a]) => rpc('game_' + a, { p_round: +id })],
+  // Provas do Revalida
+  ['GET', /^\/reval$/, () => rpc('reval_home')],
+  ['POST', /^\/reval$/, (m, b) => rpc('reval_start', { p_exam: b.exam, p_mode: b.mode })],
+  ['GET', /^\/reval\/(\d+)$/, ([, id]) => rpc('reval_get', { p_run: +id })],
+  ['POST', /^\/reval\/(\d+)\/answer$/, ([, id], b) => rpc('reval_answer', { p_run: +id, p_n: b.n, p_opt: b.opt })],
+  ['POST', /^\/reval\/(\d+)\/finish$/, ([, id]) => rpc('reval_finish', { p_run: +id })],
   ['GET', /^\/asks$/, async (m, b, q) => { const d = await rpc('ask_list', { p_filter: q.get('filter') || 'all', p_q: q.get('q') || '', p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   ['DELETE', /^\/posts\/(\d+)$/, ([, id]) => rpc('delete_post', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],

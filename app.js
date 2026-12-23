@@ -505,6 +505,9 @@ setInterval(tuLive, 60000);
 // ---------- Jogo de quiz (jogo.js) ----------
 const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, brl, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
 
+// ---------- Provas do Revalida (revalida.js) ----------
+const RV = window.M_REVAL ? window.M_REVAL({ $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act: (f, b) => act(f, b) }) : null;
+
 // ---------- Caso do Dia (caso.js) ----------
 const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
 
@@ -524,7 +527,7 @@ async function qzPages(k, min = 0) {
 }
 const qzShown = k => document.querySelectorAll(`#qzL [data-qz="${k}"] .mq`).length;
 async function rQuizzes(quiet) {
-  if (JG) JG.entry(); if (CS) CS.entry();
+  if (JG) JG.entry(); if (CS) CS.entry(); if (RV) RV.entry();
   const L = $('#qzL'), n = ++qzReq; if (!L.querySelector('.mq')) L.innerHTML = skel('row', 5);
   qzBusy = true;
   try {
@@ -1258,6 +1261,7 @@ function rPay(hash) {
 }
 // Produtos do próprio app (supabase/produtos.sql): para onde ir depois de pagar.
 const APPPROD = {
+  revalida: { to: 'revalida', ic: 'school', see: 'Abrir as provas', where: 'As provas do Revalida já estão abertas para você.' },
   rodadas_10: { to: 'jogo', ic: 'play', see: 'Jogar', where: 'Suas 10 rodadas extras já estão no jogo e não vencem.' },
 };
 async function pyCheck(hash, n) {
@@ -1526,7 +1530,7 @@ function onHash() {
   route();
 }
 // Telas de dentro acendem o item do menu a que pertencem.
-const NAVUP = { ranking: 'turma', quizzes: 'turma', jogo: 'turma', caso: 'turma', veteranos: 'turma', conversa: 'chat', material: 'loja', anunciar: 'loja', carteira: 'loja', pagamento: 'loja', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
+const NAVUP = { ranking: 'turma', quizzes: 'turma', jogo: 'turma', caso: 'turma', revalida: 'turma', veteranos: 'turma', conversa: 'chat', material: 'loja', anunciar: 'loja', carteira: 'loja', pagamento: 'loja', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
 function route() {
   let [h, arg] = (location.hash.slice(1) || '').split('/');
   if (h === 'rede') h = '';
@@ -1541,7 +1545,7 @@ function route() {
   if (!document.getElementById('s-' + h)) h = ME ? 'feed' : 'inicio';
   if (!HST.length) HST.push(location.hash || '#');
   if (h !== 'conversa') { stopConv(); cv = null; }
-  if (JG && h !== 'partida') JG.stop();
+  if (JG && h !== 'partida') JG.stop(); if (RV) RV.stop();
   CUR = h; document.documentElement.classList.toggle('ptr', h === 'feed'); // no Início quem atualiza é o app, não o navegador
   document.querySelectorAll('.scr').forEach(s => {
     const on = s.id === 's-' + h;
@@ -1556,7 +1560,7 @@ function route() {
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else if (h === 'veteranos') $('#fab').dataset.a = 'pubAsk'; else delete $('#fab').dataset.a; }
   document.body.classList.toggle('fabon', !!f); document.body.classList.toggle('cmpin', h === 'feed'); // no topo do Início a caixa já faz esse papel
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), caso: () => CS && CS.home(arg), partida: () => JG && JG.play(+arg), veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), caso: () => CS && CS.home(arg), revalida: () => RV && RV.show(arg), partida: () => JG && JG.play(+arg), veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
@@ -1624,7 +1628,7 @@ const reboot = () => { if (navigator.onLine === false) boot(); else location.rel
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); vtReq++; vt = 'all'; vtLast = $('#vq').value = $('#vtL').innerHTML = ''; tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
-  if (JG) JG.reset(); if (CS) CS.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
+  if (JG) JG.reset(); if (CS) CS.reset(); if (RV) RV.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; sideOk = false; $('#sdOl').hidden = $('#sdHot').hidden = true; $('#olS3').innerHTML = $('#sdHotL').innerHTML = ''; document.body.classList.remove('desk'); $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; adReq++; auReq++; recOff(); ssSet('m_want', null);
   ['#wlC', '#mtC', '#mtB', '#msgs', '#cvH', '#cvO', '#admC'].forEach(x => { $(x).innerHTML = ''; });

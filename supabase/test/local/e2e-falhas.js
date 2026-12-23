@@ -77,7 +77,7 @@ const dims = (pg, b, type) => pg.evaluate(async ([d, type]) => { const i = new I
     for (const pg of [s, d]) { await pg.waitForFunction(() => document.querySelectorAll('#msgs .msg:not(.pend)').length >= 6); assert.deepStrictEqual(await texts(pg), ['n0', 'n1', 'n2', 'n3', 'n4', 'n5']); }
   });
   await T('chat: duas enviadas seguidas ficam na tela mesmo com a primeira resposta atrasada', async () => {
-    const s = await open('sofia'); await chat(s, c1); await slow(s, 'send_message', { after: 1200 });
+    const s = await open('sofia'); await chat(s, c1); await slow(s, 'send_once', { after: 1200 });
     await say(s, 'primeira'); await wait(100); await say(s, 'segunda'); await wait(1700);
     await s.waitForFunction(() => !document.querySelector('#msgs .pend'));
     assert.deepStrictEqual((await texts(s)).slice(-2), ['primeira', 'segunda']);
@@ -86,9 +86,9 @@ const dims = (pg, b, type) => pg.evaluate(async ([d, type]) => { const i = new I
     const s = await open('sofia'); await chat(s, c1); await s.fill('#cin', 'só para o Diego');
     await go(s, 'chat'); await chat(s, c2); assert.strictEqual(await s.inputValue('#cin'), '');
     await s.fill('#cin', 'para a Laura'); await chat(s, c1); assert.strictEqual(await s.inputValue('#cin'), 'só para o Diego');
-    await slow(s, 'send_message', { ms: 500, fail: true }); await say(s, 'importante'); await s.fill('#cin', 'outra');
+    await slow(s, 'send_once', { ms: 500, fail: true }); await say(s, 'importante'); await s.fill('#cin', 'outra');
     await s.waitForFunction(() => document.querySelector('#cin').value === 'importante outra');
-    await slow(s, 'send_message', { ms: 700, fail: true }); await say(s, 'falhou longe'); await chat(s, c2); await wait(900);
+    await slow(s, 'send_once', { ms: 700, fail: true }); await say(s, 'falhou longe'); await chat(s, c2); await wait(900);
     assert.strictEqual(await s.inputValue('#cin'), 'para a Laura'); await chat(s, c1); assert.strictEqual(await s.inputValue('#cin'), 'falhou longe');
   });
   await T('chat: enviar antes de a conversa carregar não apaga o texto', async () => {
@@ -261,6 +261,62 @@ const dims = (pg, b, type) => pg.evaluate(async ([d, type]) => { const i = new I
     const p = await rpc('camila', 'create_post', { p: { type: 'text', text: 'para comentar', comments_open: true } }); await rpc('camila', 'add_comment', { p_id: p.id, p_text: 'apague' });
     const s = await open('camila'); await go(s, 'post/' + p.id); await s.click('#postC [data-a="cmt"]'); await s.fill('#cmI', 'ainda escrevendo'); await s.click('[data-a="cmDel"]'); await s.click('#sheet [data-a="cmt"]'); await s.waitForSelector('#cmF'); assert.strictEqual(await s.inputValue('#cmI'), 'ainda escrevendo', 'cancelar também devolve o texto');
     await s.click('[data-a="cmDel"]'); await s.click('#sheet [data-a="cmDelOk"]'); await s.waitForFunction(() => document.querySelector('#cmF') && !document.querySelector('[data-a="cmDel"]')); assert.strictEqual(await s.inputValue('#cmI'), 'ainda escrevendo');
+  });
+
+  // O servidor salva, mas a resposta se perde: é a queda de internet que duplicava.
+  const lost = (pg, fn) => pg.route('**/__rpc/' + fn, async r => { await r.fetch(); await r.abort().catch(() => {}); }, { times: 1 });
+  const nOf = async (tb, txt) => (await q(`select count(*)::int n from ${tb} where text = $1`, [txt]))[0].n;
+  await T('internet cai depois de salvar: tentar de novo não repete publicação nem comentário', async () => {
+    const s = await open('camila'); await go(s, 'novo'); await s.fill('#txt', 'post de rede ruim'); await lost(s, 'send_once');
+    await s.click('#pubB'); await s.waitForSelector('#toast:not([hidden])'); assert.strictEqual(await nOf('posts', 'post de rede ruim'), 1);
+    await s.waitForSelector('#pubB:not([disabled])'); await s.click('#pubB'); await s.waitForSelector('#s-feed:not([hidden])'); assert.strictEqual(await nOf('posts', 'post de rede ruim'), 1);
+    // Publicar o mesmo texto de propósito, depois de ter dado certo, continua possível.
+    await go(s, 'novo'); await s.fill('#txt', 'post de rede ruim'); await s.click('#pubB'); await s.waitForSelector('#s-feed:not([hidden])'); assert.strictEqual(await nOf('posts', 'post de rede ruim'), 2);
+    const [p] = await q("select id from posts where text = 'post de rede ruim' order by id limit 1");
+    await go(s, 'post/' + p.id); await s.click('#postC [data-a="cmt"]'); await s.fill('#cmI', 'comentário de rede ruim'); await lost(s, 'send_once');
+    await s.press('#cmI', 'Enter'); await s.waitForSelector('#cmF:not(.busy)'); await wait(300); assert.strictEqual(await nOf('comments', 'comentário de rede ruim'), 1);
+    await s.press('#cmI', 'Enter'); await s.waitForSelector('#cmsL .cm'); await wait(300); assert.strictEqual(await nOf('comments', 'comentário de rede ruim'), 1);
+  });
+  await T('internet cai depois de salvar: mensagem não se repete, e duas iguais de propósito vão as duas', async () => {
+    const c = (await rpc('camila', 'open_conversation', { p_user: ids.sofia })).id, cnt = async () => (await q("select count(*)::int n from messages where conv_id = $1 and kind = 'msg'", [c]))[0].n, n0 = await cnt();
+    const s = await open('camila'); await chat(s, c); await lost(s, 'send_once'); await say(s, 'oi de rede ruim');
+    await s.waitForFunction(() => document.querySelector('#cin').value === 'oi de rede ruim'); await s.press('#cin', 'Enter'); await s.waitForFunction(() => !document.querySelector('#msgs .pend')); await wait(300);
+    assert.strictEqual(await cnt(), n0 + 1); assert.strictEqual((await texts(s)).filter(t => t === 'oi de rede ruim').length, 1);
+    await say(s, 'ok'); await say(s, 'ok'); await wait(900); assert.strictEqual(await cnt(), n0 + 3);
+    await lost(s, 'send_once'); await say(s, 'sim'); await s.waitForFunction(() => document.querySelector('#cin').value === 'sim'); await s.fill('#cin', ''); await say(s, 'sim'); await wait(700); assert.strictEqual(await cnt(), n0 + 5, 'apagou e escreveu de novo: é outra mensagem');
+  });
+  await T('biblioteca oficial: sair sem internet apaga a sessão do aparelho', async () => {
+    for (const off of [true, false]) {
+      const pg = await page({ blank: true });
+      await pg.route('**/vendor-supabase.js*', r => r.fulfill({ contentType: 'text/javascript', body: REAL }));
+      const user = { id: ids.camila, email: 'camila@exemplo.com', aud: 'authenticated', identities: [{ provider: 'email' }] }, me = await rpc('camila', 'get_me');
+      const jwt = ['{"alg":"HS256"}', JSON.stringify({ sub: ids.camila, exp: Math.floor(Date.now() / 1000) + 3600 }), 'x'].map(x => Buffer.from(x).toString('base64url')).join('.');
+      let down = false; const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      await pg.route(/supabase\.co/, r => { if (down) return r.abort(); if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors }); return r.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify(/get_me/.test(r.request().url()) ? me : /feed/.test(r.request().url()) ? { posts: [], more: false } : {}) }); });
+      await pg.goto(URL + 'termos.html'); const key = 'sb-awsvceqysbztbtpkulce-auth-token';
+      await pg.evaluate(([k, v]) => localStorage.setItem(k, v), [key, JSON.stringify({ access_token: jwt, refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user })]);
+      await pg.goto(URL); await pg.waitForSelector('#s-feed:not([hidden])', { timeout: 10000 }); await go(pg, 'ajustes'); await pg.waitForSelector('[data-a="logout"]');
+      down = true; if (off) await pg.context().setOffline(true);
+      await pg.click('[data-a="logout"]'); await pg.waitForSelector('#s-inicio:not([hidden])', { timeout: 14000 });
+      assert.strictEqual(await pg.evaluate(k => localStorage.getItem(k), key), null, off ? 'sem internet' : 'servidor fora'); await pg.context().close();
+    }
+  });
+  await T('perfil com mais de 60 publicações mostra todas, e ao voltar continua do mesmo tamanho', async () => {
+    await db.query("insert into posts(user_id, type, text, anon, anon_faculty, comments_open, created_at) select $1, 'text', 'muitas ' || g, g > 150, '', true, g from generate_series(1, 260) g", [ids.thiago]);
+    const n = (await q('select count(*)::int n from posts where user_id = $1 and not anon and not removed', [ids.thiago]))[0].n, all = pg => pg.waitForFunction(k => document.querySelectorAll('#pfC .tile').length === k, n, { timeout: 9000 });
+    const down = async pg => { for (let i = 0; i < 12; i++) { await pg.evaluate(() => { const b = document.querySelector('#pfC [data-a="pfMore"]'); if (b) b.scrollIntoView(); }); await wait(120); } };
+    const s = await open('sofia'); await go(s, 'perfil/' + ids.thiago); await s.waitForSelector('#pfC .tile'); await down(s); await all(s);
+    assert.strictEqual(new Set(await s.$$eval('#pfC .tile', l => l.map(x => x.hash))).size, n); assert.strictEqual(await s.$('#pfC [data-a="pfMore"]'), null);
+    await go(s, 'ranking'); await wait(200); await go(s, 'perfil/' + ids.thiago); await wait(700); await all(s);
+    const t = await open('thiago'); await go(t, 'perfil'); await t.click('[data-a="pt"][data-k="a"]'); await t.waitForSelector('#pfC .gnote'); await down(t); const an = (await q('select count(*)::int n from posts where user_id = $1 and anon and not removed', [ids.thiago]))[0].n;
+    await t.waitForFunction(k => document.querySelectorAll('#pfC .tile').length === k, an, { timeout: 9000 });
+    await assert.rejects(rpc('sofia', 'profile_posts', { p_user: ids.thiago, p_anon: true, p_before: 999999 }), /não encontrado/);
+  });
+  await T('link quebrado não mostra texto técnico', async () => {
+    const s = await open('sofia');
+    for (const [h, box] of [['post/abc', '#postC'], ['post/99999999999999999999', '#postC'], ['perfil/%', '#pfC'], ['material/abc', '#mtC'], ['conversa/abc', '#msgs'], ['conversa/99999999999999999999', '#msgs']]) {
+      await go(s, h); await s.waitForFunction(b => /encontrad/.test(document.querySelector(b).textContent), box); assert.ok(!/Rota|URI|bigint|GET/.test(await s.textContent(box)), h);
+    }
   });
 
   await browser.close(); await db.end();

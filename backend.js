@@ -22,6 +22,7 @@ function pt(e) {
   if (/rate limit|too many/i.test(m)) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
   if (/provider is not enabled|Unsupported provider/i.test(m)) return 'O login com Google ainda não foi ativado no Supabase.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Sem conexão com o servidor. Confira sua internet.';
+  if (/out of range for type|invalid input syntax for type/i.test(m)) return 'Página não encontrada.'; // link cortado ou adulterado
   if (/maximum allowed size|Payload too large|exceeded/i.test(m)) return `Arquivo grande demais. O limite é ${C.maxFileMb || 20} MB.`;
   if (/mime type|invalid_mime/i.test(m)) return 'Tipo de arquivo não aceito. Use foto, PDF, Word, PowerPoint ou Excel.';
   if (/Could not find the function|PGRST202|schema cache/i.test(m)) return 'Esta parte do app ainda não foi ativada no servidor. Rode o arquivo supabase/schema.sql atualizado no Supabase.';
@@ -39,6 +40,22 @@ async function rpc(fn, args) {
   }
   return data;
 }
+
+// Publicação, comentário, mensagem e anúncio levam um código. Se o envio falhar, tentar de novo com o mesmo
+// conteúdo usa o mesmo código, e o banco não grava duas vezes o que já tinha salvo antes de a internet cair.
+const FAILED = new Map(); // conteúdo que falhou -> { key, at }
+const sigOf = b => JSON.stringify(b instanceof FormData ? [...b].map(([k, v]) => [k, v instanceof File ? [v.name, v.size, v.type] : v]) : b);
+async function sendOnce(kind, id, body, args, old) {
+  const sig = kind + ':' + id + ':' + sigOf(body), f = FAILED.get(sig), key = f && Date.now() - f.at < 600000 ? f.key : rid();
+  FAILED.delete(sig); // enquanto envia, outro igual é um envio novo
+  try {
+    const p = await args();
+    try { return await rpc('send_once', { p_key: key, p_kind: kind, p }); }
+    catch (e) { if (!/ainda não foi ativada/.test(e.message)) throw e; return await old(p); } // banco antigo
+  } catch (e) { FAILED.set(sig, { key, at: Date.now() }); throw e; }
+}
+// A pessoa mexeu no texto que tinha voltado para o campo (ou saiu da conta): o próximo envio é outro.
+window.M_FORGET = kind => { for (const k of [...FAILED.keys()]) if (!kind || k.startsWith(kind + ':')) FAILED.delete(k); };
 
 // ---------- Arquivos ----------
 const EXT_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf',
@@ -168,6 +185,7 @@ window.M_SESSION = async () => {
     return s || null;
   } finally { clearTimeout(t); }
 };
+const safeDec = s => { try { return decodeURIComponent(s); } catch { return s; } };
 const num = v => (v === undefined || v === null || v === '' ? null : Number(v));
 const routes = [
   ['GET', /^\/config$/, () => ({ appName: C.appName || 'M', googleEnabled: !!C.googleLogin && !!sb, maxFileMb: C.maxFileMb || 20, faculties: C.faculties || [], verifyEmail: C.verifyEmail || '', configured: !!sb })],
@@ -202,7 +220,17 @@ const routes = [
     if (error) throw new ApiError(pt(error));
     return { ok: true };
   }],
-  ['POST', /^\/auth\/logout$/, async () => { if (sb) await sb.auth.signOut(); return { ok: true }; }],
+  ['POST', /^\/auth\/logout$/, async () => {
+    if (!sb) return { ok: true };
+    // Sem internet a biblioteca devolve erro e deixa a sessão guardada: aí apaga só neste aparelho.
+    const max = (p, ms) => Promise.race([p.catch(e => ({ error: e })), new Promise(ok => setTimeout(() => ok({ error: true }), ms))]);
+    const r = navigator.onLine === false ? { error: true } : await max(sb.auth.signOut(), 8000);
+    if (r && r.error) {
+      await max(sb.auth.signOut({ scope: 'local' }), 2000);
+      try { if (sb.auth.storageKey) localStorage.removeItem(sb.auth.storageKey); } catch { /* sem armazenamento */ }
+    }
+    return { ok: true };
+  }],
   ['POST', /^\/auth\/password$/, async (m, b) => {
     if (String(b.next || '').length < 8) throw new ApiError('A nova senha precisa ter pelo menos 8 caracteres.');
     const { data: { user }, error: gone } = await sb.auth.getUser();
@@ -258,15 +286,15 @@ const routes = [
   // Publicações
   ['GET', /^\/posts$/, async (m, b, q) => { const d = await rpc('feed', { p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   ['GET', /^\/posts\/(\d+)$/, async ([, id]) => fixPost(await rpc('get_post', { p_id: +id }))],
-  ['POST', /^\/posts$/, async (m, fd) => {
+  ['POST', /^\/posts$/, async (m, fd) => fixPost(await sendOnce('post', '', fd, async () => {
     const type = fd.get('type'), file = fd.get('file');
     let f = null;
     if (type === 'quiz') await rpc('quiz_used'); // banco sem o quiz: avisa em vez de publicar só a pergunta
     if ((type === 'photo' || type === 'file' || type === 'quiz') && file && file.size) f = await upload('posts', '', file, type !== 'file');
     const bool = k => fd.get(k) === '1';
-    return fixPost(await rpc('create_post', { p: { type, text: fd.get('text') || '', anon: bool('anon'), show_faculty: bool('show_faculty'),
-      comments_open: bool('comments_open'), ask: bool('ask'), options: JSON.parse(fd.get('options') || '[]'), quiz: JSON.parse(fd.get('quiz') || '{}'), file: f } }));
-  }],
+    return { type, text: fd.get('text') || '', anon: bool('anon'), show_faculty: bool('show_faculty'),
+      comments_open: bool('comments_open'), ask: bool('ask'), options: JSON.parse(fd.get('options') || '[]'), quiz: JSON.parse(fd.get('quiz') || '{}'), file: f };
+  }, p => rpc('create_post', { p })))],
   ['GET', /^\/quizzes\/(open|ended|mine)$/, async ([, k], b, q) => { const d = await rpc('quiz_list', { p_which: k, p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
   // Caso do Dia
   ['GET', /^\/caso$/, () => rpc('caso_home')],
@@ -300,13 +328,14 @@ const routes = [
   ['POST', /^\/posts\/(\d+)\/save$/, async ([, id]) => fixPost(await rpc('toggle_save', { p_id: +id }))],
   ['POST', /^\/posts\/(\d+)\/comments-open$/, async ([, id], b) => fixPost(await rpc('set_comments_open', { p_id: +id, p_open: !!b.open }))],
   ['GET', /^\/posts\/(\d+)\/comments$/, ([, id]) => rpc('list_comments', { p_id: +id })],
-  ['POST', /^\/posts\/(\d+)\/comments$/, ([, id], b) => rpc('add_comment', { p_id: +id, p_text: b.text })],
+  ['POST', /^\/posts\/(\d+)\/comments$/, ([, id], b) => sendOnce('comment', id, b, () => ({ id: +id, text: b.text }), p => rpc('add_comment', { p_id: p.id, p_text: p.text }))],
   ['DELETE', /^\/comments\/(\d+)$/, ([, id]) => rpc('delete_comment', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/report$/, ([, id], b) => rpc('report_post', { p_id: +id, p_reason: b.reason })],
   ['GET', /^\/ranking$/, async (m, b, q) => fixPosts(await rpc('ranking', { p_period: q.get('period') || 'week' }))],
 
   // Perfis e comunidade
-  ['GET', /^\/users\/([^/]+)$/, async ([, id]) => { const d = await rpc('get_profile', { p_key: decodeURIComponent(id) }); d.posts = fixPosts(d.posts); d.listings = fixListings(d.listings); return d; }],
+  ['GET', /^\/users\/([^/]+)$/, async ([, id]) => { const d = await rpc('get_profile', { p_key: safeDec(id) }); d.posts = fixPosts(d.posts); d.listings = fixListings(d.listings); return d; }],
+  ['GET', /^\/users\/([^/]+)\/posts$/, async ([, id], b, q) => fixPosts(await rpc('profile_posts', { p_user: id, p_anon: q.get('anon') === '1', p_before: num(q.get('before')) }))],
   ['GET', /^\/users$/, (m, b, q) => rpc('list_users', { p_filter: q.get('filter') || '', p_q: q.get('q') || '' })],
 
   // Chat
@@ -315,9 +344,10 @@ const routes = [
   ['GET', /^\/conversations\/(\d+)$/, async ([, id]) => fixConv(await rpc('get_conversation', { p_id: +id }))],
   ['GET', /^\/conversations\/(\d+)\/messages$/, async ([, id], b, q) => { const d = await rpc('get_messages', { p_id: +id, p_after: num(q.get('after')) || 0 }); await fixMessages(d.messages); return d; }],
   ['POST', /^\/conversations\/(\d+)\/messages$/, async ([, id], fd) => {
-    const file = fd.get('file');
-    const f = file && file.size ? await upload('chat', id, file, false) : null;
-    const msg = await rpc('send_message', { p_id: +id, p_text: fd.get('text') || '', p_file: f });
+    const msg = await sendOnce('message', id, fd, async () => {
+      const file = fd.get('file');
+      return { id: +id, text: fd.get('text') || '', file: file && file.size ? await upload('chat', id, file, false) : null };
+    }, p => rpc('send_message', { p_id: p.id, p_text: p.text, p_file: p.file }));
     await fixMessages([msg]);
     return msg;
   }],
@@ -333,7 +363,7 @@ const routes = [
   ['GET', /^\/shop\/mine\/purchases$/, async () => (await rpc('shop_mine', { p_kind: 'purchases' })).map(fixOrder)],
   ['GET', /^\/shop\/mine\/sales$/, async () => { const d = await rpc('shop_mine', { p_kind: 'sales' }); d.orders.forEach(fixOrder); fixListings(d.listings); return d; }],
   ['GET', /^\/shop\/(\d+)$/, async ([, id]) => fixListingFull(await rpc('shop_get', { p_id: +id }))],
-  ['POST', /^\/shop$/, async (m, fd) => fixListingFull(await rpc('shop_save', { p: await listingBody(fd) }))],
+  ['POST', /^\/shop$/, async (m, fd) => fixListingFull(await sendOnce('listing', '', fd, () => listingBody(fd), p => rpc('shop_save', { p })))],
   ['PATCH', /^\/shop\/(\d+)$/, async ([, id], fd) => fixListingFull(await rpc('shop_save', { p: fd instanceof FormData ? await listingBody(fd) : fd, p_id: +id }))],
   ['DELETE', /^\/shop\/(\d+)$/, ([, id]) => rpc('shop_remove', { p_id: +id })],
   ['POST', /^\/shop\/(\d+)\/order$/, async ([, id]) => fixOrder(await rpc('shop_order', { p_id: +id }))],
@@ -378,7 +408,8 @@ window.M_API = async function (method, url, body) {
     const match = u.pathname.match(re);
     if (match) return fn(match, body || {}, u.searchParams);
   }
-  throw new ApiError('Rota não encontrada: ' + method + ' ' + u.pathname, 404);
+  // Link cortado ou adulterado (ex.: #post/abc).
+  throw new ApiError({ posts: 'Publicação não encontrada.', shop: 'Anúncio não encontrado.', conversations: 'Conversa não encontrada.' }[u.pathname.split('/')[1]] || 'Página não encontrada.', 404);
 };
 window.M_ApiError = ApiError;
 })();

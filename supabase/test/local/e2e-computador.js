@@ -34,7 +34,7 @@ const S = n => console.log('· ' + n);
   await pg.evaluate(() => scrollTo(0, 900)); await pg.waitForTimeout(200); assert.ok((await box('#nav')).y >= 0, 'menu acompanha a rolagem'); await pg.evaluate(() => scrollTo(0, 0));
 
   S('telas de dentro mantêm o menu e acendem o item certo');
-  for (const [h, n] of [['quizzes', 'turma'], ['ajustes', 'perfil'], ['anunciar', 'loja'], ['novo', null]]) {
+  for (const [h, n] of [['quizzes', 'estudar'], ['ajustes', 'perfil'], ['anunciar', 'estudar'], ['novo', null]]) {
     await go(h); assert.ok(await pg.isVisible('#nav')); assert.ok(await wide() <= 0, h);
     assert.deepStrictEqual(await pg.$$eval('#nav a.on', l => l.map(a => a.dataset.n)), n ? [n] : []);
   }

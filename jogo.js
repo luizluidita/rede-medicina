@@ -1,5 +1,5 @@
 'use strict';
-// Jogo de quiz: início do jogo (#jogo), partida (#jogo/12), convite de duelo e cartão na aba Quizzes.
+// Jogo de quiz: início do jogo (#jogo), partida (#jogo/12), convite de duelo e cartão em Estudar > Praticar.
 // O banco manda uma pergunta por vez, conta o tempo e confere a resposta; aqui fica só a tela.
 // app.js cria tudo com window.M_JOGO(ajudas) e avisa quando a tela muda (stop) e quando chega o ping.
 window.M_JOGO = K => {
@@ -49,7 +49,7 @@ const medH = (k, on) => `<button class="jg-md ${on ? 'on' : ''}" data-j="med" da
 const barH = (v, max, cls = '') => `<span class="jg-b ${cls}"><i style="transform:scaleX(${max > 0 ? Math.max(0, Math.min(1, v / max)).toFixed(4) : 0})"></i></span>`;
 const leftT = ms => { const m = Math.max(1, Math.ceil(ms / 60000)); return m >= 2880 ? Math.round(m / 1440) + ' dias' : m >= 120 ? Math.round(m / 60) + ' h' : m + ' min'; };
 
-// ---------- Cartão na aba Quizzes ----------
+// ---------- Cartão em Praticar ----------
 let H = null, hReq = 0, off = false, rkT = 'all';
 const missing = e => /não foi ativada/.test(e && e.message);
 const mine = d => d.open.filter(x => !x.started && (!x.owner || x.rival.done)); // duelos esperando a minha parte
@@ -502,7 +502,7 @@ function banner(x, what) {
   e.innerHTML = `${av({ id: x.uid, avatar: x.avatar }, 40)}<span><b>${esc(first(x.name))} ${what}</b><small>Esperando você</small></span><button class="btn sm" data-j="inv" data-id="${x.id}">Jogar</button><button class="ib" data-j="invX" aria-label="Fechar">${ic('x', 20)}</button>`; e.hidden = false; shake(30);
   invId = x.id; asked.add(x.id); clearTimeout(invT); invT = setTimeout(invOff, 15000);
 }
-// Entre um ping e outro (20 s), confere só os convites: a cada 5 s em Comunidade e no jogo, a cada 10 s no resto do app.
+// Entre um ping e outro (20 s), confere só os convites: a cada 5 s em Comunidade, em Praticar e no jogo, a cada 10 s no resto do app.
 let callN = 0, callB = false;
 setInterval(async () => {
   const c = K.cur(); if (!K.me() || off || callB || document.hidden || navigator.onLine === false || invId || c === 'partida') return;

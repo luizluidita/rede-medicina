@@ -78,7 +78,7 @@ const S = name => { step = name; console.log('· ' + name); };
   await ana.waitForSelector('#shw', { state: 'hidden' });
 
   S('loja: catálogo, filtro e busca');
-  await tap(bruno, '#nav a[data-n="loja"]');
+  await tap(bruno, '#nav a[data-n="estudar"]'); await bruno.click('#s-quizzes [data-est] [data-k="x"]');
   await vis(bruno, '#shG .lc');
   assert.strictEqual(await bruno.locator('#shG .lc').count(), 6);
   await shot(bruno, '03-loja');
@@ -106,15 +106,15 @@ const S = name => { step = name; console.log('· ' + name); };
   await bruno.waitForSelector('#msgs .msg.me:not(.pend):has-text("transferência")');
   await shot(bruno, '06-conversa-pedido');
 
-  S('novidades: vendedora vê ponto em Materiais e número em Mensagens');
+  S('novidades: vendedora vê número em Estudar e número em Mensagens');
   await refreshNews(ana);
-  await ana.waitForSelector('#bdLoja:not([hidden])');
+  await ana.waitForSelector('#bdEst:not([hidden])');
   await ana.waitForSelector('#navBd:not([hidden])');
   assert.strictEqual(await ana.innerText('#navBd'), '1');
   await shot(ana, '07-novidades');
 
   S('loja: vendedora libera o acesso em Vendas');
-  await tap(ana, '#nav a[data-n="loja"]');
+  await tap(ana, '#nav a[data-n="estudar"]'); await ana.click('#s-quizzes [data-est] [data-k="x"]');
   await ana.click('#shT [data-k="v"]');
   await vis(ana, '#shL .ob [data-a="oRel"]');
   await shot(ana, '08-vendas');

@@ -767,3 +767,59 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .lgrid .cov{aspect-ratio:auto;height:76px}
 .lgrid .cov:has(img){height:112px}
 @media(max-width:359px){.stl .st{gap:8px;padding:8px 10px}.stl .st .n{width:18px;font-size:19px}}
+
+/* ---------- Computador (22/12): menu à esquerda, conteúdo no meio, destaques à direita ----------
+   O mesmo 900px está em WIDE, no app.js. Só vale com a pessoa dentro do app (body.desk). */
+.side,.cvno{display:none}
+@media(min-width:900px){
+  .desk .app{max-width:1200px;box-shadow:none;display:grid;grid-template-columns:220px minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:16px;padding:0 16px}
+  .desk .app>*{grid-column:2;grid-row:2}
+  .desk .app>.inst{grid-row:1;justify-self:center;width:calc(100% - 24px);max-width:616px;margin:12px 0 2px}
+  .desk .scr{width:100%;max-width:640px;justify-self:center}
+  /* menu */
+  .desk .app>.nav{grid-column:1;grid-row:1/-1;align-self:start;top:0;height:100vh;padding:84px 0 0;border:0;background:none;grid-template-columns:1fr;align-content:start;gap:4px}
+  .desk .nav[hidden]{display:grid!important}
+  .desk .nav::before{content:"M";position:absolute;top:14px;left:14px;width:40px;height:40px;border-radius:50%;background:var(--grad);color:#fff;display:grid;place-items:center;font:700 22px/1 Fraunces,serif}
+  .desk .nav a{display:flex;align-items:center;gap:14px;min-height:52px;padding:0 16px;border-radius:16px}
+  .desk .nav a:hover{background:var(--lil)}
+  .desk .nav a.on{background:var(--card)}
+  .desk .nav a b{font-size:16px}
+  .desk .nav .bd{position:static;margin-left:auto}
+  /* botão de publicar embaixo do menu, sempre com o nome */
+  .desk .app>.fab{grid-column:1;grid-row:1/-1;align-self:start;position:sticky;top:384px;right:auto;bottom:auto;width:100%;height:50px;display:flex;gap:6px;font-size:16px}
+  .desk .app>.fab[hidden]{display:none!important}
+  .desk .fab b.sr{position:static!important;width:auto;height:auto;overflow:visible;clip-path:none}
+  .desk .scr:is(#s-feed,#s-loja,#s-quizzes,#s-veteranos){padding-bottom:24px}
+  .desk #s-feed .top .lg{display:none}
+  .desk #s-feed .top h2.sr{position:static!important;width:auto;height:auto;clip-path:none;margin-right:auto;padding-left:4px}
+  /* loja usa a largura toda */
+  .desk #s-loja{max-width:none}
+  .desk .lgrid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+  .desk .shl{flex-wrap:wrap}
+  .desk #shL>:not(.lgrid,.more){max-width:640px}
+  /* mensagens: lista e conversa lado a lado */
+  .desk[data-v=chat] .app,.desk[data-v=conversa] .app{grid-template-columns:220px 330px minmax(0,1fr)}
+  .desk[data-v=conversa] #s-chat[hidden]{display:flex!important}
+  .desk #s-chat{align-self:start;position:sticky;top:0;height:100vh;overflow-y:auto;overscroll-behavior:contain;animation:none}
+  .desk[data-v=conversa] .app>#s-conversa,.desk[data-v=chat] .app>.cvno{grid-column:3;max-width:none;border-left:1px solid var(--line);padding-left:16px;margin-left:-4px}
+  .desk #s-conversa{padding-bottom:0;animation:none}
+  .desk #s-conversa .top [data-a=back]{display:none}
+  .desk #s-chat .cl a.cur{background:var(--card)}
+  .desk[data-v=chat] .cvno{display:grid;place-content:center;justify-items:center;gap:10px;height:100vh;position:sticky;top:0;color:var(--mut)}
+  /* janelas abrem no meio da tela */
+  .desk .shw{align-items:center}.desk .sheet{border-radius:26px}
+}
+@media(min-width:1100px){
+  .desk .app{grid-template-columns:220px minmax(0,1fr) 290px}
+  .desk .app>.side{grid-column:3;grid-row:1/-1;align-self:start;position:sticky;top:0;max-height:100vh;overflow-y:auto;display:grid;gap:14px;padding:14px 0}
+  .desk:is([data-v=chat],[data-v=conversa],[data-v=loja],[data-v=material],[data-v=admin]) .app>.side{display:none}
+  .desk[data-v=loja] .app>#s-loja{grid-column:2/-1}
+  .sdc{background:var(--card);border-radius:20px;overflow:hidden;padding-top:12px}
+  .sdc .olst{flex-wrap:wrap;overflow:hidden;gap:10px 0;justify-content:space-between;padding:4px 12px 14px}
+  .sdc .olst a:nth-child(n+9){display:none}
+  .sdc .olst a{width:62px}
+  .sdc .hr{align-items:flex-start;padding:10px 14px}
+  .sdc .hr b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:14px;line-height:1.35}
+  .desk[data-v=turma] #sdOl,.desk[data-v=ranking] #sdHot{display:none}
+  .desk[data-v=feed] #olWrap,.desk[data-v=feed] .hot,.desk[data-v=feed] .olh.rec{display:none}
+}

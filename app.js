@@ -291,7 +291,7 @@ function postH(q) {
 const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q); }); };
 // Atualiza só os botões (sem recarregar foto nem piscar o post).
 function reActs(q, pop) {
-  PC.set(q.id, q); const hr = $('#h' + q.id); if (hr) hr.querySelector('.upn').outerHTML = upN(q);
+  PC.set(q.id, q); document.querySelectorAll(`[data-hr="${q.id}"] .upn`).forEach(x => { x.outerHTML = upN(q); });
   document.querySelectorAll('#p' + q.id).forEach(el => {
     const a = el.querySelector('.acts'), f = el.querySelector('.fofw'), pl = el.querySelector('.poll'), qz = el.querySelector('.qz');
     if (!a || q.hidden) { el.outerHTML = postH(q); return; }
@@ -359,15 +359,27 @@ const vwT = new Map();
 const VIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
   const el = e.target, on = e.isIntersecting && (e.intersectionRatio >= .5 || e.intersectionRect.height >= innerHeight / 2);
   if (!on) { clearTimeout(vwT.get(el)); vwT.delete(el); if (!el.isConnected) VIO.unobserve(el); return; }
-  if (!vwT.has(el)) vwT.set(el, setTimeout(() => { vwT.delete(el); if (el.isConnected) { markViewed(+el.id.slice(1)); VIO.unobserve(el); } }, 1000));
+  if (!vwT.has(el)) vwT.set(el, setTimeout(() => { vwT.delete(el); if (el.isConnected) { markViewed(+(el.dataset.hr || el.id.slice(1))); VIO.unobserve(el); } }, 1000));
 }), { threshold: [0, .1, .25, .5] }) : null;
-const watchPosts = () => { if (VIO) document.querySelectorAll('#feedL :is(.post,.hr)[id]').forEach(el => VIO.observe(el)); };
+const watchPosts = () => { if (VIO) document.querySelectorAll('#feedL .post[id],.hr').forEach(el => VIO.observe(el)); };
 // Se o ranking falhar ou demorar, o Início abre sem o destaque.
 const getHot = () => Promise.race([api('GET', '/ranking?period=week'), new Promise(r => setTimeout(r, 2500, []))]).catch(() => []);
 const pickHot = (l, top) => l.filter(q => q.type !== 'quiz' && !q.ask && !q.hidden && !q.mine && !q.my && q.up - q.dn >= HOT_MIN && !(q.id > top) && !viewed().has(q.id)).slice(0, HOT_MAX);
 // Uma linha por post: o destaque chama, e o toque abre a publicação inteira.
-const hotRow = q => { PC.set(q.id, q); return `<a class="hr" id="h${q.id}" href="#post/${q.id}">${q.anon ? anonAv(32) : av(q.author, 32)}<b>${esc(briefT(q))}</b>${upN(q)}</a>`; };
+const hotRow = q => { PC.set(q.id, q); return `<a class="hr" data-hr="${q.id}" href="#post/${q.id}">${q.anon ? anonAv(32) : av(q.author, 32)}<b>${esc(briefT(q))}</b>${upN(q)}</a>`; };
 const hotH = l => `<section class="hot"><div class="olh"><span>${ic('star', 18)}Em alta na semana</span><a href="#ranking">Ver todos</a></div><div class="hrs">${l.map(hotRow).join('')}</div></section>`;
+
+// ---------- Computador: menu à esquerda e, na lateral, quem está online e o Em alta ----------
+const WIDE = matchMedia('(min-width:900px)'); // o mesmo valor está no app.css
+let sideOk = false; // a lateral já tem o Em alta desta conta
+const sideHot = l => { sideOk = true; $('#sdHot').hidden = !l.length; $('#sdHotL').innerHTML = l.map(hotRow).join(''); };
+async function rSide() { // quem abre o app direto em outra tela também vê a lateral
+  if (!WIDE.matches || !ME || sideOk || CUR === 'feed') return;
+  sideOk = true; const me = ME.id; rOnlineStrip();
+  const l = await getHot(); if (!ME || ME.id !== me || feedLoaded) return;
+  sideHot(pickHot(l, Infinity)); watchPosts();
+}
+WIDE.addEventListener('change', () => { rSide(); if (WIDE.matches && ME && CUR === 'conversa') rChats(); });
 
 async function rFeed() {
   const L = $('#feedL'), n = ++fdReq; if (!feedLoaded) L.innerHTML = skel('post');
@@ -376,7 +388,7 @@ async function rFeed() {
     const [d, rank] = await Promise.all([api('GET', '/posts'), getHot()]); if (n !== fdReq || !ME) return; // atualizou de novo enquanto carregava
     const first = SEEN.feed === null, top = first ? Infinity : SEEN.feed; // até onde a pessoa já tinha visto
     feedMore = d.more; feedLast = d.posts.length ? d.posts[d.posts.length - 1].id : 0;
-    const hot = pickHot(rank, top); feedHot = new Set(hot.map(q => q.id));
+    const hot = pickHot(rank, top); feedHot = new Set(hot.map(q => q.id)); sideHot(hot);
     const l = fdPosts(d), news = l.filter(q => q.id > top).length, at = Math.min(first ? 3 : news, HOT_AFTER);
     const rest = l.slice(at).map(postH).join('');
     L.innerHTML = (hot.length ? l.slice(0, at).map(postH).join('') + hotH(hot) + (rest ? '<div class="olh rec"><span>Mais recentes</span></div>' : '') + rest : l.map(postH).join('')) + moreBtn() || fdEmpty();
@@ -395,10 +407,10 @@ async function rOnlineStrip() {
   try {
     const d = await api('GET', '/users?filter=online');
     const l = d.users.filter(u => !u.me);
-    $('#olWrap').hidden = !l.length; OLN = l.length; olChat();
+    $('#olWrap').hidden = !l.length; OLN = l.length; olChat(); $('#sdOl').hidden = !l.length;
     const row = f => l.map(u => `<a href="#perfil/${u.id}"${f(u)}>${ringAv(u, 52)}<span>${esc(u.name.split(' ')[0])}</span></a>`).join('');
-    $('#olS').innerHTML = row(() => ''); $('#olS2').innerHTML = row(u => ` data-a="chatWith" data-id="${u.id}" aria-label="Conversar com ${esc(u.name)}"`); // em Mensagens, o toque já abre a conversa
-  } catch { $('#olWrap').hidden = true; OLN = 0; olChat(); }
+    $('#olS').innerHTML = $('#olS3').innerHTML = row(() => ''); $('#olS2').innerHTML = row(u => ` data-a="chatWith" data-id="${u.id}" aria-label="Conversar com ${esc(u.name)}"`); // em Mensagens, o toque já abre a conversa
+  } catch { $('#olWrap').hidden = $('#sdOl').hidden = true; OLN = 0; olChat(); }
 }
 
 const goneH = e => empty('Publicação indisponível', esc(e.message), 'eyeoff', '<a class="btn gh sm" href="#feed">Ir para o início</a>');
@@ -694,15 +706,16 @@ async function publish() {
 
 // ---------- Chat ----------
 let convs = [], convsLoaded = false;
-async function rChats() {
-  rOnlineStrip();
+// quiet: só atualiza a lista ao lado da conversa aberta (computador), sem avisar se falhar
+async function rChats(quiet) {
+  if (!quiet) rOnlineStrip();
   const L = $('#chatL'); if (!convsLoaded) L.innerHTML = skel('row', 5);
-  try { convs = await api('GET', '/conversations'); convsLoaded = true; drawChats(); } catch (e) { if (convsLoaded) fail(e); else L.innerHTML = `<li>${errH(e)}</li>`; }
+  try { convs = await api('GET', '/conversations'); convsLoaded = true; drawChats(); } catch (e) { if (quiet) return; if (convsLoaded) fail(e); else L.innerHTML = `<li>${errH(e)}</li>`; }
 }
 function drawChats() {
   const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), q = plain($('#cs').value || '').trim().split(/\s+/);
   const l = convs.filter(c => { const t = plain(c.other.name + ' ' + (c.listing ? c.listing.title : '')); return q.every(w => t.includes(w)); });
-  $('#chatL').innerHTML = l.length ? l.map(c => `<li><a href="#conversa/${c.id}" class="${c.unread ? 'unr' : ''}">${c.other.anon ? anonAv(52) : ringAv(c.other, 52)}<div><b>${esc(c.other.name)}${c.other.verified ? badge() : ''}${c.listing ? `<span class="pill">${ic('bag', 12)}${c.anon_me ? 'Você como anônimo' : 'Pedido'}</span>` : ''}</b><span>${c.timer ? ic('timer', 14) : ''}<i>${esc(c.last)}</i></span></div><em>${rel(c.last_at)}${c.unread ? `<span class="un">${c.unread}</span>` : c.orders && c.orders.length ? `<span class="un o">${ic('bag', 12)}</span>` : ''}</em></a></li>`).join('')
+  $('#chatL').innerHTML = l.length ? l.map(c => `<li><a href="#conversa/${c.id}" class="${c.unread ? 'unr' : ''} ${location.hash === '#conversa/' + c.id ? 'cur' : ''}">${c.other.anon ? anonAv(52) : ringAv(c.other, 52)}<div><b>${esc(c.other.name)}${c.other.verified ? badge() : ''}${c.listing ? `<span class="pill">${ic('bag', 12)}${c.anon_me ? 'Você como anônimo' : 'Pedido'}</span>` : ''}</b><span>${c.timer ? ic('timer', 14) : ''}<i>${esc(c.last)}</i></span></div><em>${rel(c.last_at)}${c.unread ? `<span class="un">${c.unread}</span>` : c.orders && c.orders.length ? `<span class="un o">${ic('bag', 12)}</span>` : ''}</em></a></li>`).join('')
     : `<li>${convs.length ? empty('Nenhuma conversa encontrada', '', 'search') : empty('Nenhuma conversa ainda', 'Toque no lápis acima ou no perfil de alguém para começar.', 'chat', '<a class="btn sm" href="#buscar">Buscar estudantes</a>')}</li>`;
 }
 
@@ -773,6 +786,7 @@ async function pollConv(first) {
       } else if (!box.children.length) box.innerHTML = `<div class="sys start">${ic('lock', 16)}Início da conversa. Diga oi!</div>`;
       sent.forEach(el => { if (!more || +el.dataset.sent <= cvLast) el.remove(); }); // a de verdade já está na tela
       if (fresh.length && stick) toBottom();
+      if (WIDE.matches && (first || fresh.length)) rChats(true);
     }
     if (first) ping();
   } catch { /* tenta de novo no próximo ciclo */ }
@@ -1542,6 +1556,8 @@ function onHash() {
   if (isRoot(h) && isRoot(prev)) DIR = 'tab';
   route();
 }
+// Telas de dentro acendem o item do menu a que pertencem.
+const NAVUP = { ranking: 'turma', quizzes: 'turma', veteranos: 'turma', conversa: 'chat', material: 'loja', anunciar: 'loja', carteira: 'loja', pagamento: 'loja', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
 function route() {
   let [h, arg] = (location.hash.slice(1) || '').split('/');
   if (h === 'rede') h = '';
@@ -1560,19 +1576,20 @@ function route() {
     s.hidden = !on;
   });
   $('#nav').hidden = !ME || !NAV.includes(h);
+  document.body.classList.toggle('desk', !!ME && h !== 'aceite' && !NOBOOT && !window.M_RECOVERY); document.body.dataset.v = h;
   const own = h === 'perfil' && (!arg || arg === String(ME && ME.id));
-  document.querySelectorAll('#nav a[data-n]').forEach(a => { const on = a.dataset.n === h && (h !== 'perfil' || own) || (['ranking', 'quizzes', 'veteranos'].includes(h) && a.dataset.n === 'turma'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('#nav a[data-n]').forEach(a => { const on = a.dataset.n === h && (h !== 'perfil' || own) || NAVUP[h] === a.dataset.n; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const f = !ME ? null : h === 'feed' ? ['novo', 'Publicar'] : h === 'quizzes' ? ['novo', 'Criar quiz'] : h === 'veteranos' ? ['novo', 'Perguntar'] : h === 'loja' && arg !== 'compras' ? ['anunciar', 'Anunciar'] : null;
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else if (h === 'veteranos') $('#fab').dataset.a = 'pubAsk'; else delete $('#fab').dataset.a; }
   document.body.classList.toggle('fabon', !!f); document.body.classList.toggle('cmpin', h === 'feed'); // no topo do Início a caixa já faz esse papel
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
   // Se a pessoa já rolou enquanto carregava, não puxa a tela de volta.
   if (h !== 'conversa') { if (y) { restore(); const at = scrollY; if (r && r.then) r.then(() => { if (scrollY === at || scrollY >= document.documentElement.scrollHeight - innerHeight - 2) restore(); }, () => {}); } else scrollTo(0, 0); }
-  if (ME) paintNews();
+  if (ME) { paintNews(); rSide(); }
 }
 
 // O botão + aparece quando a caixa de publicar sai da tela.
@@ -1592,7 +1609,7 @@ async function ping() {
     if (SEEN.shop === null && d.shop_top !== undefined) SEEN.shop = d.shop_top;
     saveSeen();
     const before = NEWS.unread || 0, ask0 = NEWS.ask_new || 0, nt0 = NEWS.notices || 0; NEWS = d; paintNews();
-    if (CUR === 'chat' && d.unread !== before) rChats();
+    if (d.unread !== before && (CUR === 'chat' || CUR === 'conversa' && WIDE.matches)) rChats(CUR !== 'chat');
     if (CUR === 'avisos' && d.notices > nt0) rAvisos();
     if (CUR === 'veteranos' && d.ask_new > ask0) rVet(); // chegou resposta com a lista na tela
   } catch { /* sem rede: tenta de novo no próximo ciclo */ }
@@ -1635,7 +1652,7 @@ function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); vtReq++; vt = 'all'; vtLast = $('#vq').value = $('#vtL').innerHTML = ''; tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
-  $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
+  $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; sideOk = false; $('#sdOl').hidden = $('#sdHot').hidden = true; $('#olS3').innerHTML = $('#sdHotL').innerHTML = ''; document.body.classList.remove('desk'); $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; adReq++; auReq++; recOff(); ssSet('m_want', null);
   ['#wlC', '#mtC', '#mtB', '#msgs', '#cvH', '#cvO', '#admC'].forEach(x => { $(x).innerHTML = ''; });
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
@@ -1687,7 +1704,7 @@ document.addEventListener('click', e => {
   case 'save': act(async () => { const n = await api('POST', `/posts/${id}/save`); close(); PC.set(n.id, keepQz(n)); toast(n.saved ? 'Salvo no seu perfil' : 'Removido dos salvos'); if (CUR === 'perfil' && pfTab === 's') rProf(); }, b); break;
   case 'link': close(); copy(BASE + '#post/' + id, 'Link copiado'); break;
   case 'delPost': sheet(`<h3>Apagar publicação?</h3><p class="mut">Ela some do feed e do seu perfil.</p><button class="btn w" data-a="delPostOk" data-id="${id}">Apagar</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`); break;
-  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll(`#p${id},#h${id}`).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); else if (CUR === 'feed' && !$('#feedL .post')) rFeed(); }, b); break;
+  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll(`#p${id},[data-hr="${id}"]`).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); else if (CUR === 'feed' && !$('#feedL .post')) rFeed(); }, b); break;
   case 'closeSheet': close(); break;
   case 'rep': sheet(`<h3>Denunciar publicação</h3><p class="mut">Sua denúncia é anônima. Publicações com muitas denúncias ficam ocultas até a moderação revisar.</p>${radios(REASONS_DEF, 'rep')}<button class="btn w" data-a="repok" data-id="${id}">Enviar denúncia</button>`); break;
   case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;

@@ -179,17 +179,11 @@ p{margin:0}
 .qz-k{display:flex;flex-wrap:wrap;gap:6px}
 .qz-h>.lbl{margin:0 0 -6px}
 .qz-n .chip{min-height:44px}
-.qz-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.qz-2 .btn{padding:0 8px;font-size:15px}
-@media(max-width:359px){.qz-2{grid-template-columns:1fr}}
-.rad.qz-li{padding:10px 14px}.qz-li img{width:56px;height:56px;flex:none;object-fit:contain;background:#fff;border-radius:10px}.qz-li span{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.qz-li small{color:var(--mut);font-size:13px}
 .qz-k .chip{flex:1 0 auto;justify-content:center;text-align:center;padding:0 10px;min-height:44px}
 @media(max-width:379px){.qz-k{display:grid;grid-template-columns:1fr 1fr}}
-.qz-c{background:var(--card);border-radius:20px;padding:4px 14px 6px}
-.qz-c .qz-p{margin-bottom:12px}
 .ph-img.qz-i{max-height:280px;object-fit:contain;background:#fff}
 .qz-h{display:grid;gap:10px}
 .qz-h .seg button{min-height:44px;font-size:14px;padding:0 6px}
-.qz-f .btn:disabled{opacity:.6}
 .qz-e{display:flex;gap:8px;align-items:center}
 .qz-e input,.qz-v{flex:1;min-height:48px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);padding:10px 14px;font-size:16px;text-align:left}
 .qz-ok{width:44px;height:44px;flex:none;border-radius:50%;border:2px solid var(--mut);background:var(--card);color:transparent;display:grid;place-items:center}
@@ -328,7 +322,7 @@ p{margin:0}
 .sheet h3{font-size:22px}
 .rad{display:flex;align-items:center;gap:12px;min-height:50px;padding:0 14px;background:var(--card);border-radius:14px;font-size:15px;cursor:pointer}
 .rad input{width:20px;height:20px;accent-color:var(--pink)}
-.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:14px;font-weight:500;max-width:calc(100% - 32px);text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.toast{pointer-events:none;position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:14px;font-weight:500;max-width:calc(100% - 32px);text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 .toast[hidden]{display:none}
 .msg{font-size:15px}
 @media(min-width:700px){.pt{font-size:16px}}
@@ -495,7 +489,6 @@ button.rad{border:0;width:100%;text-align:left;color:inherit;font-size:15px}
 .lc-d{font-size:12px;color:var(--mut)}
 .shf{display:flex;gap:8px;padding:0 12px 12px}
 .shf select{flex:1;min-width:0;min-height:44px;border-radius:14px;border:1.5px solid var(--line);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238a7d9e' stroke-width='2'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 8px center;appearance:none;-webkit-appearance:none;padding:0 20px 0 9px;font-weight:500;text-overflow:ellipsis}
-#shSem{flex:1.2}
 .shf select.on{border-color:var(--pur);color:var(--pur)}
 .lc-f{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .lc-f strong{font-size:16px}
@@ -648,7 +641,6 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* o celular não aume
 .cov.nocov{aspect-ratio:auto;height:120px}
 /* setas dos campos de escolha longe da borda */
 .fld select{background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' fill='none' stroke='%238a7d9e' stroke-width='2'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 16px center;appearance:none;-webkit-appearance:none;padding-right:38px}
-#shFac{flex:1.2}
 @media(max-width:359px){
   .top h2{font-size:19px}
   .inst b{font-size:14px}.inst .btn{padding:0 12px}
@@ -677,7 +669,7 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .ptri{position:fixed;top:calc(14px + env(safe-area-inset-top));left:50%;z-index:20;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--card);color:var(--mut);box-shadow:0 4px 16px rgba(60,20,100,.22);opacity:0;transform:translate(-50%,0);pointer-events:none;transition:transform .2s ease-out,opacity .2s ease-out}
 .ptri.drag{transition:none}.ptri.go{color:var(--pink)}
 .ptri.spin .i{animation:spin .8s linear infinite}
-.hot:not(:has(.post)){display:none}
+.hot:not(:has(.hr)){display:none}
 .hot .olh,.olh.rec{padding:4px 16px 8px}
 .hot .olh span{display:flex;align-items:center;gap:6px}.hot .olh .i{color:var(--pink)}
 /* Nomes e links compridos quebram a linha em vez de sair do cartão */
@@ -739,3 +731,80 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 /* comentários na tela da publicação */
 #poCm{padding:4px 12px 12px}
 #poCm:empty{display:none}
+
+/* Leiaute mais compacto (22/12): menos texto repetido e mais conteúdo por tela */
+.cmp{padding:8px 14px;border-style:solid}
+.ps .fx{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+.fab{width:54px;height:54px;padding:0;justify-content:center}
+.cmpin .fab{display:none}
+/* Em alta: uma linha por post. Nas listas, cada item é um cartão com espaço entre eles (Luiz prefere assim às divisórias) */
+.hrs{display:grid;gap:8px;margin:0 12px 12px}
+.hr{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 14px;border-radius:18px;background:var(--card);color:inherit;text-decoration:none}
+.hr b{flex:1;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upn{display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-style:normal;font-size:13px;color:var(--mut)}
+.hr .upn{margin:0;flex:none}
+.st .ct{display:flex;align-items:center;gap:5px;width:auto;color:var(--mut)}.st .ct b{color:var(--ink)}
+/* Materiais: filtros e categorias na mesma fila; capa menor */
+.shl>div{display:contents}
+.shl .shf select{flex:none;width:112px;min-height:40px;padding:0 24px 0 14px;border-radius:999px;font-size:14px;font-weight:600;background-position:right 10px center}
+.shl .shf #shSub{width:98px}
+.shl .shf select.on{width:auto;max-width:170px}
+.lgrid .cov{aspect-ratio:auto;height:76px}
+.lgrid .cov:has(img){height:112px}
+@media(max-width:359px){.stl .st{gap:8px;padding:10px}.stl .st .n{width:18px;font-size:19px}}
+
+/* ---------- Computador (22/12): menu à esquerda, conteúdo no meio, destaques à direita ----------
+   O mesmo 900px está em WIDE, no app.js. Só vale com a pessoa dentro do app (body.desk). */
+.side,.cvno{display:none}
+@media(min-width:900px){
+  .desk .app{max-width:1200px;box-shadow:none;display:grid;grid-template-columns:220px minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:16px;padding:0 16px}
+  .desk .app>*{grid-column:2;grid-row:2}
+  .desk .app>.inst{grid-row:1;justify-self:center;width:calc(100% - 24px);max-width:616px;margin:12px 0 2px}
+  .desk .scr{width:100%;max-width:640px;justify-self:center}
+  /* menu */
+  .desk .app>.nav{grid-column:1;grid-row:1/-1;align-self:start;top:0;height:100vh;padding:84px 0 0;border:0;background:none;grid-template-columns:1fr;align-content:start;gap:4px}
+  .desk .nav[hidden]{display:grid!important}
+  .desk .nav::before{content:"M";position:absolute;top:14px;left:14px;width:40px;height:40px;border-radius:50%;background:var(--grad);color:#fff;display:grid;place-items:center;font:700 22px/1 Fraunces,serif}
+  .desk .nav a{display:flex;align-items:center;gap:14px;min-height:52px;padding:0 16px;border-radius:16px}
+  .desk .nav a:hover{background:var(--lil)}
+  .desk .nav a.on{background:var(--card)}
+  .desk .nav a b{font-size:16px}
+  .desk .nav .bd{position:static;margin-left:auto}
+  /* botão de publicar embaixo do menu, sempre com o nome */
+  .desk .app>.fab{grid-column:1;grid-row:1/-1;align-self:start;position:sticky;top:384px;right:auto;bottom:auto;width:100%;height:50px;display:flex;gap:6px;font-size:16px}
+  .desk .app>.fab[hidden]{display:none!important}
+  .desk .fab b.sr{position:static!important;width:auto;height:auto;overflow:visible;clip-path:none}
+  .desk .scr:is(#s-feed,#s-loja,#s-quizzes,#s-veteranos){padding-bottom:24px}
+  .desk #s-feed .top .lg{display:none}
+  .desk #s-feed .top h2.sr{position:static!important;width:auto;height:auto;clip-path:none;margin-right:auto;padding-left:4px}
+  /* loja usa a largura toda */
+  .desk #s-loja{max-width:none}
+  .desk .lgrid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+  .desk .shl{flex-wrap:wrap}
+  .desk #shL>:not(.lgrid,.more){max-width:640px}
+  /* mensagens: lista e conversa lado a lado */
+  .desk[data-v=chat] .app,.desk[data-v=conversa] .app{grid-template-columns:220px 330px minmax(0,1fr)}
+  .desk[data-v=conversa] #s-chat[hidden]{display:flex!important}
+  .desk #s-chat{align-self:start;position:sticky;top:0;height:100vh;overflow-y:auto;overscroll-behavior:contain;animation:none}
+  .desk[data-v=conversa] .app>#s-conversa,.desk[data-v=chat] .app>.cvno{grid-column:3;max-width:none;border-left:1px solid var(--line);padding-left:16px;margin-left:-4px}
+  .desk #s-conversa{padding-bottom:0;animation:none}
+  .desk #s-conversa .top [data-a=back]{display:none}
+  .desk #s-chat .cl a.cur{background:var(--card)}
+  .desk[data-v=chat] .cvno{display:grid;place-content:center;justify-items:center;gap:10px;height:100vh;position:sticky;top:0;color:var(--mut)}
+  /* janelas abrem no meio da tela */
+  .desk .shw{align-items:center}.desk .sheet{border-radius:26px}
+}
+@media(min-width:1100px){
+  .desk .app{grid-template-columns:220px minmax(0,1fr) 290px}
+  .desk .app>.side{grid-column:3;grid-row:1/-1;align-self:start;position:sticky;top:0;max-height:100vh;overflow-y:auto;display:grid;gap:14px;padding:14px 0}
+  .desk:is([data-v=chat],[data-v=conversa],[data-v=loja],[data-v=material],[data-v=admin]) .app>.side{display:none}
+  .desk[data-v=loja] .app>#s-loja{grid-column:2/-1}
+  .sdc{background:var(--card);border-radius:20px;overflow:hidden;padding-top:12px}
+  .sdc .olst{flex-wrap:wrap;overflow:hidden;gap:10px 0;justify-content:space-between;padding:4px 12px 14px}
+  .sdc .olst a:nth-child(n+9){display:none}
+  .sdc .olst a{width:62px}
+  .sdc .hr{align-items:flex-start;padding:10px 14px}
+  .sdc .hr b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:14px;line-height:1.35}
+  .desk[data-v=turma] #sdOl,.desk[data-v=ranking] #sdHot{display:none}
+  .desk[data-v=feed] #olWrap,.desk[data-v=feed] .hot,.desk[data-v=feed] .olh.rec{display:none}
+}

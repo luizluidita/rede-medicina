@@ -30,8 +30,10 @@ const clean = (v, n) => Array.from(String(v == null ? '' : v).replace(/[\u0000-\
 const toCents = v => Math.round((Number(v) || 0) * 100);
 
 // Nosso código do pagamento (vai como external_reference): número da tentativa + parte aleatória.
-const REF = /^m\d+-[0-9a-f]{24}$/;
-const newRef = id => `m${id}-${hex(crypto.getRandomValues(new Uint8Array(12)))}`;
+// Começa com m na loja dos alunos (funções _pay_*) e com p nos produtos do próprio app (funções _sale_*, produtos.sql).
+const REF = /^[mp]\d+-[0-9a-f]{24}$/;
+const newRef = (id, product) => `${product ? 'p' : 'm'}${id}-${hex(crypto.getRandomValues(new Uint8Array(12)))}`;
+const fn = (ref, name) => (ref[0] === 'p' ? '_sale_' : '_pay_') + name;
 
 // Data limite para pagar, no formato do Mercado Pago (horário de Brasília).
 export function deadline(now, hours) {
@@ -127,17 +129,17 @@ export function makeHandler(env, fetchFn) {
     const read = await Promise.all([...ids].map(id => mp('/v1/payments/' + encodeURIComponent(id))));
     const list = (known ? [known] : []).concat(read).filter(p => p && p.external_reference === ref && (p.live_mode !== false || env.MP_ALLOW_TEST === '1')); // pagamento de teste não vale
     const s = summarize(list), tell = s.paid !== null || s.raw.dispute > 0 || s.raw.refunded_ids.length > 0;
-    const res = tell ? await rpc('_pay_update', { p_hash: ref, p_paid: s.paid, p_cancelled: false, p_amount: s.amount, p_method: s.method, p_raw: s.raw }) : null;
+    const res = tell ? await rpc(fn(ref, 'update'), { p_hash: ref, p_paid: s.paid, p_cancelled: false, p_amount: s.amount, p_method: s.method, p_raw: s.raw }) : null;
     return { state: s.state, res };
   }
 
-  // Links do comprador para um anúncio que ainda não foram resolvidos (pode ter aberto mais de um).
+  // Links do comprador para um anúncio ou produto que ainda não foram resolvidos (pode ter aberto mais de um).
   // Consulta todos e devolve o que foi pago, se houver, ou o mais novo.
-  async function openLinks(listing, uid) {
-    const refs = await rpc('_pay_open_hashes', { p_listing: Number(listing), p_user: uid });
+  async function openLinks(b, uid) {
+    const refs = b.product ? await rpc('_sale_open_hashes', { p_product: clean(b.product, 40), p_user: uid }) : await rpc('_pay_open_hashes', { p_listing: Number(b.listing_id), p_user: uid });
     let best = null;
     for (const ref of refs) {
-      const { state } = await sync(ref), st = await rpc('_pay_status', { p_hash: ref, p_user: uid });
+      const { state } = await sync(ref), st = await rpc(fn(ref, 'status'), { p_hash: ref, p_user: uid });
       if (st.status === 'paid') return { ...st, state };
       if (!best && !(st.status === 'cancelled' && state === 'none')) best = { ...st, state };
     }
@@ -148,19 +150,19 @@ export function makeHandler(env, fetchFn) {
     const user = await userOf(req);
     if (!user) return fail('Entre na sua conta para continuar.', 401);
     // Já pagou por um link anterior e o aviso não chegou? Confere antes de abrir outro.
-    try { await openLinks(b.listing_id, user.id); }
+    try { const old = await openLinks(b, user.id); if (b.product && old && old.status === 'paid') return json({ paid: true }); } // pode comprar de novo, mas só sabendo que o anterior entrou
     catch (e) { console.error('mercado pago consulta', e && e.message); return fail('Não foi possível abrir o Mercado Pago agora. Tente de novo em instantes.', 502); }
     let p;
-    try { p = await rpc('_pay_begin', { p_listing: Number(b.listing_id), p_buyer: user.id }); }
+    try { p = b.product ? await rpc('_sale_begin', { p_product: clean(b.product, 40), p_buyer: user.id }) : await rpc('_pay_begin', { p_listing: Number(b.listing_id), p_buyer: user.id }); }
     catch (e) { return fail(e.message); }
     // O código é gravado antes de falar com o Mercado Pago: nenhum pagamento fica sem dono.
-    const ref = newRef(p.payment_id), back = `${site}?pagamento=${ref}`;
-    await rpc('_pay_set_hash', { p_payment: p.payment_id, p_hash: ref });
+    const ref = newRef(p.payment_id, b.product), back = `${site}?pagamento=${ref}`;
+    await rpc(fn(ref, 'set_hash'), { p_payment: p.payment_id, p_hash: ref });
     const email = clean(p.buyer_email || user.email, 120), name = clean(p.buyer_name, 80).split(/\s+/);
     let d;
     try {
       d = await mp('/checkout/preferences', {
-        items: [{ id: String(p.listing_id), title: clean(p.title, 120), description: clean(p.description, 200), quantity: 1, currency_id: 'BRL', unit_price: Number(p.amount) / 100 }],
+        items: [{ id: String(p.product || p.listing_id), title: clean(p.title, 120), description: clean(p.description, 200), quantity: 1, currency_id: 'BRL', unit_price: Number(p.amount) / 100 }],
         payer: { name: name[0], surname: name.slice(1).join(' '), ...(email ? { email } : {}) },
         external_reference: ref,
         back_urls: { success: back, pending: back, failure: back },
@@ -172,7 +174,7 @@ export function makeHandler(env, fetchFn) {
       });
     } catch (e) { console.error('mercado pago preferencia', e && e.message); }
     if (!d || !/^https:\/\//.test(d.init_point || '')) {
-      await rpc('_pay_update', { p_hash: ref, p_paid: null, p_cancelled: true, p_amount: 0, p_method: '', p_raw: {} }).catch(() => {});
+      await rpc(fn(ref, 'update'), { p_hash: ref, p_paid: null, p_cancelled: true, p_amount: 0, p_method: '', p_raw: {} }).catch(() => {});
       return fail('Não foi possível abrir o Mercado Pago agora. Tente de novo em instantes.', 502);
     }
     return json({ url: d.init_point, hash: ref });
@@ -184,14 +186,14 @@ export function makeHandler(env, fetchFn) {
     const user = await userOf(req);
     if (!user) return fail('Entre na sua conta para continuar.', 401);
     const hash = clean(b.hash, 200);
-    if (!hash && b.listing_id) {
-      try { return json(await openLinks(b.listing_id, user.id) || { status: 'none' }); }
+    if (!hash && (b.listing_id || b.product)) {
+      try { return json(await openLinks(b, user.id) || { status: 'none' }); }
       catch (e) { console.error('mercado pago consulta', e && e.message); return fail('Não foi possível consultar o Mercado Pago agora. Tente de novo em instantes.', 502); }
     }
     let st, state = null;
-    try { st = await rpc('_pay_status', { p_hash: hash, p_user: user.id }); } catch (e) { return fail(e.message, 404); }
+    try { st = await rpc(fn(hash, 'status'), { p_hash: hash, p_user: user.id }); } catch (e) { return fail(e.message, 404); }
     if (st.status === 'waiting' || st.status === 'cancelled') { // cancelado aqui ainda pode ter sido pago lá
-      try { state = (await sync(hash)).state; st = await rpc('_pay_status', { p_hash: hash, p_user: user.id }); }
+      try { state = (await sync(hash)).state; st = await rpc(fn(hash, 'status'), { p_hash: hash, p_user: user.id }); }
       catch (e) { console.error('mercado pago consulta', e && e.message); }
     }
     return json({ ...st, state }); // state: none, rejected, pending, dispute, paid ou refunded; null = não deu para consultar
@@ -214,6 +216,7 @@ export function makeHandler(env, fetchFn) {
     if (!user) return fail('Entre na sua conta para continuar.', 401);
     let refs;
     try { refs = await rpc('_pay_recheck_list', { p_payout: Number(b.payout_id) || null, p_admin: user.id, p_hash: clean(b.hash, 200) || null }); } catch (e) { return fail(e.message, 403); }
+    if (!b.payout_id && REF.test(clean(b.hash, 200)) && b.hash[0] === 'p') refs = [clean(b.hash, 200)]; // produto do app (a administração já foi conferida acima)
     try { for (let i = 0; i < refs.length; i += 5) await Promise.all(refs.slice(i, i + 5).map(ref => sync(ref))); }
     catch (e) { console.error('mercado pago reconferência', e && e.message); return fail('Não foi possível conferir no Mercado Pago agora. Não transfira ainda; tente de novo em instantes.', 502); }
     return json({ ok: true, checked: refs.length });

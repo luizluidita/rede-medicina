@@ -14,7 +14,7 @@ function rel(ts) {
 }
 // Dinheiro: o banco guarda centavos de real (inteiro). 2550 = R$ 25,50.
 const reais = c => { const n = Math.abs(Math.round(c || 0)); return (c < 0 ? '-' : '') + String(Math.floor(n / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + String(n % 100).padStart(2, '0'); };
-const brl = c => 'R$ ' + reais(c);
+const brl = c => 'R$\u00a0' + reais(c);
 // Texto digitado ("25", "25,5", "1.250,00", "25.50") para centavos; null se não for um valor.
 function cents(v) {
   let t = String(v ?? '').replace(/[^\d.,]/g, '');
@@ -66,9 +66,11 @@ edit:'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',chev:'M9 6l6 6-6 6',star:'M12 3l2.7 5.6 
 doc:'M7 3h10v18H7zM10 7h4',key:'M15 7a4 4 0 1 1-3.9 5H3v3h3v3h3v-3h2.1A4 4 0 0 1 15 7z',
 users:'M16 21a6 6 0 0 0-12 0M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21a6 6 0 0 0-4-5.6M16 4.2a4 4 0 0 1 0 7.6',trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14',
 bag:'M5 8h14l1 13H4zM9 8V7a3 3 0 0 1 6 0v1',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
-play:'M4 5h16v14H4zM10 9l5 3-5 3z',cards:'M4 8h12v12H4zM8 8V4h12v12h-4',
+pulse:'M3 12h4l3-8 4 16 3-8h4',play:'M4 5h16v14H4zM10 9l5 3-5 3z',cards:'M4 8h12v12H4zM8 8V4h12v12h-4',
 map:'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 9V4M12 20v-5M9 12H4M20 12h-5M6 6l3.8 3.8M18 18l-3.8-3.8',
 refresh:'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',pause:'M8 5v14M16 5v14',wallet:'M3 7h16v13H3zM3 7l12-4 2 4M15 13h4v3h-4z',card:'M3 6h18v12H3zM3 10h18M7 15h3',
+swords:'M5 3l12 12M14 18l4-4M16.5 16.5L20 20M19 3L7 15M6 14l4 4M7.5 16.5L4 20',flame:'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.5 2-4.5 0 1.5.7 2.5 2 3C9.5 9 10.5 6 12 3z',trophy:'M7 4h10v6a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 15v3M8 21h8M9 21a3 3 0 0 1 6 0',
+bolt:'M13 2L5 14h6l-1 8 8-12h-6z',sound:'M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6',mute:'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4',
 share:'M12 3v12M8 7l4-4 4 4M7 11H5v10h14V11h-2',
 eye:'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',wifi:'M3 3l18 18M5 12.5a10 10 0 0 1 3.4-2.2M2 8.8a15 15 0 0 1 4-2.6M10.7 5.1A15 15 0 0 1 22 8.8M15.5 10.3a10 10 0 0 1 3.5 2.2M8.5 16.4a5 5 0 0 1 7 0M12 20h.01'
 };
@@ -163,7 +165,7 @@ function paintNews() {
   $('#bdLoja').hidden = !shopN || (CUR === 'loja' && !d.shop_orders && !d.shop_released && !d.wallet_news && !d.shop_sold);
   const ak = d.ask_new || 0; // respostas novas: só na aba Veteranos, sem somar na barra de baixo
   document.querySelectorAll('[data-askn]').forEach(x => { x.hidden = !ak; x.textContent = ak > 9 ? '9+' : ak || ''; });
-  const z = d.quiz_open || 0, zb = $('#bdQz'); zb.hidden = !z || CUR === 'quizzes'; zb.textContent = z > 9 ? '9+' : z || '';
+  const z = (d.quiz_open || 0) + (d.duels || 0), zb = $('#bdQz'); zb.hidden = !z || CUR === 'quizzes'; zb.textContent = z > 9 ? '9+' : z || '';
   const pill = $('#newPill'); pill.hidden = !(d.feed_new > 0);
   if (d.feed_new > 0) pill.innerHTML = ic('up', 16) + (d.feed_new === 1 ? '1 publicação nova' : `${d.feed_new > 98 ? '99+' : d.feed_new} publicações novas`);
   document.title = (un ? `(${un}) ` : '') + 'M · Rede de estudantes de medicina';
@@ -192,6 +194,8 @@ const ltr = i => 'ABCDEF'[i];
 const qzTag = (k, lv) => `<div class="qz-t"><span>${ic('help', 15)}${k === 'pistas' ? 'Quem sou eu?' : 'Quiz'}</span>${LV[lv] ? `<em>Dificuldade ${LV[lv].toLowerCase()}</em>` : ''}</div>`;
 const clueH = (l, n) => `<ol class="qz-p">${l.slice(0, n).map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
 const brief = q => q.quiz && q.quiz.kind === 'pistas' ? 'Quem sou eu? ' + (lines(q.text)[0] || '') : String(q.text || '').trim().replace(/([.!?:;,…])?\s*\n\s*/g, (m, p) => p ? p + ' ' : ' · '); // fora do post, só a primeira pista
+const briefT = q => brief(q) || (q.type === 'photo' ? 'Foto' : q.file ? q.file.name : '');
+const upN = q => `<em class="upn">${ic('up', 16)}${fmt(q.up)}<span class="sr"> gostei</span></em>`;
 const lines = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
 const leftT = Z => { const m = Math.max(1, Math.ceil((Z.until - Date.now()) / 60000)); return m < 60 ? `${m} min` : m < 1440 && m % 60 && m < 360 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 60)} h`; };
 function quizH(q) {
@@ -201,14 +205,16 @@ function quizH(q) {
     const l = lines(q.text), n = done ? l.length : Math.min(clues.get(q.id) || 1, l.length);
     h += clueH(l, n) + (n < l.length ? `<button class="qz-m" data-a="qzClue" data-id="${q.id}">${ic('plus', 18)}Ver mais uma pista (${n} de ${l.length})</button>` : '');
   }
-  h += `<div class="qz-o ${vf && !done && !mine ? 'two' : ''}">${Z.options.map((o, i) => {
+  h += `<div class="qz-o ${vf && !done && !mine && !q.mine ? 'two' : ''}">${Z.options.map((o, i) => {
     const l = vf ? '' : `<b class="qz-l">${ltr(i)}</b>`;
     if (!done && mine) return `<div class="po r ${Z.my_vote === o.id ? 'pick' : ''}">${l}<span>${esc(o.label)}${Z.my_vote === o.id ? '<small>Sua resposta</small>' : ''}</span></div>`;
+    if (!done && q.mine) return `<div class="po r">${l}<span>${esc(o.label)}</span></div>`; // pergunta do banco: quem publicou também espera
     if (!done) return `<button class="po ${pk === o.id ? 'pick' : ''}" data-a="qzPick" data-id="${q.id}" data-o="${o.id}" aria-pressed="${pk === o.id}">${l}<span>${esc(o.label)}</span></button>`;
     const pc = tot ? Math.round(o.votes / tot * 100) : 0, c = o.correct ? 'ok' : Z.my_vote === o.id ? 'no' : '';
     return `<div class="po r ${c}"><i style="width:${pc}%"></i>${c ? `<b class="qz-l">${ic(c === 'ok' ? 'check' : 'x', 16)}</b>` : l}<span>${esc(o.label)}${c === 'ok' ? '<u class="sr"> (resposta certa)</u>' : c ? '<u class="sr"> (sua resposta)</u>' : ''}</span><b>${pc}%</b></div>`;
   }).join('')}</div>`;
   if (!done && !mine && Z.options.some(o => o.id === pk)) h += `<button class="btn w" data-a="answer" data-id="${q.id}">Enviar resposta</button>`;
+  if (!done && q.mine) h += '<div class="qz-r"><p>A resposta aparece quando o tempo acabar, para você também.</p></div>';
   if (!done && mine) h += `<div class="qz-r"><b role="status">Resposta enviada!</b><p>A resposta certa aparece em <span class="qz-left">${leftT(Z)}</span>, aqui e em <button class="qz-a" data-a="myQz">Meus quizzes</button>.</p></div>`;
   if (done) {
     const hit = mine && ok && ok.id === Z.my_vote;
@@ -258,14 +264,15 @@ setInterval(qzTick, 5000);
 function whoH(q, s = 44) {
   if (q.anon) return { img: anonAv(s), name: '<b>Anônimo</b>', sub: q.anon_faculty ? esc(q.anon_faculty) : 'Faculdade oculta' };
   const u = q.author;
-  return { img: `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, s)}</a>`, name: `<a href="#perfil/${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified ? badge() : ''}`, sub: `<span class="us">@${esc(u.username)}</span>` + (u.faculty ? `<span class="fx"> · ${esc(u.faculty)}</span>` : '') };
+  return { img: `<a href="#perfil/${u.id}" aria-label="Perfil de ${esc(u.name)}">${av(u, s)}</a>`, name: `<a href="#perfil/${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified ? badge() : ''}`, sub: u.faculty ? `<span class="fx">${esc(u.faculty)}</span>` : `<span class="us">@${esc(u.username)}</span>` }; // o @usuário fica no perfil
 }
+const some = n => n ? fmt(n) : ''; // zero não aparece
 function actsH(q) {
   const lock = !q.comments_open;
-  return `<button class="ac ${q.my === 1 ? 'on' : ''}" data-a="up" data-id="${q.id}" aria-label="Gostei" aria-pressed="${q.my === 1}">${ic('up', 20)}${fmt(q.up)}</button>`
-  + `<button class="ac dn ${q.my === -1 ? 'on' : ''}" data-a="dn" data-id="${q.id}" aria-label="Não gostei" aria-pressed="${q.my === -1}">${ic('down', 20)}${fmt(q.dn)}</button>`
+  return `<button class="ac ${q.my === 1 ? 'on' : ''}" data-a="up" data-id="${q.id}" aria-label="Gostei" aria-pressed="${q.my === 1}">${ic('up', 20)}${some(q.up)}</button>`
+  + `<button class="ac dn ${q.my === -1 ? 'on' : ''}" data-a="dn" data-id="${q.id}" aria-label="Não gostei" aria-pressed="${q.my === -1}">${ic('down', 20)}${some(q.dn)}</button>`
   + `<button class="ac fo ${q.my_fofoca ? 'on' : ''}" data-a="fo" data-id="${q.id}" aria-label="Marcar como fofoca" aria-pressed="${q.my_fofoca}">${ic('fofoca', 16)}Fofoca${q.fofoca ? ' ' + fmt(q.fofoca) : ''}</button>`
-  + `<button class="ac ${lock ? 'off' : ''}" data-a="cmt" data-id="${q.id}" aria-label="Comentários">${ic(lock ? 'lockc' : 'chat', 20)}${lock ? '' : fmt(q.comment_count)}</button>`
+  + `<button class="ac ${lock ? 'off' : ''}" data-a="cmt" data-id="${q.id}" aria-label="Comentários">${ic(lock ? 'lockc' : 'chat', 20)}${lock ? '' : some(q.comment_count)}</button>`
   + `<button class="ac ${q.anon || q.mine ? 'off' : ''}" data-a="msg" data-id="${q.id}" aria-label="Enviar mensagem ao autor">${ic('send', 20)}</button>`;
 }
 // Pergunte a um veterano: botão de responder no post.
@@ -288,7 +295,7 @@ function postH(q) {
 const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q); }); };
 // Atualiza só os botões (sem recarregar foto nem piscar o post).
 function reActs(q, pop) {
-  PC.set(q.id, q);
+  PC.set(q.id, q); document.querySelectorAll(`[data-hr="${q.id}"] .upn`).forEach(x => { x.outerHTML = upN(q); });
   document.querySelectorAll('#p' + q.id).forEach(el => {
     const a = el.querySelector('.acts'), f = el.querySelector('.fofw'), pl = el.querySelector('.poll'), qz = el.querySelector('.qz');
     if (!a || q.hidden) { el.outerHTML = postH(q); return; }
@@ -356,13 +363,27 @@ const vwT = new Map();
 const VIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
   const el = e.target, on = e.isIntersecting && (e.intersectionRatio >= .5 || e.intersectionRect.height >= innerHeight / 2);
   if (!on) { clearTimeout(vwT.get(el)); vwT.delete(el); if (!el.isConnected) VIO.unobserve(el); return; }
-  if (!vwT.has(el)) vwT.set(el, setTimeout(() => { vwT.delete(el); if (el.isConnected) { markViewed(+el.id.slice(1)); VIO.unobserve(el); } }, 1000));
+  if (!vwT.has(el)) vwT.set(el, setTimeout(() => { vwT.delete(el); if (el.isConnected) { markViewed(+(el.dataset.hr || el.id.slice(1))); VIO.unobserve(el); } }, 1000));
 }), { threshold: [0, .1, .25, .5] }) : null;
-const watchPosts = () => { if (VIO) document.querySelectorAll('#feedL .post[id]').forEach(el => VIO.observe(el)); };
+const watchPosts = () => { if (VIO) document.querySelectorAll('#feedL .post[id],.hr').forEach(el => VIO.observe(el)); };
 // Se o ranking falhar ou demorar, o Início abre sem o destaque.
 const getHot = () => Promise.race([api('GET', '/ranking?period=week'), new Promise(r => setTimeout(r, 2500, []))]).catch(() => []);
 const pickHot = (l, top) => l.filter(q => q.type !== 'quiz' && !q.ask && !q.hidden && !q.mine && !q.my && q.up - q.dn >= HOT_MIN && !(q.id > top) && !viewed().has(q.id)).slice(0, HOT_MAX);
-const hotH = l => `<section class="hot"><div class="olh"><span>${ic('star', 18)}Em alta na semana</span><a href="#ranking">Ver todos</a></div>${l.map(postH).join('')}</section>`;
+// Uma linha por post: o destaque chama, e o toque abre a publicação inteira.
+const hotRow = q => { PC.set(q.id, q); return `<a class="hr" data-hr="${q.id}" href="#post/${q.id}">${q.anon ? anonAv(32) : av(q.author, 32)}<b>${esc(briefT(q))}</b>${upN(q)}</a>`; };
+const hotH = l => `<section class="hot"><div class="olh"><span>${ic('star', 18)}Em alta na semana</span><a href="#ranking">Ver todos</a></div><div class="hrs">${l.map(hotRow).join('')}</div></section>`;
+
+// ---------- Computador: menu à esquerda e, na lateral, quem está online e o Em alta ----------
+const WIDE = matchMedia('(min-width:900px)'); // o mesmo valor está no app.css
+let sideOk = false; // a lateral já tem o Em alta desta conta
+const sideHot = l => { sideOk = true; $('#sdHot').hidden = !l.length; $('#sdHotL').innerHTML = l.map(hotRow).join(''); };
+async function rSide() { // quem abre o app direto em outra tela também vê a lateral
+  if (!WIDE.matches || !ME || sideOk || CUR === 'feed') return;
+  sideOk = true; const me = ME.id; rOnlineStrip();
+  const l = await getHot(); if (!ME || ME.id !== me || feedLoaded) return;
+  sideHot(pickHot(l, Infinity)); watchPosts();
+}
+WIDE.addEventListener('change', () => { rSide(); if (WIDE.matches && ME && CUR === 'conversa') rChats(); });
 
 async function rFeed() {
   const L = $('#feedL'), n = ++fdReq; if (!feedLoaded) L.innerHTML = skel('post');
@@ -371,7 +392,7 @@ async function rFeed() {
     const [d, rank] = await Promise.all([api('GET', '/posts'), getHot()]); if (n !== fdReq || !ME) return; // atualizou de novo enquanto carregava
     const first = SEEN.feed === null, top = first ? Infinity : SEEN.feed; // até onde a pessoa já tinha visto
     feedMore = d.more; feedLast = d.posts.length ? d.posts[d.posts.length - 1].id : 0;
-    const hot = pickHot(rank, top); feedHot = new Set(hot.map(q => q.id));
+    const hot = pickHot(rank, top); feedHot = new Set(hot.map(q => q.id)); sideHot(hot);
     const l = fdPosts(d), news = l.filter(q => q.id > top).length, at = Math.min(first ? 3 : news, HOT_AFTER);
     const rest = l.slice(at).map(postH).join('');
     L.innerHTML = (hot.length ? l.slice(0, at).map(postH).join('') + hotH(hot) + (rest ? '<div class="olh rec"><span>Mais recentes</span></div>' : '') + rest : l.map(postH).join('')) + moreBtn() || fdEmpty();
@@ -384,13 +405,16 @@ async function feedMoreLoad(b) {
   if (b.disabled) return; b.disabled = true; b.textContent = 'Carregando…';
   try { const d = await api('GET', '/posts?before=' + feedLast); if (!b.isConnected) return; feedMore = d.more; if (d.posts.length) feedLast = d.posts[d.posts.length - 1].id; b.outerHTML = fdPosts(d).map(postH).join('') + moreBtn(); autoMore(); watchPosts(); } catch (e) { fail(e); b.disabled = false; b.textContent = 'Carregar mais'; }
 }
+let OLN = 0; // quantos online: a mesma fila aparece no Início e em Mensagens
+const olChat = () => { $('#olWrap2').hidden = !OLN || !!$('#cs').value.trim(); }; // some enquanto a pessoa busca uma conversa
 async function rOnlineStrip() {
   try {
     const d = await api('GET', '/users?filter=online');
     const l = d.users.filter(u => !u.me);
-    $('#olWrap').hidden = !l.length;
-    $('#olS').innerHTML = l.map(u => `<a href="#perfil/${u.id}">${ringAv(u, 52)}<span>${esc(u.name.split(' ')[0])}</span></a>`).join('');
-  } catch { $('#olWrap').hidden = true; }
+    $('#olWrap').hidden = !l.length; OLN = l.length; olChat(); $('#sdOl').hidden = !l.length;
+    const row = f => l.map(u => `<a href="#perfil/${u.id}"${f(u)}>${ringAv(u, 52)}<span>${esc(u.name.split(' ')[0])}</span></a>`).join('');
+    $('#olS').innerHTML = $('#olS3').innerHTML = row(() => ''); $('#olS2').innerHTML = row(u => ` data-a="chatWith" data-id="${u.id}" aria-label="Conversar com ${esc(u.name)}"`); // em Mensagens, o toque já abre a conversa
+  } catch { $('#olWrap').hidden = $('#sdOl').hidden = true; OLN = 0; olChat(); }
 }
 
 const goneH = e => empty('Publicação indisponível', esc(e.message), 'eyeoff', '<a class="btn gh sm" href="#feed">Ir para o início</a>');
@@ -455,7 +479,7 @@ async function rRank() {
     L.innerHTML = l.length ? l.map((q, i) => {
       PC.set(q.id, q);
       const w = whoH(q, 28);
-      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(brief(q) || (q.type === 'photo' ? 'Foto' : q.file ? q.file.name : ''))}</p></a><small>${fmt(q.up)} gostei · ${fmt(q.dn)} não gostei</small></div></li>`;
+      return `<li><span class="pos">${i + 1}º</span><div><div class="ps">${w.name} · ${w.sub}</div><a href="#post/${q.id}" style="color:inherit;text-decoration:none"><p>${esc(briefT(q))}</p></a>${upN(q)}${q.dn ? `<em class="upn">${ic('down', 16)}${fmt(q.dn)}<span class="sr"> não gostei</span></em>` : ''}</div></li>`;
     }).join('') : `<li class="plain">${empty('Ainda sem ranking neste período', 'Os posts com mais Gostei (menos Não gostei) aparecem aqui.', 'up')}</li>`;
   } catch (e) { if (n === rkReq) L.innerHTML = `<li class="plain">${errH(e)}</li>`; }
 }
@@ -470,13 +494,19 @@ async function rTurma(quiet) { // quiet: atualiza sem piscar a tela
     const num = tu === 'top';
     const you = tu !== 'top' ? `<div class="you">${ic(ME.show_online ? 'users' : 'eyeoff', 20)}<div>${ME.show_online ? 'Você aparece como <b>online</b> para os outros estudantes.' : 'Seu status online está <b>oculto</b>. Você também não vê quando os outros foram vistos por último.'}</div><a href="#ajustes">Mudar</a></div>` : '';
     const l = d.users;
-    L.innerHTML = (ME.show_online ? '' : you) + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence && tu !== 'online' ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span><span class="ct"><b>${fmt(u.week_likes)}</b><span>gostei na semana</span></span></a></li>`).join('')}</ul>`
+    L.innerHTML = (ME.show_online ? '' : you) + (l.length ? `<ul class="stl">${l.map((u, i) => `<li><a class="st ${num && i < 3 ? 'g' + (i + 1) : ''}" href="#perfil/${u.id}" style="text-decoration:none">${num ? `<span class="n">${i + 1}</span>` : ''}${ringAv(u, 52)}<span class="m"><b>${u.verified ? esc(u.name).replace(/\S+$/, w => `<span class="nb">${w}${badge()}</span>`) : esc(u.name)}${u.me ? ' (você)' : ''}</b><small>${ic('school', 14)}${u.faculty ? esc(u.faculty) : 'Não informada'}</small>${u.presence && tu !== 'online' ? `<span class="sta ${u.presence.state === 'online' ? '' : 'off'}">${seen(u)}</span>` : ''}</span>${num ? `<span class="ct">${ic('up', 16)}<b>${fmt(u.week_likes)}</b><span class="sr">gostei na semana</span></span>` : ''}</a></li>`).join('')}</ul>`
       : empty(tu === 'online' ? 'Ninguém online agora' : tu === 'recent' ? 'Ninguém visto recentemente' : 'Ainda sem destaques nesta semana', d.hidden_self && tu !== 'top' ? 'Ligue “Mostrar quando estou online” para ver o status dos outros.' : tu === 'top' ? 'Quem recebe mais Gostei na semana aparece aqui.' : '', 'users')) + (ME.show_online ? you : '');
   } catch (e) { if (n === tuReq && !quiet) L.innerHTML = errH(e); }
 }
 // Quem está online muda o tempo todo: confere de novo a cada minuto e quando a pessoa volta ao app.
 const tuLive = () => { if (ME && !document.hidden && CUR === 'turma' && tu !== 'top' && $('#tuL .st') && !$('#tuL').contains(document.activeElement)) rTurma(true); };
 setInterval(tuLive, 60000);
+
+// ---------- Jogo de quiz (jogo.js) ----------
+const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, brl, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
+
+// ---------- Caso do Dia (caso.js) ----------
+const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
 
 // ---------- Quizzes ----------
 let qzBusy = false, qzReq = 0;
@@ -494,6 +524,7 @@ async function qzPages(k, min = 0) {
 }
 const qzShown = k => document.querySelectorAll(`#qzL [data-qz="${k}"] .mq`).length;
 async function rQuizzes(quiet) {
+  if (JG) JG.entry(); if (CS) CS.entry();
   const L = $('#qzL'), n = ++qzReq; if (!L.querySelector('.mq')) L.innerHTML = skel('row', 5);
   qzBusy = true;
   try {
@@ -545,61 +576,15 @@ async function rBuscar() {
 }
 
 // ---------- Nova publicação ----------
-// Quiz: "ready" mostra uma pergunta pronta (é só publicar); sem ele, a pessoa escreve a sua no mesmo modelo.
-const newQz = () => ({ ready: true, topic: '', kind: 'abcd', other: 'abcd', item: null, opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
+// Quiz: a pessoa escreve a pergunta. As do banco só existem no jogo.
+const newQz = () => ({ kind: 'abcd', opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
 const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz() };
-// Cada modo (banco ou escrever) lembra o próprio tipo de pergunta: "other" guarda o do modo que não está na tela.
-const qzMode = r => { const Q = nv.qz; if (Q.ready !== r) { [Q.kind, Q.other] = [Q.other, Q.kind]; Q.ready = r; } rNovo(); };
 const ansK = Q => Q.kind === 'vf' ? 'ansVf' : 'ans';
 // Há quiz escrito e ainda não publicado? (usado por atualizar.js, porque os campos podem estar fora da tela)
 window.M_DRAFT = () => { const Q = nv.qz; return !!(nv.file || Q.explain.trim() || [...nv.opts, ...Q.opts, ...Q.clues].some(x => x.trim())); };
-let QB = null, qbLoad = null, qbErr = false; const qbSeen = new Set(), qbUsed = new Set(); // banco de perguntas; as já mostradas ou publicadas; só as publicadas nos últimos 30 dias
-const topicOf = x => x.topic || 'Variadas';
-const inTopic = Q => QB.filter(x => !Q.topic || topicOf(x) === Q.topic);
-function loadQB() {
-  return qbLoad || (qbLoad = Promise.all([
-    fetch('quiz/prontos.json', { cache: 'no-cache', signal: AbortSignal.timeout(15000) }).then(r => { if (!r.ok) throw new Error('quiz'); return r.json(); }),
-    Promise.race([api('GET', '/quiz-used').catch(() => []), new Promise(r => setTimeout(r, 2500, []))]), // sem isso só pode repetir uma pergunta
-  ]).then(([l, used]) => { QB = l; qbErr = false; used.forEach(x => { qbSeen.add(x); qbUsed.add(x); }); }).catch(() => { qbLoad = null; qbErr = true; }));
-}
-function pickQz() {
-  const Q = nv.qz, all = inTopic(Q).filter(x => x.kind === Q.kind); let l = all.filter(x => !qbSeen.has(x.id));
-  if (!l.length) { // acabou: recomeça, deixando de fora as publicadas há pouco enquanto houver outras
-    const fresh = all.filter(x => !qbUsed.has(x.id)); (fresh.length > 1 ? fresh : all).forEach(x => qbSeen.delete(x.id));
-    l = all.filter(x => !qbSeen.has(x.id) && (!Q.item || x.id !== Q.item.id));
-  }
-  Q.item = l[Math.floor(Math.random() * l.length)] || all[0]; if (Q.item) qbSeen.add(Q.item.id);
-}
-// No banco, a pessoa filtra por tema e sorteia ou escolhe na lista; só aparecem os modelos que o tema tem.
-function qzTop(Q) {
-  const bank = Q.ready && QB, l = bank ? inTopic(Q) : [], ks = bank ? QK.filter(([k]) => l.some(x => x.kind === k)) : QK;
-  if (bank && !ks.some(([k]) => k === Q.kind)) Q.kind = ks[0][0];
-  const sem = bank && Q.topic && l[0].sem;
-  return `<div class="seg"><button type="button" class="${Q.ready ? 'on' : ''}" data-a="qzReady" aria-pressed="${Q.ready}">Banco de perguntas</button><button type="button" class="${Q.ready ? '' : 'on'}" data-a="qzOwn" aria-pressed="${!Q.ready}">Escrever a minha</button></div>`
-    + (bank ? `<div class="qz-n"><span class="lbl">Tema · ${l.length} perguntas${sem ? ` · ${sem}º semestre` : ''}</span>${['', ...new Set(QB.map(topicOf))].sort((a, b) => !!a - !!b || (a === 'Variadas') - (b === 'Variadas') || a.localeCompare(b)).map(t => `<button type="button" class="chip ${Q.topic === t ? 'on' : ''}" data-a="qzTp" data-k="${esc(t)}" aria-pressed="${Q.topic === t}">${esc(t || 'Todos')}</button>`).join('')}</div><span class="lbl">Tipo de pergunta</span>` : '')
-    + '<div class="qz-k">' + ks.map(([k, n]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${n}</button>`).join('') + '</div>';
-}
-function qzListSheet() {
-  const Q = nv.qz, l = inTopic(Q);
-  sheet(`<h3>${esc(Q.topic || 'Todos os temas')}</h3><p class="mut">Toque em uma pergunta para usar.</p>` + [...QK].sort((a, b) => (b[0] === Q.kind) - (a[0] === Q.kind)).map(([k, n]) => {
-    const g = l.filter(x => x.kind === k); if (!g.length) return '';
-    return `<div class="lbl">${n}</div>` + g.map(x => `<button type="button" class="rad qz-li" data-a="qzGet" data-k="${x.id}">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : ''}<span>${esc(lines(x.q)[0])}<small>${[LV[x.level], ...(Q.topic ? [] : [topicOf(x)]), ...(qbUsed.has(x.id) ? ['já publicada há pouco'] : [])].map(esc).join(' · ')}</small></span></button>`).join('');
-  }).join(''), '.qz-li');
-}
+const qzTop = Q => '<div class="qz-k">' + QK.map(([k, n]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${n}</button>`).join('') + '</div>';
 const qzTime = Q => `<div class="qz-n"><span class="lbl">Tempo para responder</span>${[[1, '1 hora'], [6, '6 horas'], [24, '24 horas']].map(([h, l]) => `<button type="button" class="chip ${Q.hours === h ? 'on' : ''}" data-a="qzH" data-h="${h}" aria-pressed="${Q.hours === h}">${l}</button>`).join('')}</div>`;
 function qzBody(Q) {
-  if (Q.ready) {
-    if (!QB) {
-      if (!qbErr) { loadQB().then(() => { if (ME && nv.type === 'quiz' && nv.qz.ready) rNovo(); }); return '<span class="ldr" aria-label="Carregando"></span>'; }
-      return `<div class="empty"><b>Não foi possível carregar o banco de perguntas</b><button type="button" class="btn gh sm" data-a="qzRetry">Tentar de novo</button></div>`;
-    }
-    if (!Q.item || Q.item.kind !== Q.kind || Q.topic && topicOf(Q.item) !== Q.topic) pickQz();
-    const it = Q.item;
-    return `<div class="qz-2"><button type="button" class="btn gh" data-a="qzNext">${ic('refresh', 18)}Sortear outra</button><button type="button" class="btn gh" data-a="qzList">Escolher da lista</button></div>
-      <div class="qz-c">${qzTag(it.kind, it.level)}${it.kind === 'pistas' ? clueH(lines(it.q), 9) : `<div class="pt">${esc(it.q)}</div>`}${it.img ? `<img class="ph-img qz-i" src="${esc(it.img)}" alt="Imagem do quiz">` : ''}<div class="qz"><div class="qz-o">${it.options.map((o, i) => `<div class="po r ${i === it.answer ? 'ok' : ''}">${i === it.answer ? `<b class="qz-l">${ic('check', 16)}</b>` : it.kind === 'vf' ? '<b class="qz-l"></b>' : `<b class="qz-l">${ltr(i)}</b>`}<span>${esc(o)}</span></div>`).join('')}</div><small>Só você vê a resposta. Os outros veem quando o tempo acabar.</small></div></div>
-      ${qzTime(Q)}
-      <button type="button" class="btn w" data-a="pub" id="qzP">Publicar este quiz</button>`;
-  }
   const an = Q[ansK(Q)], mark = i => `<button type="button" class="qz-ok ${an === i ? 'on' : ''}" data-a="qzAns" data-i="${i}" aria-pressed="${an === i}" aria-label="Marcar ${Q.kind === 'vf' ? ['Verdadeiro', 'Falso'][i] : 'a alternativa ' + ltr(i)} como certa">${ic('check', 18)}</button>`;
   let h = '';
   if (Q.kind === 'foto') h += `<label class="drop">${nv.preview ? `<img src="${nv.preview}" alt="Prévia da foto">` : ic('image', 32)}<span>${nv.preview ? 'Toque para trocar a foto' : 'Toque para escolher uma foto'}</span><small>Nunca publique foto de paciente.</small><input type="file" id="nvImg" accept="image/jpeg,image/png,image/webp,image/gif"></label>`;
@@ -613,21 +598,15 @@ function qzBody(Q) {
 // Confere e monta o quiz para enviar. Devolve a mensagem do que falta, se faltar.
 async function quizData(fd) {
   const Q = nv.qz; let o, text, z, f = null;
-  if (Q.ready) {
-    const it = Q.item; if (!it) return 'Espere a pergunta carregar.';
-    o = it.options; text = it.q; z = { kind: it.kind, level: it.level, answer: it.answer, explain: it.explain, ref: it.id };
-    if (it.img) { const r = await fetch(it.img).catch(() => null); if (!r || !r.ok) return 'Não foi possível carregar a imagem. Confira sua internet e tente de novo.'; f = new File([await r.blob()], 'quiz.webp', { type: 'image/webp' }); }
-  } else {
-    const vf = Q.kind === 'vf', all = vf ? ['Verdadeiro', 'Falso'] : Q.opts.map(s => s.trim()), keep = all.map((s, i) => i).filter(i => all[i]);
-    o = keep.map(i => all[i]); text = Q.kind === 'pistas' ? Q.clues.map(s => s.trim()).filter(Boolean).join('\n') : $('#txt').value.trim();
-    if (Q.kind === 'foto' && !nv.file) return 'Escolha uma foto.';
-    if (Q.kind === 'foto' && !text) text = 'Que estrutura é essa?';
-    if (!text) return Q.kind === 'pistas' ? 'Escreva pelo menos uma pista.' : 'Escreva a pergunta.';
-    if (o.length < 2) return 'Escreva pelo menos 2 alternativas.';
-    const an = Q[ansK(Q)]; if (an === null || !all[an]) return 'Toque no círculo da resposta certa.';
-    z = { kind: Q.kind, level: Q.level, answer: keep.indexOf(an), explain: Q.explain.trim() };
-    if (Q.kind === 'foto') f = nv.file;
-  }
+  const vf = Q.kind === 'vf', all = vf ? ['Verdadeiro', 'Falso'] : Q.opts.map(s => s.trim()), keep = all.map((s, i) => i).filter(i => all[i]);
+  o = keep.map(i => all[i]); text = Q.kind === 'pistas' ? Q.clues.map(s => s.trim()).filter(Boolean).join('\n') : $('#txt').value.trim();
+  if (Q.kind === 'foto' && !nv.file) return 'Escolha uma foto.';
+  if (Q.kind === 'foto' && !text) text = 'Que estrutura é essa?';
+  if (!text) return Q.kind === 'pistas' ? 'Escreva pelo menos uma pista.' : 'Escreva a pergunta.';
+  if (o.length < 2) return 'Escreva pelo menos 2 alternativas.';
+  const an = Q[ansK(Q)]; if (an === null || !all[an]) return 'Toque no círculo da resposta certa.';
+  z = { kind: Q.kind, level: Q.level, answer: keep.indexOf(an), explain: Q.explain.trim() };
+  if (Q.kind === 'foto') f = nv.file;
   z.hours = Q.hours;
   fd.set('text', text); fd.append('options', JSON.stringify(o)); fd.append('quiz', JSON.stringify(z)); if (f) fd.append('file', f);
   return '';
@@ -642,7 +621,7 @@ function rNovo() {
   $('#types').hidden = $('#cmRow').hidden = ask; $('#nvH').textContent = ask ? 'Pergunte a um veterano' : 'Nova publicação';
   $('#txtL').textContent = ask ? 'Sua pergunta' : nv.type === 'poll' ? 'Pergunta da enquete' : Q ? (Q.kind === 'vf' ? 'Afirmação' : 'Pergunta') : 'Texto';
   $('#txt').placeholder = ask ? 'Ex.: Como vocês estudaram para a prova de Anatomia?' : !Q ? 'Escreva aqui…' : Q.kind === 'vf' ? 'Ex.: O baço fica do lado esquerdo.' : Q.kind === 'foto' ? 'Que estrutura é essa?' : 'Ex.: Qual nervo inerva o diafragma?';
-  $('#txt').parentElement.hidden = !!Q && (Q.ready || Q.kind === 'pistas');
+  $('#txt').parentElement.hidden = !!Q && Q.kind === 'pistas';
   $('#prev').parentElement.hidden = !!Q;
   $('#qzK').hidden = !Q; $('#qzK').innerHTML = Q ? qzTop(Q) : '';
   let x = '';
@@ -672,28 +651,28 @@ async function publish() {
   if (nv.type === 'poll') fd.append('options', JSON.stringify(nv.opts.map(s => s.trim()).filter(Boolean)));
   if ((nv.type === 'photo' || nv.type === 'file') && nv.file) fd.append('file', nv.file);
   const b = $('#pubB'); if (b.disabled) return; b.disabled = true; b.textContent = 'Enviando…';
-  const big = $('#qzP'), box = document.querySelector('.nv'), quiz = nv.type === 'quiz', an = $('#anon').checked;
-  const bank = quiz && nv.qz.ready && nv.qz.item; // pergunta do banco que está sendo enviada
-  box.inert = true; if (big) { big.disabled = true; big.textContent = 'Enviando…'; } // nada muda na tela até o envio terminar
+  const box = document.querySelector('.nv'), quiz = nv.type === 'quiz', an = $('#anon').checked;
+  box.inert = true; // nada muda na tela até o envio terminar
   try {
     if (quiz) { const miss = await quizData(fd); if (miss) { toast(miss); return; } }
     await api('POST', '/posts', fd);
-    const own = { t: $('#txt').value, opts: nv.opts, qz: nv.qz }; resetNovo();
-    if (bank) { qbUsed.add(bank.id); $('#txt').value = own.t; nv.opts = own.opts; nv.qz = Object.assign(own.qz, { item: null, topic: '', kind: 'abcd', hours: 24 }); } // o que a pessoa já tinha escrito continua lá
+    resetNovo();
     feedLoaded = false; SCRL.delete('#feed'); if (quiz) { pfTab = 'q'; $('#pfC').dataset.u = ''; go('perfil', true); } else if (ask) { vt = 'mine'; $('#vq').value = ''; go('veteranos', true); } else go('feed'); toast(ask ? 'Pergunta publicada. A aba Veteranos avisa quando responderem.' : quiz ? 'Quiz publicado. Os outros respondem em Comunidade > Quizzes' : an ? 'Publicado como anônimo' : 'Publicado');
-  } catch (e) { fail(e); } finally { box.inert = false; b.disabled = false; b.textContent = 'Publicar'; if (big) { big.disabled = false; big.textContent = 'Publicar este quiz'; } }
+  } catch (e) { fail(e); } finally { box.inert = false; b.disabled = false; b.textContent = 'Publicar'; }
 }
 
 // ---------- Chat ----------
 let convs = [], convsLoaded = false;
-async function rChats() {
+// quiet: só atualiza a lista ao lado da conversa aberta (computador), sem avisar se falhar
+async function rChats(quiet) {
+  if (!quiet) rOnlineStrip();
   const L = $('#chatL'); if (!convsLoaded) L.innerHTML = skel('row', 5);
-  try { convs = await api('GET', '/conversations'); convsLoaded = true; drawChats(); } catch (e) { if (convsLoaded) fail(e); else L.innerHTML = `<li>${errH(e)}</li>`; }
+  try { convs = await api('GET', '/conversations'); convsLoaded = true; drawChats(); } catch (e) { if (quiet) return; if (convsLoaded) fail(e); else L.innerHTML = `<li>${errH(e)}</li>`; }
 }
 function drawChats() {
   const plain = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), q = plain($('#cs').value || '').trim().split(/\s+/);
   const l = convs.filter(c => { const t = plain(c.other.name + ' ' + (c.listing ? c.listing.title : '')); return q.every(w => t.includes(w)); });
-  $('#chatL').innerHTML = l.length ? l.map(c => `<li><a href="#conversa/${c.id}" class="${c.unread ? 'unr' : ''}">${c.other.anon ? anonAv(52) : ringAv(c.other, 52)}<div><b>${esc(c.other.name)}${c.other.verified ? badge() : ''}${c.listing ? `<span class="pill">${ic('bag', 12)}${c.anon_me ? 'Você como anônimo' : 'Pedido'}</span>` : ''}</b><span>${c.timer ? ic('timer', 14) : ''}<i>${esc(c.last)}</i></span></div><em>${rel(c.last_at)}${c.unread ? `<span class="un">${c.unread}</span>` : c.orders && c.orders.length ? `<span class="un o">${ic('bag', 12)}</span>` : ''}</em></a></li>`).join('')
+  $('#chatL').innerHTML = l.length ? l.map(c => `<li><a href="#conversa/${c.id}" class="${c.unread ? 'unr' : ''} ${location.hash === '#conversa/' + c.id ? 'cur' : ''}">${c.other.anon ? anonAv(52) : ringAv(c.other, 52)}<div><b>${esc(c.other.name)}${c.other.verified ? badge() : ''}${c.listing ? `<span class="pill">${ic('bag', 12)}${c.anon_me ? 'Você como anônimo' : 'Pedido'}</span>` : ''}</b><span>${c.timer ? ic('timer', 14) : ''}<i>${esc(c.last)}</i></span></div><em>${rel(c.last_at)}${c.unread ? `<span class="un">${c.unread}</span>` : c.orders && c.orders.length ? `<span class="un o">${ic('bag', 12)}</span>` : ''}</em></a></li>`).join('')
     : `<li>${convs.length ? empty('Nenhuma conversa encontrada', '', 'search') : empty('Nenhuma conversa ainda', 'Toque no lápis acima ou no perfil de alguém para começar.', 'chat', '<a class="btn sm" href="#buscar">Buscar estudantes</a>')}</li>`;
 }
 
@@ -764,6 +743,7 @@ async function pollConv(first) {
       } else if (!box.children.length) box.innerHTML = `<div class="sys start">${ic('lock', 16)}Início da conversa. Diga oi!</div>`;
       sent.forEach(el => { if (!more || +el.dataset.sent <= cvLast) el.remove(); }); // a de verdade já está na tela
       if (fresh.length && stick) toBottom();
+      if (WIDE.matches && (first || fresh.length)) rChats(true);
     }
     if (first) ping();
   } catch { /* tenta de novo no próximo ciclo */ }
@@ -948,7 +928,7 @@ function instLater() { INST.no = Date.now(); lsSet('m_inst_no', INST.no); instPa
 function instDone(yes) { INST.here = yes; lsSet('m_inst_ok', yes ? '1' : null); instPaint(); }
 function instPaint() {
   const age = Date.now() - INST.no;
-  const show = INST.ready && !inApp() && !INST.here && !INST.going && !(age >= 0 && age < INST_DAYS * 864e5) && (CUR === 'inicio' || CUR === 'entrar' || (ME && NAV.includes(CUR)));
+  const show = INST.ready && !inApp() && !INST.here && !INST.going && !(age >= 0 && age < INST_DAYS * 864e5) && (CUR === 'inicio' || CUR === 'entrar' || (ME && CUR === 'feed'));
   $('#instB').hidden = !show;
   if ($('#instC')) $('#instC').innerHTML = instCfg();
   if ($('#instGo')) $('#instGo').hidden = !INST.ev;
@@ -1044,7 +1024,7 @@ function rCfg() {
   const isMod = ME.role === 'mod' || ME.role === 'admin';
   const S = [
     ['Sua conta', [['user', 'Editar perfil', '', '#editar'], ['key', 'Senha e segurança', '', '#senha']]],
-    ['Como você usa', [['bookmark', 'Salvos', '', 'saved'], ['users', 'Buscar estudantes', '', '#buscar']]],
+    ['Como você usa', [['bookmark', 'Salvos', '', 'saved'], ['users', 'Buscar estudantes', '', '#buscar'], ['trophy', 'Aparecer no ranking do quiz', '', 'jgVis']]],
     ['Materiais de estudo', [['bag', 'Minhas compras', NEWS.shop_released ? 'Novo' : '', '#loja/compras'], ['star', 'Minhas vendas', NEWS.shop_orders ? `${NEWS.shop_orders} ${NEWS.shop_orders === 1 ? 'pedido' : 'pedidos'}` : NEWS.shop_sold ? `${NEWS.shop_sold} ${NEWS.shop_sold === 1 ? 'venda nova' : 'vendas novas'}` : '', '#loja/vendas'], ['wallet', 'Saldo e saques', NEWS.wallet_news ? 'Novo' : '', '#carteira'], ['plusq', 'Anunciar material', '', '#anunciar']]],
     ['Verificação', [['star', ME.verified ? 'Perfil verificado' : 'Pedir selo de verificado', ME.verified ? '✓' : ME.verify_status === 'pending' ? 'Em análise' : '', '#selo']]],
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
@@ -1093,8 +1073,8 @@ async function rAdmin() {
         <p class="mut" style="font-size:14px" id="lwho${l.id}">Vendedor: ${l.anon ? 'Anônimo' : '@' + esc(l.seller.username)}</p>
         <div class="ad-b">${l.anon && isAdmin ? `<button class="btn gh sm" data-a="lReveal" data-id="${l.id}">Ver vendedor real</button>` : ''}${l.hidden ? '' : `<button class="btn gh sm" data-a="lMod" data-k="hide" data-id="${l.id}">Ocultar</button>`}<button class="btn gh sm" data-a="lMod" data-k="restore" data-id="${l.id}">${l.hidden ? 'Restaurar' : 'Manter'}</button><button class="btn sm" data-a="lMod" data-k="remove" data-id="${l.id}">Remover</button></div></div>`; }).join('') : empty('Nenhuma denúncia de material', 'Tudo em ordem na loja.', 'bag');
     } else if (at === 'pag') {
-      const d = await api('GET', '/admin/wallet'); if (n !== adReq) return;
-      C.innerHTML = admPayH(d);
+      const [d, x] = await Promise.all([api('GET', '/admin/wallet'), api('GET', '/admin/app-sales').catch(() => null)]); if (n !== adReq) return;
+      C.innerHTML = admPayH(d) + admAppH(x);
     } else if (at === 'selos') {
       const l = await api('GET', '/admin/verifications'); if (n !== adReq) return;
       C.innerHTML = `<p class="hint" style="padding:0 16px 10px">Confira os documentos que chegaram em ${esc(CFG.verifyEmail)} antes de liberar.</p>` + (l.length ? l.map(u => `<div class="ad"><div class="who">${av(u, 44)}<div><b>${esc(u.name)}</b><small>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''} · ${esc(u.email)}</small><small>Pedido ${rel(u.requested_at)}</small></div></div><div class="ad-b"><button class="btn sm" data-a="ok" data-id="${u.id}">Liberar selo</button><button class="btn gh sm" data-a="no" data-id="${u.id}">Recusar</button></div></div>`).join('') : empty('Nenhum pedido de selo pendente'));
@@ -1158,7 +1138,7 @@ function rLoja(arg) {
   $('#shX').hidden = t !== 'x';
   if (t === 'c') return shPurchases();
   if (t === 'v') return shSales();
-  $('#shC').innerHTML = `<button class="chip ${shSort === 'top' ? 'on' : ''}" data-a="shSort" aria-pressed="${shSort === 'top'}">${star(true, 14)}Mais bem avaliados</button><button class="chip ${shCat === '' ? 'on' : ''}" data-a="shCat" data-k="">Todos</button>` + CATS.map(c => `<button class="chip ${shCat === c[0] ? 'on' : ''}" data-a="shCat" data-k="${c[0]}">${c[1]}</button>`).join('');
+  $('#shC').innerHTML = `<button class="chip ${shSort === 'top' ? 'on' : ''}" data-a="shSort" aria-pressed="${shSort === 'top'}">${star(true, 14)}Melhor nota</button><button class="chip ${shCat === '' ? 'on' : ''}" data-a="shCat" data-k="">Todos</button>` + CATS.map(c => `<button class="chip ${shCat === c[0] ? 'on' : ''}" data-a="shCat" data-k="${c[0]}">${c[1]}</button>`).join('');
   paintShopFilters();
   if (shLoaded) { ping(); return; }
   return shExplore();
@@ -1292,29 +1272,33 @@ function rPay(hash) {
   $('#pyC').innerHTML = `<div class="seal"><span class="ldr"></span><h3>Confirmando seu pagamento…</h3><p class="mut">Isso leva só alguns segundos.</p></div>`;
   pyCheck(hash, 0);
 }
+// Produtos do próprio app (supabase/produtos.sql): para onde ir depois de pagar.
+const APPPROD = {
+  rodadas_10: { to: 'jogo', ic: 'play', see: 'Jogar', where: 'Suas 10 rodadas extras já estão no jogo e não vencem.' },
+};
 async function pyCheck(hash, n) {
   clearTimeout(pyT);
   let st;
   try { st = await api('POST', '/pay/check', { hash }); }
   catch (e) { if (CUR === 'pagamento') $('#pyC').innerHTML = empty('Não foi possível confirmar', esc(e.message), 'card', `<button class="btn gh sm" data-a="payChk" data-k="${esc(hash)}">Tentar de novo</button>`); return; }
   if (CUR !== 'pagamento') return;
-  const go = `<a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Ver o material</a>`;
+  const pd = APPPROD[st.product], to = pd ? pd.to : 'material/' + st.listing_id, go = `<a class="btn w" href="#${to}">${ic(pd ? pd.ic : 'bag', 18)}${pd ? pd.see : 'Ver o material'}</a>`;
   const open = st.status === 'waiting' || st.status === 'cancelled'; // link cancelado aqui ainda pode ter sido pago lá
   if (st.status === 'paid') {
     shLoaded = false; convsLoaded = false; ping(); buzz();
-    $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${brl(st.amount)} pagos. Seu acesso já está liberado e fica guardado em Materiais > Compras.</p></div>${go}`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="okc">${ic('check', 40)}</span><h3>Pagamento confirmado</h3><p class="mut">${brl(st.amount)} pagos. ${pd ? pd.where : 'Seu acesso já está liberado e fica guardado em Materiais > Compras.'}</p></div>${go}`;
   } else if (st.status === 'waiting' && n < (st.state === 'none' || st.state === 'rejected' ? 2 : 5)) {
     pyT = setTimeout(() => pyCheck(hash, n + 1), 4000);
   } else if (st.status === 'waiting' && (st.state === 'none' || st.state === 'rejected')) {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>${st.state === 'none' ? 'Pagamento não concluído' : 'Pagamento não aprovado'}</h3><p class="mut">${st.state === 'none' ? 'O Mercado Pago ainda não recebeu nenhum pagamento. Se você acabou de pagar, verifique de novo em instantes.' : 'O Mercado Pago não aprovou o pagamento e nada foi cobrado. Tente de novo com Pix ou outro cartão.'}</p></div><a class="btn w" href="#material/${st.listing_id}">${ic('bag', 18)}Voltar ao material</a><button class="btn gh w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button>`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>${st.state === 'none' ? 'Pagamento não concluído' : 'Pagamento não aprovado'}</h3><p class="mut">${st.state === 'none' ? 'O Mercado Pago ainda não recebeu nenhum pagamento. Se você acabou de pagar, verifique de novo em instantes.' : 'O Mercado Pago não aprovou o pagamento e nada foi cobrado. Tente de novo com Pix ou outro cartão.'}</p></div><a class="btn w" href="#${to}">${ic('back', 18)}Voltar e tentar de novo</a><button class="btn gh w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button>`;
   } else if (open && (st.state === 'paid' || st.state === 'dispute')) {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento em conferência</h3><p class="mut">O Mercado Pago recebeu um pagamento, mas ele não pôde ser liberado sozinho. A administração vai conferir.</p></div>${go}`;
   } else if (st.status === 'reversed' || (open && st.state === 'refunded')) {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('refresh', 32)}</span><h3>Pagamento devolvido</h3><p class="mut">O valor foi devolvido pelo Mercado Pago. Para ter acesso, é só comprar de novo.</p></div>${go}`;
   } else if (st.status === 'waiting' || (open && st.state === 'pending')) {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (no cartão em análise, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#material/${st.listing_id}">Voltar ao material</a>`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('timer', 32)}</span><h3>Aguardando a confirmação</h3><p class="mut">Se você já pagou, a confirmação pode levar alguns minutos (no cartão em análise, até algumas horas). O acesso é liberado sozinho.</p></div><button class="btn w" data-a="payChk" data-k="${esc(hash)}">${ic('refresh', 18)}Verificar de novo</button><a class="btn gh w" href="#${to}">Voltar</a>`;
   } else if (st.status === 'duplicate') {
-    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento recebido, mas não liberado</h3><p class="mut">Este material já estava pago por você ou saiu do ar. A administração vai devolver o valor pelo Mercado Pago.</p></div>${go}`;
+    $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('help', 32)}</span><h3>Pagamento recebido, mas não liberado</h3><p class="mut">Você já tinha pago por isto, ou o material saiu do ar. A administração vai devolver o valor pelo Mercado Pago.</p></div>${go}`;
   } else {
     $('#pyC').innerHTML = `<div class="seal"><span class="em-i">${ic('x', 32)}</span><h3>Pagamento não concluído</h3><p class="mut">Nada foi cobrado. Você pode tentar de novo quando quiser.</p></div>${go}`;
   }
@@ -1393,6 +1377,8 @@ function admPayH(d) {
     ${done.length ? `<h4 class="sh4">Saques resolvidos</h4><ul class="ol">${done.map(p => { const st = PO_S[p.status]; return `<li class="wle"><span class="wli">${ic('wallet', 18)}</span><div><b>${esc(p.user.name)} · ${brl(p.amount)}</b><small>${PO_M[p.method]} · ${rel(p.done_at || p.created_at)}${p.note ? ' · ' + esc(p.note) : ''}</small></div><span class="os ${st[0]}">${st[1]}</span></li>`; }).join('')}</ul>` : ''}
     ${d.payments.length ? `<h4 class="sh4">Últimos pagamentos</h4><ul class="ol">${d.payments.map(y => `<li class="wle"><span class="wli ${y.status === 'paid' ? '' : 'neg'}">${ic('card', 18)}</span><div><b>${esc(y.title)}</b><small>${rel(y.paid_at || y.created_at)}${y.method ? ' · ' + esc(y.method) : ''}${y.status === 'reversed' ? ' · estornado' : y.status === 'duplicate' ? ' · para devolver' : ''}</small></div><strong>${brl(y.amount)}<small>app ${brl(y.fee)}</small></strong></li>`).join('')}</ul>` : ''}`;
 }
+// O que o próprio app vende (supabase/produtos.sql).
+const admAppH = x => (!x || !x.products.length ? '' : `<h4 class="sh4">Vendas do app</h4><ul class="ol">${x.products.map(p => `<li class="wle"><span class="wli">${ic('school', 18)}</span><div><b>${esc(p.title)}</b><small>${brl(p.price)}${p.active ? '' : ' · fora de venda'}</small></div><strong>${brl(p.gross)}<small>${p.sales} ${p.sales === 1 ? 'venda' : 'vendas'}</small></strong></li>`).join('')}</ul>${x.refund.map(s => `<p class="err" style="margin:0 16px 10px">Devolva ${brl(s.amount)} pelo painel do Mercado Pago (pago duas vezes). Pedido ${esc(s.hash)}</p>`).join('')}`);
 async function apSave() {
   const fv = $('#apFee').value.trim(), hv = $('#apHold').value.trim(), mv = $('#apMin').value.trim();
   if (!/^\d{1,2}$/.test(fv)) throw new Error('A comissão precisa ser um número inteiro de 0 a 50 (sem vírgula).');
@@ -1543,23 +1529,35 @@ function go(h, replace) {
 function back(fb) { if (HST.length > 1) history.back(); else go(fb || 'feed', true); }
 function onHash() {
   const h = location.hash || '#', prev = HST[HST.length - 1];
+  if (JG && JG.hold(h, prev)) { // no meio da partida: volta para ela, de qualquer distância, e pergunta antes de sair
+    history.pushState(null, '', prev);
+    const k = HST.length > 1 ? HST.lastIndexOf(h, HST.length - 2) : -1;
+    if (k < 0) HST.splice(HST.length - 1, 0, h); else { HST.length = k + 1; HST.push(prev); }
+    return;
+  }
   if (prev !== undefined) SCRL.set(prev, scrollY);
   if (HST.length > 1 && HST[HST.length - 2] === h) { HST.pop(); DIR = 'back'; }
   else if (prev !== h) { HST.push(h); if (HST.length > 40) HST.shift(); DIR = 'fwd'; }
   if (isRoot(h) && isRoot(prev)) DIR = 'tab';
   route();
 }
+// Telas de dentro acendem o item do menu a que pertencem.
+const NAVUP = { ranking: 'turma', quizzes: 'turma', jogo: 'turma', caso: 'turma', veteranos: 'turma', conversa: 'chat', material: 'loja', anunciar: 'loja', carteira: 'loja', pagamento: 'loja', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
 function route() {
   let [h, arg] = (location.hash.slice(1) || '').split('/');
   if (h === 'rede') h = '';
+  if (h === 'jogo' && arg) h = 'partida'; // #jogo/12 = partida; #jogo = início do jogo
+  else if (h === 'partida') h = 'jogo';
   if (NOBOOT) h = 'rede';
-  else if (!ME && !PUBLIC.includes(h)) { if (arg && ['post', 'perfil', 'material'].includes(h)) ssSet('m_want', h + '/' + arg); h = 'inicio'; }
+  else if (!ME && h === 'caso') { /* link compartilhado: quem não tem conta vê a primeira pista */ }
+  else if (!ME && !PUBLIC.includes(h)) { if (arg && ['post', 'perfil', 'material', 'partida'].includes(h)) ssSet('m_want', (h === 'partida' ? 'jogo' : h) + '/' + arg); h = 'inicio'; }
   if (ME && (PUBLIC.includes(h) || !h)) h = 'feed';
   if (ME && ME.needs_terms) h = 'aceite';
   if (ME && window.M_RECOVERY) h = 'senha';
   if (!document.getElementById('s-' + h)) h = ME ? 'feed' : 'inicio';
   if (!HST.length) HST.push(location.hash || '#');
   if (h !== 'conversa') { stopConv(); cv = null; }
+  if (JG && h !== 'partida') JG.stop();
   CUR = h; document.documentElement.classList.toggle('ptr', h === 'feed'); // no Início quem atualiza é o app, não o navegador
   document.querySelectorAll('.scr').forEach(s => {
     const on = s.id === 's-' + h;
@@ -1567,21 +1565,24 @@ function route() {
     s.hidden = !on;
   });
   $('#nav').hidden = !ME || !NAV.includes(h);
+  document.body.classList.toggle('desk', !!ME && h !== 'aceite' && !NOBOOT && !window.M_RECOVERY); document.body.dataset.v = h;
   const own = h === 'perfil' && (!arg || arg === String(ME && ME.id));
-  document.querySelectorAll('#nav a[data-n]').forEach(a => { const on = a.dataset.n === h && (h !== 'perfil' || own) || (['ranking', 'quizzes', 'veteranos'].includes(h) && a.dataset.n === 'turma'); a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('#nav a[data-n]').forEach(a => { const on = a.dataset.n === h && (h !== 'perfil' || own) || NAVUP[h] === a.dataset.n; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const f = !ME ? null : h === 'feed' ? ['novo', 'Publicar'] : h === 'quizzes' ? ['novo', 'Criar quiz'] : h === 'veteranos' ? ['novo', 'Perguntar'] : h === 'loja' && arg !== 'compras' ? ['anunciar', 'Anunciar'] : null;
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else if (h === 'veteranos') $('#fab').dataset.a = 'pubAsk'; else delete $('#fab').dataset.a; }
-  document.body.classList.toggle('fabon', !!f);
+  document.body.classList.toggle('fabon', !!f); document.body.classList.toggle('cmpin', h === 'feed'); // no topo do Início a caixa já faz esse papel
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => rConv(arg), post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), caso: () => CS && CS.home(arg), partida: () => JG && JG.play(+arg), veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
   // Se a pessoa já rolou enquanto carregava, não puxa a tela de volta.
   if (h !== 'conversa') { if (y) { restore(); const at = scrollY; if (r && r.then) r.then(() => { if (scrollY === at || scrollY >= document.documentElement.scrollHeight - innerHeight - 2) restore(); }, () => {}); } else scrollTo(0, 0); }
-  if (ME) paintNews();
+  if (ME) { paintNews(); rSide(); }
 }
 
+// O botão + aparece quando a caixa de publicar sai da tela.
+if ('IntersectionObserver' in window) new IntersectionObserver(es => { if (CUR === 'feed') document.body.classList.toggle('cmpin', es[es.length - 1].isIntersecting); }).observe($('#cmpAv'));
 function paintMe() {
   $('#navMe').innerHTML = av(ME, 26);
   const c = $('#cmpAv'); c.querySelectorAll('.av,.i').forEach(x => x.remove());
@@ -1596,8 +1597,8 @@ async function ping() {
     if (SEEN.feed === null && d.feed_top !== undefined) SEEN.feed = d.feed_top;
     if (SEEN.shop === null && d.shop_top !== undefined) SEEN.shop = d.shop_top;
     saveSeen();
-    const before = NEWS.unread || 0, ask0 = NEWS.ask_new || 0, nt0 = NEWS.notices || 0; NEWS = d; paintNews();
-    if (CUR === 'chat' && d.unread !== before) rChats();
+    const before = NEWS.unread || 0, ask0 = NEWS.ask_new || 0, nt0 = NEWS.notices || 0; NEWS = d; paintNews(); if (JG) JG.ping(d);
+    if (d.unread !== before && (CUR === 'chat' || CUR === 'conversa' && WIDE.matches)) rChats(CUR !== 'chat');
     if (CUR === 'avisos' && d.notices > nt0) rAvisos();
     if (CUR === 'veteranos' && d.ask_new > ask0) rVet(); // chegou resposta com a lista na tela
   } catch { /* sem rede: tenta de novo no próximo ciclo */ }
@@ -1639,8 +1640,8 @@ const reboot = () => { if (navigator.onLine === false) boot(); else location.rel
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); vtReq++; vt = 'all'; vtLast = $('#vq').value = $('#vtL').innerHTML = ''; tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
-  avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
-  $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
+  if (JG) JG.reset(); if (CS) CS.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
+  $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; sideOk = false; $('#sdOl').hidden = $('#sdHot').hidden = true; $('#olS3').innerHTML = $('#sdHotL').innerHTML = ''; document.body.classList.remove('desk'); $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; window.M_FORGET(); adReq++; auReq++; recOff(); ssSet('m_want', null);
   ['#wlC', '#mtC', '#mtB', '#msgs', '#cvH', '#cvO', '#admC'].forEach(x => { $(x).innerHTML = ''; });
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
@@ -1686,13 +1687,13 @@ document.addEventListener('click', e => {
   case 'cmDel': cmKeep = $('#cmI') && $('#cmI').value ? { id: +b.dataset.p, text: $('#cmI').value } : null; sheet(`<h3>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-a="cmDelOk" data-id="${id}" data-p="${b.dataset.p}">Apagar</button><button class="btn gh w" data-a="cmt" data-id="${b.dataset.p}">Cancelar</button>`); break;
   case 'cmDelOk': act(async () => { await api('DELETE', '/comments/' + id); const n = await api('GET', '/posts/' + b.dataset.p); reActs(n); cmSheet(n); }, b); break;
   case 'msg': if (!q) break; if (q.anon) toast('Publicações anônimas não recebem mensagens'); else if (q.mine) toast('Esta publicação é sua'); else act(() => openChatWith(q.author.id), b); break;
-  case 'chatWith': act(() => openChatWith(id), b); break;
+  case 'chatWith': e.preventDefault(); act(() => openChatWith(id), b); break;
   case 'more': if (!q) break; sheet(`<h3>Publicação</h3>${q.mine && !(q.quiz && !q.quiz.ended) ? `<button class="rad" data-a="lock" data-id="${id}">${ic('lockc')}${q.comments_open ? 'Travar comentários' : 'Abrir comentários'}</button>` : ''}<button class="rad" data-a="save" data-id="${id}">${ic('bookmark')}${q.saved ? 'Tirar dos salvos' : 'Salvar publicação'}</button><button class="rad" data-a="link" data-id="${id}">${ic('clip')}Copiar link</button>${q.mine ? `<button class="rad red" data-a="delPost" data-id="${id}">${ic('trash')}Apagar publicação</button>` : `<button class="rad red" data-a="rep" data-id="${id}">${ic('flag')}Denunciar</button>`}`); break;
   case 'lock': act(async () => { const n = await api('POST', `/posts/${id}/comments-open`, { open: !q.comments_open }); close(); rePost(n); toast(n.comments_open ? 'Comentários abertos' : 'Comentários travados'); }, b); break;
   case 'save': act(async () => { const n = await api('POST', `/posts/${id}/save`); close(); PC.set(n.id, keepQz(n)); toast(n.saved ? 'Salvo no seu perfil' : 'Removido dos salvos'); if (CUR === 'perfil' && pfTab === 's') rProf(); }, b); break;
   case 'link': close(); copy(BASE + '#post/' + id, 'Link copiado'); break;
   case 'delPost': sheet(`<h3>Apagar publicação?</h3><p class="mut">Ela some do feed e do seu perfil.</p><button class="btn w" data-a="delPostOk" data-id="${id}">Apagar</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`); break;
-  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll('#p' + id).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); else if (CUR === 'feed' && !$('#feedL .post')) rFeed(); }, b); break;
+  case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll(`#p${id},[data-hr="${id}"]`).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); else if (CUR === 'feed' && !$('#feedL .post')) rFeed(); }, b); break;
   case 'closeSheet': close(); break;
   case 'rep': sheet(`<h3>Denunciar publicação</h3><p class="mut">Sua denúncia é anônima. Publicações com muitas denúncias ficam ocultas até a moderação revisar.</p>${radios(REASONS_DEF, 'rep')}<button class="btn w" data-a="repok" data-id="${id}">Enviar denúncia</button>`); break;
   case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;
@@ -1711,19 +1712,13 @@ document.addEventListener('click', e => {
   case 'addopt': nv.opts.push(''); rNovo(); break;
   case 'qzK': nv.qz.kind = b.dataset.k; rNovo(); break;
   case 'qzH': nv.qz.hours = +b.dataset.h; document.querySelectorAll('[data-a="qzH"]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
-  case 'qzNext': if (QB) { pickQz(); rNovo(); } break;
-  case 'qzTp': nv.qz.topic = b.dataset.k; rNovo(); break;
-  case 'qzList': if (QB) qzListSheet(); break;
-  case 'qzGet': { const it = QB.find(x => x.id === b.dataset.k); if (it) { nv.qz.item = it; nv.qz.kind = it.kind; qbSeen.add(it.id); rNovo(); } close(); const f = document.querySelector('[data-a="qzList"]'); if (f) f.focus({ preventScroll: true }); break; }
-  case 'qzRetry': qbErr = false; rNovo(); break;
-  case 'qzOwn': qzMode(false); break;
-  case 'qzReady': qzMode(true); break;
   case 'qzAns': nv.qz[ansK(nv.qz)] = +b.dataset.i; document.querySelectorAll('.qz-ok').forEach(x => { const on = +x.dataset.i === +b.dataset.i; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
   case 'qzLv': nv.qz.level = nv.qz.level === b.dataset.k ? '' : b.dataset.k; rNovo(); break;
   case 'pub': publish(); break;
   case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;
   case 'pubQz': e.preventDefault(); if (nv.type !== 'quiz') { nv.type = 'quiz'; nv.file = null; nv.preview = ''; } go('novo'); break;
   case 'goQz': SCRL.delete('#quizzes'); go('quizzes'); break;
+  case 'jgVis': if (JG) JG.vis(); break;
   case 'saved': pfTab = 's'; $('#pfC').dataset.u = ''; go('perfil'); break;
   case 'share': { const u = BASE + '#perfil/' + (pfUser ? pfUser.id : ME.id); (navigator.share ? navigator.share({ url: u }) : copy(u, 'Link do perfil copiado')).catch(() => {}); break; }
   case 'saveProf': saveProf(); break;
@@ -1860,7 +1855,7 @@ document.addEventListener('input', e => {
   if (t.classList.contains('qzc')) nv.qz.clues[+t.dataset.i] = t.value;
   if (t.id === 'qzE') nv.qz.explain = t.value;
   if (t.id === 'lim') $('#limV').textContent = t.value;
-  if (t.id === 'cs') drawChats();
+  if (t.id === 'cs') { drawChats(); olChat(); }
   if (t.id === 'bq') { clearTimeout(bqT); bqT = setTimeout(rBuscar, 250); }
   if (t.id === 'vq') { clearTimeout(bqT); bqT = setTimeout(rVet, 250); }
   if (t.id === 'auq') { clearTimeout(bqT); bqT = setTimeout(() => admUsers(t.value), 250); }

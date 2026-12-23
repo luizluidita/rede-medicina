@@ -50,6 +50,7 @@ function busy() {
   for (const id of KEEP) if (drafts.has(id) && empty(id)) drop(id);
   const w = document.getElementById('shw'), cin = document.getElementById('cin');
   return writing > 0 || picking || drafts.size > 0 || !!window.M_RECOVERY
+    || !!(window.M_PLAYING && window.M_PLAYING()) // no meio de uma partida do jogo de quiz
     || !!location.search      // voltando do Google ou de um link de e-mail: o login ainda está sendo concluído
     || !!(cin && cin.value)   // mensagem não enviada, mesmo com a conversa fechada
     || !!(w && !w.hidden && w.querySelector('input, textarea'));

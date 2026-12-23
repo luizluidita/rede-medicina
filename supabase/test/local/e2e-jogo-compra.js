@@ -16,12 +16,18 @@ const bought = async () => (await one(`select bought b from game_wallets where u
   await pg.goto(URL); await pg.click('a.btn.gh[href="#entrar"]'); await pg.fill('#email', 'camila@exemplo.com'); await pg.fill('#senha', 'demo1234'); await pg.click('#lgBtn'); await pg.waitForSelector('#feedL .post:not(.sk)');
   await hub(pg); await pg.click('[data-j="prem"]'); await pg.waitForSelector('.jg-pz'); assert.strictEqual(await pg.locator('[data-j="buy"]').count(), 0, 'venda desligada não aparece');
   await db.query("insert into settings values ('app_sales', 'on')"); await db.query(`update game_wallets set used = 3 where user_id = ${me}`);
-  await hub(pg); await pg.click('[data-j="solo"]'); await pg.waitForSelector('[data-j="buy"]'); assert.match(await pg.innerText('[data-j="buy"]'), /10 rodadas extras por R\$ 4,90/); await shot(pg, '1-acabaram');
+  await hub(pg); await pg.click('[data-j="solo"]'); await pg.waitForSelector('[data-j="buy"]'); assert.match(await pg.innerText('[data-j="buy"]'), /10 rodadas extras por R\$\s4,90/); await shot(pg, '1-acabaram');
   // desiste, tem o cartão recusado e depois paga
   await pg.click('[data-j="buy"]'); await pg.waitForSelector('#ppNo'); await pg.click('#ppNo'); await pg.waitForSelector('#pyC h3:has-text("não aprovado")', { timeout: 20000 }); assert.strictEqual(await bought(), 0); await shot(pg, '2-recusado');
   await pg.click('#pyC a.btn'); await pg.waitForSelector('.jg-2'); await pg.click('[data-j="prem"]'); await pg.click('[data-j="buy"]'); await pg.click('#ppPay'); await pg.waitForSelector('#pyC h3:has-text("confirmado")', { timeout: 20000 });
   assert.strictEqual(await bought(), 10); assert.match(await pg.innerText('#pyC'), /4,90 pagos.*rodadas extras/s); await shot(pg, '3-pago');
   await pg.reload(); await pg.waitForSelector('#pyC h3'); assert.strictEqual(await bought(), 10, 'recarregar não soma de novo'); await pg.click('#pyC a.btn'); await pg.waitForSelector('.jg-wl u'); assert.match(await pg.innerText('.jg-wl'), /\+10/);
+  // pagou, o aviso não chegou e a pessoa não voltou pelo link: entra sozinho ao abrir o jogo, ou ao tocar em Comprar, sem abrir outra cobrança
+  const mute = async () => { await hub(pg); await pg.click('[data-j="prem"]'); await pg.click('[data-j="buy"]'); await pg.waitForSelector('#ppPay'); await pg.goto(pg.url().split('?')[0] + '?acao=mudo'); };
+  await mute(); assert.strictEqual(await bought(), 10); await hub(pg); await pg.waitForSelector('#toast:has-text("pagamento foi confirmado")'); await pg.waitForSelector('.jg-wl:has-text("+20")'); assert.strictEqual(await bought(), 20);
+  await mute(); await pg.goto(URL + '#feed'); await pg.evaluate(() => localStorage.removeItem('m_compra')); await hub(pg); await pg.waitForTimeout(800); assert.strictEqual(await bought(), 20); const n0 = (await one('select count(*)::int n from app_sales')).n;
+  await pg.click('[data-j="prem"]'); await pg.click('[data-j="buy"]'); await pg.waitForSelector('.jg-wl:has-text("+30")'); assert.strictEqual(await bought(), 30); assert.strictEqual((await one('select count(*)::int n from app_sales')).n, n0, 'não abriu outra cobrança'); assert.ok(pg.url().startsWith(URL));
+  await db.query(`update game_wallets set bought = 10 where user_id = ${me}`);
   // joga errando tudo de uma matéria: aparece o material dela
   const v = (await one("select id from profiles where email = 'bruno@exemplo.com'")).id;
   await db.query("insert into listings(user_id, category, title, subject, price, status, created_at, updated_at) values ($1, 'resumo', 'Resumo ilustrado de Farmacologia para a prova final', 'Farmacologia', 1590, 'active', _now(), _now())", [v]);

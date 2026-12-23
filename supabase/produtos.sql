@@ -49,7 +49,7 @@ create or replace function public._sale_begin(p_product text, p_buyer uuid) retu
 declare me profiles; d app_products; s app_sales;
 begin
   if not _app_sales_on() then perform _fail('A compra pelo app ainda não está ligada.'); end if;
-  select * into me from profiles where id = p_buyer for update; -- dois toques em Comprar: um espera o outro
+  select * into me from profiles where id = p_buyer for no key update; -- dois toques em Comprar: um espera o outro
   if me.id is null then raise exception 'Entre na sua conta para continuar.' using errcode = '28000'; end if;
   if me.banned then raise exception 'Esta conta foi suspensa pela administração.' using errcode = '28000'; end if;
   perform _need_terms(me);
@@ -79,7 +79,7 @@ begin
     perform _pay_issue(p_hash, 'unknown', p_amount, mid, p_raw);
     return jsonb_build_object('ok', false, 'reason', 'unknown');
   end if;
-  perform 1 from profiles where id = s.user_id for update; -- mesma ordem de trava de _sale_begin
+  perform 1 from profiles where id = s.user_id for no key update; -- mesma ordem de trava de _sale_begin
   select * into s from app_sales where id = s.id for update;
   select * into d from app_products where key = s.product;
   update app_sales set refunded_ids = array(

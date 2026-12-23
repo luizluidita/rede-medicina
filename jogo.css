@@ -156,7 +156,7 @@ button.jg-ms:active{transform:scale(.98)}
 .jg-f select{width:100%;min-height:48px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
 .jg-ths{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .jg-th{display:flex;align-items:center;gap:10px;min-height:68px;padding:10px 12px;border:3px solid transparent;border-radius:18px;color:#fff;text-align:left;transition:transform .12s}
-.jg-th span{display:grid;gap:2px;flex:1}.jg-th b{font-size:15px;line-height:1.2}.jg-th small{font-size:13px}
+.jg-th span{display:grid;gap:2px;flex:1;min-width:0}.jg-th b{font-size:15px;line-height:1.2;hyphens:auto;overflow-wrap:anywhere}.jg-th small{font-size:13px}
 .c0{background:var(--jg1)}.c1{background:var(--jg2)}.c2{background:var(--jg3)}.c3{background:var(--jg4)}
 
 /* ---------- partida: tela inteira ---------- */
@@ -299,3 +299,4 @@ button.jg-ms:active{transform:scale(.98)}
 /* Marca discreta com o @ da pessoa */
 .jg-card.q{position:relative}.jg-wm{position:absolute;right:12px;bottom:5px;font-size:11px;line-height:1;color:var(--mut);opacity:.55;pointer-events:none}
 @media print{#s-partida{display:none!important}}
+@media(max-width:350px){.jg-th{gap:7px;padding:10px 8px}.jg-th b{font-size:14px}}

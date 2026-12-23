@@ -14,7 +14,7 @@ function rel(ts) {
 }
 // Dinheiro: o banco guarda centavos de real (inteiro). 2550 = R$ 25,50.
 const reais = c => { const n = Math.abs(Math.round(c || 0)); return (c < 0 ? '-' : '') + String(Math.floor(n / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + String(n % 100).padStart(2, '0'); };
-const brl = c => 'R$ ' + reais(c);
+const brl = c => 'R$\u00a0' + reais(c);
 // Texto digitado ("25", "25,5", "1.250,00", "25.50") para centavos; null se não for um valor.
 function cents(v) {
   let t = String(v ?? '').replace(/[^\d.,]/g, '');

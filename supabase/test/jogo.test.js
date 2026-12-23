@@ -347,7 +347,7 @@ test('atualizar o banco com partidas em andamento', async () => {
     for (let i = 0; i < 2; i++) await c.query(read('jogo.sql'));
     let e = await as(u, 'game_state', s.id); assert.ok(e.q.left > was.left - 8000 && e.q.total === was.total && e.q.text === was.text, 'a pergunta que já estava na tela continua igual'); e = await play(u, s.id, 10); assert.ok(e.done && e.hits === 10); e = await play(v, d.id, 0); assert.strictEqual(e.status, 'done');
     const l = await seen(v); assert.ok(l.includes(x.id)); assert.ok((await seen(u)).length >= 12); clean(await as(u, 'get_post', post.id), x.id); assert.ok((await as(u, 'game_solo', 'Coração')).n >= 5);
-    const w = (await as(v, 'game_home')).wallet; assert.deepStrictEqual([w.of, w.left, w.fichas, w.chests, w.bonus], [3, 3, 2, [], 0], 'quem já jogava começa com 1 ficha e as rodadas do dia; o duelo antigo terminado agora deu mais uma');
+    const w = (await as(v, 'game_home')).wallet; assert.deepStrictEqual([w.of, w.left, w.fichas, w.chests, w.bonus], [3, 3, 2, [], 0], 'quem já jogava começa com 1 ficha e as rodadas do dia; o duelo antigo terminado agora deu a da partida');
   } finally { db = keep; await c.end(); await a.query(`drop database if exists "${n}"`); await a.end(); }
 });
 
@@ -428,8 +428,8 @@ test('fichas: gasta ao desafiar, volta em todo caminho em que o duelo não acont
   id = await chal(b); await db.query('update game_rounds set expires_at = 1 where id = $1', [id]); await as(b, 'ping'); assert.strictEqual(await f(), 1, 'venceu');
   id = await chal(c); await as(a, 'game_leave', id); await as(c, 'game_go', id); await begin(id); await as(c, 'game_quit', id); assert.strictEqual((await R(id)).status, 'cancelled'); assert.strictEqual(await f(), 1, 'o outro entrou e saiu antes');
   id = await chal(c); await db.query('delete from auth.users where id = $1', [c]); await as(a, 'ping'); assert.strictEqual(await f(), 1, 'conta apagada');
-  // quem já jogou pode cancelar enquanto o outro não começa: fica com a ficha da rodada e a do desafio
-  const d = await signup('Sicrano'); await poor(d); id = await chal(d); await as(a, 'game_go', id); await rejects(as(a, 'game_decline', id), /já começou/); await begin(id); await play(a, id, 2); assert.strictEqual(await f(), 1); const s = await as(a, 'game_decline', id); assert.strictEqual(s.status, 'cancelled'); assert.strictEqual(await f(), 2); assert.strictEqual((await as(d, 'ping')).duels, 0);
+  // quem já jogou pode cancelar enquanto o outro não começa: mas gasta a ficha: jogar e cancelar não rende nada
+  const d = await signup('Sicrano'); await poor(d); id = await chal(d); await as(a, 'game_go', id); await rejects(as(a, 'game_decline', id), /já começou/); await begin(id); await play(a, id, 2); assert.strictEqual(await f(), 0); const s = await as(a, 'game_decline', id); assert.strictEqual(s.status, 'cancelled'); assert.strictEqual(await f(), 0); assert.strictEqual((await as(d, 'ping')).duels, 0);
   // duelo até o fim: 1 para cada, mais 1 para quem venceu; revanche gasta de quem pede
   await poor(a); id = await chal(d); await as(d, 'game_go', id); await as(a, 'game_go', id); await begin(id); await play(a, id, 1); await play(d, id, 4); assert.deepStrictEqual([await f(), (await W(d)).fichas], [1, 3]);
   id = (await as(d, 'game_rematch', id)).id; assert.strictEqual((await W(d)).fichas, 2); await as(a, 'game_rematch', (await R(id)).rematch_of); assert.strictEqual(await f(), 1, 'aceitar a revanche não custa'); await as(a, 'game_quit', id);

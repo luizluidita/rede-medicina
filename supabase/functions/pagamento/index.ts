@@ -150,7 +150,7 @@ export function makeHandler(env, fetchFn) {
     const user = await userOf(req);
     if (!user) return fail('Entre na sua conta para continuar.', 401);
     // Já pagou por um link anterior e o aviso não chegou? Confere antes de abrir outro.
-    try { await openLinks(b, user.id); }
+    try { const old = await openLinks(b, user.id); if (b.product && old && old.status === 'paid') return json({ paid: true }); } // pode comprar de novo, mas só sabendo que o anterior entrou
     catch (e) { console.error('mercado pago consulta', e && e.message); return fail('Não foi possível abrir o Mercado Pago agora. Tente de novo em instantes.', 502); }
     let p;
     try { p = b.product ? await rpc('_sale_begin', { p_product: clean(b.product, 40), p_buyer: user.id }) : await rpc('_pay_begin', { p_listing: Number(b.listing_id), p_buyer: user.id }); }

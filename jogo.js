@@ -56,7 +56,7 @@ const mine = d => d.open.filter(x => !x.started && (!x.owner || x.rival.done)); 
 const duelH = x => {
   const r = x.rival, n = esc(first(r.user.name)), my = !x.started && (!x.owner || r.done);
   const t = my ? (r.done ? `${n} já jogou. É a sua vez` : x.rematch ? `${n} quer revanche` : `${n} desafiou você`) : x.quit ? `Você saiu do duelo com ${n}` : x.done ? `Esperando ${n} jogar` : x.started ? `Duelo com ${n} em andamento` : `Esperando ${n} aceitar`;
-  return `<a class="jg-row ${my ? 'my' : ''}" href="#jogo/${x.id}">${av(r.user, 42)}<span><b>${t}</b><small>${esc(x.theme_name)}${my && r.here ? ' · está esperando agora' : x.started && !x.done ? '' : ` · até ${leftT(x.left)}`}</small></span><em class="btn sm ${my || x.started && !x.done ? '' : 'gh'}">${my ? 'Jogar' : x.started && !x.done ? 'Voltar' : 'Ver'}</em></a>`;
+  return `<a class="jg-row ${my ? 'my' : ''}" href="#jogo/${x.id}">${av(r.user, 42)}<span><b>${t}</b><small>${esc(x.theme_name)}${my && r.here ? ' · está esperando agora' : x.started && !x.done ? '' : ` · expira em ${leftT(x.left)}`}</small></span><em class="btn sm ${my || x.started && !x.done ? '' : 'gh'}">${my ? 'Jogar' : x.started && !x.done ? 'Voltar' : 'Ver'}</em></a>`;
 };
 // Desafio meu que o outro ainda não começou: dá para cancelar daqui
 const duelX = x => (x.owner && !x.rival.started && (!x.started || x.done) ? `<div class="jg-rx">${duelH(x)}<button class="ib" data-j="cx" data-id="${x.id}" aria-label="Cancelar desafio a ${esc(first(x.rival.user.name))}">${ic('x', 20)}</button></div>` : duelH(x));
@@ -75,7 +75,7 @@ async function entry() { drawEntry(); try { if (await getHome()) drawEntry(); } 
 // ---------- Início do jogo ----------
 async function home() {
   somB(); const el = $('#jgH'); if (!H || !el.firstElementChild) el.innerHTML = skel('row', 5); else drawHome();
-  try { if (await getHome()) drawHome(); } catch (e) { if (!H) el.innerHTML = errH(e); else fail(e); }
+  try { if (await getHome()) { drawHome(); lateBuy().catch(() => mark(true)); } } catch (e) { if (!H) el.innerHTML = errH(e); else fail(e); }
 }
 const rkUser = r => `<a href="#perfil/${esc(r.user.id)}" class="jg-rk ${r.me ? 'me' : ''}"><b>${r.pos}</b>${av(r.user, 36)}<span><b>${r.me ? 'Você' : esc(r.user.name)}</b><small>Nível ${r.level}</small></span>${lgB(r.league)}<em>${num(r.xp)} XP</em></a>`;
 function podH(l) { // 2º, 1º, 3º
@@ -85,7 +85,7 @@ function rankH() {
   const l = rkT === 'all' ? H.rank : H.rank_lg, lg = H.me.league;
   return `<div class="jg-ch" role="group" aria-label="Ranking"><button class="${rkT === 'all' ? 'on' : ''}" data-j="rk" data-k="all" aria-pressed="${rkT === 'all'}">Todos</button><button class="${rkT === 'lg' ? 'on' : ''}" data-j="rk" data-k="lg" aria-pressed="${rkT === 'lg'}">Liga ${LG[lg]}</button></div>`
     + (l.length ? podH(l) + (l.length > 3 ? `<div class="jg-rks">${l.slice(3).map(rkUser).join('')}</div>` : '') : `<p class="jg-em">Ninguém pontuou ${rkT === 'all' ? 'nesta semana' : 'na sua liga'} ainda. Termine uma rodada e fique em primeiro.</p>`)
-    + `<p class="jg-nt">${rkT === 'lg' && lg < 3 ? `Os 3 primeiros com 100 XP ou mais sobem para a liga ${LG[lg + 1]}. ` : ''}${rkT === 'lg' && lg ? 'Com 10 ou mais jogando, os últimos 20% descem. ' : ''}Vira em ${leftT(H.week_left)}. Contam as 10 primeiras rodadas de cada dia.</p>${H.hidden === undefined ? '' : H.hidden ? wouldH(H.would) : `<button class="jg-how jg-vz" data-j="vis">${ic('eye', 18)}Você aparece no ranking</button>`}`;
+    + `<p class="jg-nt">${rkT === 'lg' && lg < 3 ? `Os 3 primeiros com 100 XP ou mais sobem para a liga ${LG[lg + 1]}. ` : ''}${rkT === 'lg' && lg ? 'Com 10 ou mais jogando, os últimos 20% descem. ' : ''}A semana termina em ${leftT(H.week_left)}. Contam as 10 primeiras rodadas de cada dia.</p>${H.hidden === undefined ? '' : H.hidden ? wouldH(H.would) : `<button class="jg-how jg-vz" data-j="vis">${ic('eye', 18)}Você aparece no ranking</button>`}`;
 }
 const wouldH = n => `<div class="jg-wd">${ic('eye', 20)}<span>${n ? `Só você vê: estaria em <b>${n}º</b> esta semana.` : 'Você está fora do ranking. Só você vê a sua pontuação.'}</span><button class="btn sm" data-j="visOn">Voltar ao ranking</button></div>`;
 function drawHome() {
@@ -109,7 +109,7 @@ const wal = () => (H && H.wallet) || null;
 const noLeft = () => { const w = wal(); return !!w && w.left < 1; };
 function wallH() {
   const w = wal(); if (!w) return ''; const c = w.chests.length, x = w.bonus + w.bought;
-  return `<button class="jg-wl" data-j="prem" aria-label="Meus prêmios: ${w.free} de ${w.of} rodadas grátis hoje, ${x} extras, ${pl(w.fichas, 'ficha', 'fichas')} de desafio${c ? `, ${pl(c, 'baú', 'baús')} para abrir` : ''}"><span>${ic('play', 20)}<b>${w.free}/${w.of}${x ? `<u>+${x}</u>` : ''}</b><small>rodadas hoje</small></span><span>${ic('swords', 20)}<b>${w.fichas}</b><small>${w.fichas === 1 ? 'ficha' : 'fichas'}</small></span><span>${chestI(26)}<b>Prêmios</b><small>${c ? 'baú esperando' : 'ver todos'}</small></span></button>${c ? chestB(w.chests[0], c) : ''}`;
+  return `<button class="jg-wl" data-j="prem" aria-label="Meus prêmios: ${w.free} de ${w.of} rodadas grátis hoje, ${x} extras, ${pl(w.fichas, 'ficha', 'fichas')} de desafio${c ? `, ${pl(c, 'baú', 'baús')} para abrir` : ''}"><span>${ic('play', 20)}<b>${w.free}/${w.of}${x ? `<u>+${x}</u>` : ''}</b><small>${w.free === 1 ? 'grátis resta' : 'grátis restam'}</small></span><span>${ic('swords', 20)}<b>${w.fichas}</b><small>${w.fichas === 1 ? 'ficha' : 'fichas'}</small></span><span>${chestI(26)}<b>Prêmios</b><small>${c ? 'baú esperando' : 'ver todos'}</small></span></button>${c ? chestB(w.chests[0], c) : ''}`;
 }
 const chestB = (c, n = 1) => `<button class="jg-cx" data-j="chest" data-id="${c.id}" data-k="${c.kind}">${chestI(58, 'shk')}<span><b>${n > 1 ? `Você tem ${n} baús para abrir` : c.kind === 'goal' ? 'Meta batida: baú ganho!' : 'Você ganhou um baú da sorte!'}</b><small>Toque para abrir</small></span></button>`;
 const META = 'um baú com 1 rodada extra e 1 ficha';
@@ -117,7 +117,7 @@ const premH = () => {
   const w = wal(), c = w.chests.length, x = w.bonus + w.bought, own = k => !k || w.skins.includes(k);
   return `<h3>Meus prêmios</h3>${c ? chestB(w.chests[0], c) : ''}<div class="jg-hw">
     <div>${ic('play', 22)}<span><b>Rodadas: ${w.free} de ${w.of} grátis hoje${x ? ` e ${pl(x, 'extra', 'extras')}` : ''}</b><small>As grátis voltam todo dia: 3 até o nível 3, 2 no nível 4 e 1 do 5 em diante. As extras ficam guardadas.</small></span></div>
-    <div>${ic('swords', 22)}<span><b>Fichas de desafio: ${w.fichas} de ${w.fichas_max}</b><small>Desafiar gasta 1. Terminar uma rodada dá 1, e vencer um duelo dá mais 1.</small></span></div>
+    <div>${ic('swords', 22)}<span><b>Fichas de desafio: ${w.fichas} de ${w.fichas_max}</b><small>Desafiar gasta 1. Terminar uma rodada ou duelo dá 1, e vencer dá mais 1.</small></span></div>
     ${w.lives ? `<div>${shp(0, 22)}<span><b>${pl(w.lives, 'vida extra', 'vidas extras')}</b><small>Entra sozinha na próxima tentativa do Desafio Mestre.</small></span></div>` : ''}
     <div>${chestI(24)}<span><b>Baús da sorte: ${w.week} de ${w.week_max} nesta semana</b><small>Quem aparece no ranking concorre na 1ª rodada grátis do dia. No pódio a chance dobra. Com 4 fichas ou 3 rodadas extras guardadas, cai pela metade.</small></span></div>
     <div>${ic('check', 22)}<span><b>Meta da rodada extra${w.goal ? '' : ': feita hoje'}</b><small>Acerte 80% ou mais numa rodada extra e ganhe ${META}. Uma vez por dia.</small></span></div></div>
@@ -127,7 +127,11 @@ const premH = () => {
 async function premSheet() { await getHome(); if (wal()) sheet(premH(), '.jg-cx'); }
 // Venda de rodadas: só aparece se estiver ligada no banco
 const buyH = () => { const b = H && H.shop; return b ? `<div class="jg-by"><button class="btn gh w" data-j="buy">${ic('card', 20)}${b.n} rodadas extras por ${K.brl(b.price)}</button><p class="jg-nt">Pix ou cartão, pelo Mercado Pago. Não vencem. Valem XP, mas não contam no ranking nem no baú da sorte.</p></div>` : ''; };
-async function buy() { const r = await api('POST', '/pay/start', { product: H.shop.product }); toast('Abrindo o Mercado Pago…'); location.href = r.url; }
+const paidMsg = async () => { toast('Seu pagamento foi confirmado. As rodadas já estão com você.'); await getHome(); if (K.cur() === 'jogo') drawHome(); };
+const mark = v => { try { if (v === undefined) return localStorage.getItem('m_compra') === K.me().id; if (v) localStorage.setItem('m_compra', K.me().id); else localStorage.removeItem('m_compra'); } catch { /* sem armazenamento */ } return false; };
+// Abriu o Mercado Pago e não voltou pelo link: ao entrar no jogo, confere se foi pago.
+async function lateBuy() { if (!mark() || !H.shop) return; mark(false); const r = await api('POST', '/pay/check', { product: H.shop.product }); if (r.status === 'paid') await paidMsg(); else if (r.status === 'waiting') mark(true); }
+async function buy() { const r = await api('POST', '/pay/start', { product: H.shop.product }); if (r.paid) { close(); await paidMsg(); return; } mark(true); toast('Abrindo o Mercado Pago…'); location.href = r.url; }
 // Acabaram as rodadas: o que ainda dá para fazer hoje
 async function doneSheet() {
   await getHome(); const w = wal(), m = mine(H)[0]; if (!w) return; if (w.left > 0) { close(); return; }
@@ -180,7 +184,7 @@ async function openChest(id, kind) {
     const z = d.prize, big = z.skin ? `<i class="jg-pi sk-${z.skin}">${ic('star', 44)}</i>` : `<i class="jg-pi">${(PZ[z.k] ? (z.rounds ? PZ.rodada : PZ[z.k])[1]() : ic('trophy', 24)).replace(/(width|height)="\d+"/g, '$1="48"')}</i>`;
     box.innerHTML = `<div class="jg-card c jg-won">${big}<small>Você ganhou</small><h2>${prizeT(z).join(' e ')}</h2><p class="mut">${prizeN(z)}</p>${z.skin ? `<button class="btn w" data-j="skin" data-k="${z.skin}">Usar agora</button>` : ''}<button class="btn ${z.skin ? 'gh ' : ''}w" data-j="chX">Continuar</button></div>`;
     el.setAttribute('aria-label', 'Você ganhou ' + prizeT(z).join(' e ')); me.done = true; box.querySelector('.btn').focus({ preventScroll: true }); beep('win'); shake([40, 40, 80]); confetti(70, el.querySelector('.jg-fx'));
-    const b = document.querySelector('.jg-end .jg-cx'); if (b) b.outerHTML = `<p class="jg-nt">Baú aberto: ${prizeT(z).join(' e ')}.</p>`;
+    const b = document.querySelector('.jg-end .jg-cx'); if (b) b.outerHTML = `<p class="jg-nt">Baú aberto: ${prizeT(z).join(' e ')}.</p>`; const l = $('#jgLf'); if (l) l.textContent = leftN(d.wallet);
   } catch (e) { if (CH === me) { chestOff(); fail(e); } } // o baú continua guardado
 }
 addEventListener('hashchange', chestOff);
@@ -200,7 +204,7 @@ async function masterSheet() {
   sheet(`<div class="jg-mt">${shp(3, 40)}<h3>Desafio Mestre</h3>${hearts(l, false, l)}</div><p>Todas as matérias, primeiro as médias e depois as difíceis. No ${l > 3 ? 'quarto' : 'terceiro'} erro, acaba.${l > 3 ? ' Sua vida extra entra agora.' : ''}</p>${b ? `<p class="mut">Sua melhor marca: ${b} ${b === 1 ? 'acerto' : 'acertos'}.</p>` : ''}<p class="mut">${m.left ? `${tries(mLeft())}. Cada uma gasta 1 rodada${w && !w.free ? ' extra' : ''}.` : 'Você já fez as 3 tentativas de hoje. Amanhã tem mais.'}</p>${m.left ? '<button class="btn w jg-gd" data-j="masterGo">Começar</button>' : '<button class="btn gh w" data-j="stay">Entendi</button>'}`, '.btn');
 }
 const HOW = [['timer', 'Pontos e níveis', 'Rapidez e acertos seguidos valem mais. Os pontos viram XP, e no nível 4 abre o Desafio Mestre.'],
-  ['play', 'Rodadas', 'São 3 grátis por dia, 2 no nível 4 e 1 do 5 em diante. Baús dão extras.'], ['swords', 'Fichas', 'Desafiar gasta 1. Terminar uma rodada dá 1, e vencer um duelo dá mais 1.'],
+  ['play', 'Rodadas', 'São 3 grátis por dia, 2 no nível 4 e 1 do 5 em diante. Baús dão extras.'], ['swords', 'Fichas', 'Desafiar gasta 1. Terminar uma rodada ou duelo dá 1, e vencer dá mais 1.'],
   ['trophy', 'Ranking', 'Os 3 primeiros da liga sobem na segunda. No ranking, você concorre ao baú da sorte.'], ['refresh', 'Perguntas novas', 'A que você já viu descansa 30 dias. São até 100 por dia.']];
 const howSheet = () => sheet(`<h3>Como funciona</h3><div class="jg-hw">${HOW.map(([i, t, x]) => `<div>${ic(i, 22)}<span><b>${t}</b><small>${x}</small></span></div>`).join('')}</div><button class="btn w" data-j="stay">Entendi</button>`, '.btn');
 
@@ -321,9 +325,11 @@ function onPeek(d) {
   paintRival();
 }
 // O outro pediu revanche (ou desistiu dela): muda o botão e mostra ou tira a faixa no alto, porque o botão pode estar fora da tela.
+// Pedir revanche gasta ficha; aceitar a do outro, não.
+const remN = () => { const w = P.s.wallet; return P.rem || !w ? '' : w.fichas ? `Pedir revanche gasta 1 ficha. Você tem ${w.fichas}.` : 'Você está sem fichas para pedir revanche. Jogue uma rodada e ganhe 1.'; };
 const remH = () => ic('swords', 20) + (P.rem ? `Aceitar revanche de ${esc(first(P.rv.user.name))}` : 'Revanche');
 function paintRem() {
-  const b = $('#jgRm'), n = first(P.rv.user.name); if (b) { b.innerHTML = remH(); b.classList.toggle('jg-pulse', !!P.rem); }
+  const b = $('#jgRm'), n = first(P.rv.user.name); if (b) { b.innerHTML = remH(); b.classList.toggle('jg-pulse', !!P.rem); $('#jgRn').textContent = remN(); }
   if (P.rem) { say(`${n} quer revanche`); banner({ id: P.rem, name: P.rv.user.name, avatar: P.rv.user.avatar, uid: P.rv.user.id }, 'quer revanche'); } else if (invId) invOff();
 }
 async function reload() { const t = P.t; try { const s = await api('GET', '/game/' + P.id); if (alive(t)) step(s); } catch (e) { fail(e); } }
@@ -453,13 +459,15 @@ function xpH(s) {
   P.xp = { from: l0 < l ? 0 : bar(a), to: bar(b) };
   return `<div class="jg-xp"><span><b>+${num(s.xp)} XP</b><small>Nível ${l} · ${lvn(l)}</small></span><span class="jg-b"><i id="jgXp" style="transform:scaleX(${Math.max(0, Math.min(1, P.xp.from)).toFixed(4)})"></i></span>${l0 < l ? `<p class="jg-up">${ic('star', 18)}Você subiu para o nível ${l}!</p>` : ''}${s.xp && !s.counted && (s.pos >= s.n || s.lives === 0) ? `<small>${s.paid === 'bought' ? 'Rodada comprada vale XP, mas não conta no ranking da semana.' : 'Esta vale XP, mas não conta no ranking: contam 10 rodadas por dia e 3 duelos com a mesma pessoa.'}</small>` : ''}</div>`;
 }
+const fichN = (s, w) => { const n = (s.result === 'win') + (s.pos >= s.n && !s.quit); return !n || w.fichas >= w.fichas_max ? '' : `<p class="jg-nt">+${pl(n, 'ficha', 'fichas')} de desafio.</p>`; };
 // Baú, lugar para quem está fora do ranking e ficha, no fim da partida
 function extraEnd(s) {
   const w = s.wallet; if (!w) return ''; const duel = s.kind === 'duel';
   return (s.chest_id ? chestB({ id: s.chest_id, kind: s.chest }) : s.chest === 'no' ? '<p class="jg-nt">O baú não veio hoje. Amanhã tem outra chance.</p>' : s.chest === 'max' ? `<p class="jg-nt">Você já ganhou os ${w.week_max} baús da sorte desta semana.</p>` : '')
-    + (s.would ? wouldH(s.would) : '') + (!duel || s.status !== 'done' ? '' : s.result === 'win' && !s.quit ? '<p class="jg-nt">+1 ficha de desafio pela vitória.</p>' : '');
+    + (s.would ? wouldH(s.would) : '') + (!duel || s.status !== 'done' ? '' : fichN(s, w));
 }
 const matsH = s => (s.mats && s.mats.length ? `<div class="jg-card jg-mat"><b>Para reforçar ${esc(s.mats[0].subject)}</b>${s.mats.map(m => `<a href="#material/${m.id}">${ic('bag', 20)}<span>${esc(m.title)}</span><em>${K.brl(m.price)}</em></a>`).join('')}</div>` : '');
+const leftN = w => (w.left ? `${w.left === 1 ? 'Resta' : 'Restam'} ${pl(w.left, 'rodada', 'rodadas')}${w.free ? '' : w.left === 1 ? ' extra' : ' extras'}` : 'Suas rodadas de hoje acabaram');
 function end(fresh) {
   const s = P.s, r = P.rv, duel = s.kind === 'duel', mst = s.level === 'mestre', me = K.me(), open = duel && s.status === 'live', n = duel ? esc(first(r.user.name)) : ''; const was = P.ph; P.ph = 'end'; clearInterval(P.tick);
   const pc = s.n ? s.hits / s.n : 0;
@@ -479,7 +487,7 @@ function end(fresh) {
   put(`${topH()}<div class="jg-end"><div class="jg-card c">${hd}
     ${duel && s.status === 'done' ? '' : `<div class="jg-sts"><span><b>${s.hits}/${mst ? s.pos : s.n}</b>certas</span><span><b>${s.best}</b>${s.best === 1 ? 'seguida' : 'seguidas'}</span><span><b>${st.streak}</b>${st.streak === 1 ? 'dia' : 'dias'}</span></div>`}
     ${xpH(s)}${s.medals.length ? `<div class="jg-nm"><small>${s.medals.length === 1 ? 'Medalha nova' : 'Medalhas novas'}</small><div class="jg-mds">${s.medals.map(k => medH(k, true)).join('')}</div></div>` : ''}${extraEnd(s)}</div>${matsH(s)}
-    <div class="jg-bt">${duel ? (s.status === 'done' ? `<button class="btn w" data-j="rem" id="jgRm">${remH()}</button>` : '') : mst ? `<button class="btn w jg-gd" data-j="master">Tentar de novo</button>` : `<button class="btn w" data-j="again">${ic('refresh', 20)}Jogar de novo</button>${s.wallet ? `<p class="jg-tg w">${s.wallet.left ? `${s.wallet.left === 1 ? 'Resta' : 'Restam'} ${pl(s.wallet.left, 'rodada', 'rodadas')}${s.wallet.free ? '' : s.wallet.left === 1 ? ' extra' : ' extras'}` : 'Suas rodadas de hoje acabaram'}</p>` : ''}`}<button class="btn gh w" data-j="leave">${open && !s.quit ? 'Sair e esperar o aviso' : 'Início do jogo'}</button></div></div>`);
+    <div class="jg-bt">${duel ? (s.status === 'done' ? `<button class="btn w" data-j="rem" id="jgRm">${remH()}</button><p class="jg-tg w" id="jgRn">${remN()}</p>` : '') : mst ? `<button class="btn w jg-gd" data-j="master">Tentar de novo</button>` : `<button class="btn w" data-j="again">${ic('refresh', 20)}Jogar de novo</button>${s.wallet ? `<p class="jg-tg w" id="jgLf">${leftN(s.wallet)}</p>` : ''}`}<button class="btn gh w" data-j="leave">${open && !s.quit ? 'Sair e esperar o aviso' : 'Início do jogo'}</button></div></div>`);
   if (open) paintWait();
   const x = P.xp; setTimeout(() => { const e = $('#jgXp'); if (e) e.style.transform = `scaleX(${Math.max(0, Math.min(1, x.to)).toFixed(4)})`; }, 350);
   const good = duel ? s.result === 'win' : mst ? s.hits > 0 && s.stats.master === s.hits : pc >= .5 && !s.quit; const h2 = $('.jg-end h2'); say(h2.textContent); h2.tabIndex = -1; if (!sheetOn()) h2.focus({ preventScroll: true });
@@ -536,8 +544,8 @@ document.addEventListener('click', e => {
   case 'skin': once(b, async () => { const k = b.dataset.k, w = await api('POST', '/game/skin', { skin: k }); if (H) H.wallet = w; if (CH) { chestOff(); toast('Tema escolhido'); } else { const c = b.closest('.sheet'), y = c.scrollTop; c.innerHTML = premH(); c.scrollTop = y; c.querySelector(`[data-j="skin"][data-k="${k}"]`).focus({ preventScroll: true }); } }); break;
   case 'vis': once(b, visSheet); break;
   case 'visOn': case 'visOff': once(b, () => setVis(b.dataset.j === 'visOn')); break;
-  case 'cx': { const x = H && H.open.find(o => String(o.id) === id); if (x) sheet(`<h3>Cancelar o desafio?</h3><p class="mut">${esc(first(x.rival.user.name))} ainda não começou. Sua ficha volta.</p><button class="btn w" data-j="stay">Manter</button><button class="btn gh w" data-j="cxGo" data-id="${x.id}">Cancelar desafio</button>`, '.btn'); break; }
-  case 'cxGo': once(b, async () => { await api('POST', `/game/${id}/decline`); close(); toast('Desafio cancelado. A ficha voltou.'); await getHome(); if (K.cur() === 'jogo') drawHome(); }); break;
+  case 'cx': { const x = H && H.open.find(o => String(o.id) === id); if (x) sheet(`<h3>Cancelar o desafio?</h3><p class="mut">${esc(first(x.rival.user.name))} ainda não começou. ${x.done ? 'Como você já jogou a sua parte, a ficha não volta.' : 'Sua ficha volta.'}</p><button class="btn w" data-j="stay">Manter</button><button class="btn gh w" data-j="cxGo" data-id="${x.id}">Cancelar desafio</button>`, '.btn'); break; }
+  case 'cxGo': once(b, async () => { await api('POST', `/game/${id}/decline`); close(); toast('Desafio cancelado'); await getHome(); if (K.cur() === 'jogo') drawHome(); }); break;
   case 'theme': once(b, () => begin(() => api('POST', '/game/solo', { theme: b.dataset.k, level: lv }))); break;
   case 'lv': { lv = b.dataset.k; const c = b.closest('.sheet'), y = c.scrollTop; c.innerHTML = soloH(H.themes); c.scrollTop = y; c.querySelector(`[data-j="lv"][data-k="${lv}"]`).focus({ preventScroll: true }); break; }
   case 'vs': once(b, async () => start(await api('POST', '/game/challenge', { user_id: id, theme: th, level: lv }))); break;
@@ -548,7 +556,7 @@ document.addEventListener('click', e => {
   case 'quit': if (P) once(b, quit); break;
   case 'reload': { const i = P && P.id; if (i) { stop(true); play(i); } break; }
   case 'goR': once(b, async () => { const t = P.t, s = await api('POST', `/game/${P.id}/go`); if (alive(t)) step(s); }); break;
-  case 'no': once(b, async () => { const t = P.t, s = await api('POST', `/game/${P.id}/decline`); if (alive(t)) { toast(s.status === 'cancelled' ? 'Desafio cancelado. A ficha voltou.' : 'Desafio recusado'); leave(); } }); break;
+  case 'no': once(b, async () => { const t = P.t, s = await api('POST', `/game/${P.id}/decline`); if (alive(t)) { toast(s.status === 'cancelled' ? 'Desafio cancelado' : 'Desafio recusado'); leave(); } }); break;
   case 'opt': if (b.getAttribute('aria-disabled') !== 'true') { if (P) P.tap = { x: e.clientX, y: e.clientY, at: Date.now() }; answer(+b.dataset.o); } break;
   case 'next': { // segundo toque sem querer no mesmo lugar da alternativa: a tela rolou e o botão ficou embaixo do dedo
     const p = P && P.tap, same = p && e.clientX && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 40 && Date.now() - p.at < 750;

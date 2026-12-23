@@ -478,7 +478,8 @@ begin
     if x.counted and v > 0 then
       insert into game_weeks values (_game_week(), x.user_id, v, _now()) on conflict (week, user_id) do update set xp = game_weeks.xp + excluded.xp, at = excluded.at;
     end if;
-    if x.user_id = w then perform _game_add(w, 0, 1); end if; -- ficha da vitória
+    -- Uma ficha por terminar (só agora, com os dois tendo jogado: jogar e cancelar não rende) e mais uma pela vitória.
+    perform _game_add(x.user_id, 0, (x.pos >= r.n and not x.quit)::int + (x.user_id is not distinct from w)::int);
     m := _game_medals(s, r, x); if m <> '[]' then perform _game_give(r.id, x.user_id, m); end if;
     perform _game_notify(x.user_id, r.id);
   end loop;
@@ -519,7 +520,7 @@ begin
     insert into game_weeks values (_game_week(), p_user, v, _now()) on conflict (week, user_id) do update set xp = game_weeks.xp + excluded.xp, at = excluded.at;
   end if;
   m := _game_medals(s, r, p); if m <> '[]' then perform _game_give(r.id, p_user, m); end if;
-  if full_ then perform _game_add(p_user, 0, 1); if r.kind = 'solo' then perform _game_chest(r, p, s, wl); end if; end if;
+  if full_ and r.kind = 'solo' then perform _game_add(p_user, 0, 1); perform _game_chest(r, p, s, wl); end if;
   if r.kind = 'solo' then update game_rounds set status = case when full_ then 'done' else 'quit' end, ended_at = _now() where id = r.id; return; end if;
   select * into other from game_players where round_id = r.id and user_id <> p_user;
   if r.status not in ('wait','live') or other.user_id is null then return; end if; -- recusado, ou a outra conta foi apagada
@@ -852,8 +853,8 @@ begin
   if r.kind <> 'duel' or (a.starts_at is not null and not (r.owner_id = me.id and a.done_at is not null)) then perform _fail('A partida já começou.'); end if;
   if r.owner_id = me.id and b.starts_at is not null then perform _fail('A outra pessoa já aceitou. Jogue a sua parte.'); end if;
   update game_rounds set status = case when r.owner_id = me.id then 'cancelled' else 'declined' end, ended_at = _now() where id = r.id;
-  perform _game_back(r.id);
   if b.starts_at is not null and b.done_at is null then perform _game_finish(r.id, b.user_id, false); end if;
+  if a.done_at is null then perform _game_back(r.id); end if; -- quem já jogou a sua parte e desiste gasta a ficha
   update notices set seen = true where user_id in (me.id, b.user_id) and kind = 'duel' and ref = r.id;
   if r.owner_id <> me.id then perform _game_notify(b.user_id, r.id); end if;
   return _game_state(r.id, me);
@@ -1081,7 +1082,7 @@ begin
   if v_type not in ('text','photo','file','poll','quiz') then v_type := 'text'; end if;
   -- As perguntas do banco só existem no jogo. App antigo que manda só o código sorteado recebe o aviso.
   if v_type = 'quiz' and z->>'ref' <> '' and not z ? 'answer' then perform _fail('As perguntas prontas agora ficam só no jogo. Escreva a sua.'); end if;
-  if v_type = 'quiz' and exists (select 1 from game_questions where _quiz_same(q, coalesce(p->>'text', ''))) then perform _fail('Esta pergunta é do jogo e não pode ser publicada. Escreva a sua.'); end if;
+  if v_type = 'quiz' and exists (select 1 from game_questions where kind <> 'foto' and _quiz_same(q, coalesce(p->>'text', ''))) then perform _fail('Esta pergunta é do jogo e não pode ser publicada. Escreva a sua.'); end if;
   v_text := _clip(p->>'text', 5000, 'O texto');
   if v_type = 'poll' then
     select array_agg(btrim(x)) into v_opts from jsonb_array_elements_text(coalesce(p->'options', '[]')) x where btrim(x) <> '';

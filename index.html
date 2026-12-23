@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="jogo.css">
 <link rel="stylesheet" href="caso.css">
+<link rel="stylesheet" href="revalida.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><clipPath id="avc"><circle cx="20" cy="20" r="20"/></clipPath></defs></svg>
@@ -105,6 +106,7 @@
   <div class="sg sg4"><a href="#turma">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes" class="on" aria-current="page">Quizzes</a><a href="#veteranos">Veteranos<i class="un" data-askn hidden></i></a></div>
   <div id="jgE"></div>
   <div id="csE"></div>
+  <div id="rvE"></div>
   <div id="qzL"></div>
 </section>
 
@@ -124,6 +126,12 @@
   <div class="jg-in" id="jgP"></div>
   <div class="sr" id="jgLive" role="status" aria-live="polite"></div>
   <div class="jg-fx" id="jgFx" aria-hidden="true"></div>
+</section>
+
+<section class="scr" id="s-revalida" hidden>
+  <div class="top" id="rvT"></div>
+  <div id="rvC"></div>
+  <div class="sr" id="rvLive" role="status" aria-live="polite"></div>
 </section>
 
 <section class="scr" id="s-veteranos" hidden>
@@ -284,6 +292,7 @@
 <script src="atualizar.js"></script>
 <script src="jogo.js"></script>
 <script src="caso.js"></script>
+<script src="revalida.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

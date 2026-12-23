@@ -50,6 +50,14 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - **Os casos não ficam neste repositório, que é público.** Entram na tabela `caso_bank` com `active = false`; ative cada um depois da revisão de um médico ou professor. Quando acabam os inéditos, volta o que saiu há mais tempo.
 - Testes: `node --test supabase/test/caso.test.js` e, com `caso.sql` e `test/caso-exemplo.sql` no banco local e o servidor no ar, `node supabase/test/local/e2e-caso.js`.
 
+## Provas do Revalida (pacote pago)
+- Comunidade > Quizzes > cartão **Provas do Revalida**. Quem compra (uma vez, por Pix ou cartão) abre as provas oficiais do Inep: **Fazer a prova** (5 horas, a certa só no fim) ou **Treinar** (a certa na hora, sem relógio). Questão anulada não conta.
+- Compra: `supabase/produtos.sql` (o que o próprio app vende, sem comissão de vendedor). Provas: `supabase/revalida.sql`. Telas: `revalida.js` e `revalida.css`. Rode os dois SQL depois do `schema.sql`; se a função `pagamento` ainda for a antiga, publique a nova.
+- **As questões e o gabarito não ficam neste repositório, que é público.** `node supabase/gera-revalida.js provas.json > /fora/daqui.sql` escreve o SQL que as carrega.
+- O pacote entra fora de venda. Para vender: `update app_products set active = true where key = 'revalida'`, com a chave `app_sales` ligada (não depende do pagamento da loja).
+- Fonte: Inep, licença CC BY-ND 3.0: texto igual ao do caderno, com a fonte em cada tela. Foto creditada a livro fica de fora.
+- Testes: `node --test supabase/test/revalida.test.js` e, com o servidor local no ar, `node supabase/test/local/e2e-revalida.js`.
+
 ## Novo na v0.4: pagamento pelo app
 - O aluno paga ao app pelo **Mercado Pago** (Pix ou cartão); o acesso é liberado assim que o pagamento é confirmado.
 - O app fica com a **comissão** (20% por padrão) e o resto vira **saldo do vendedor**, "a liberar" por 7 dias (cobre estornos).

@@ -1,0 +1,94 @@
+'use strict';
+// Produtos do app (compra pelo Mercado Pago simulado) e provas do Revalida. Usa um banco próprio, ao lado do TEST_DB. Questões inventadas.
+const test = require('node:test'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path');
+const { Client } = require('pg'); const { sql } = require('../gera-revalida.js');
+const base = process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mtest', url = base.replace(/\/([^/?]+)(\?|$)/, '/$1_reval$2'), name = new URL(url).pathname.slice(1);
+const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const EX = [{ key: '2099-1', title: 'Prova 2099/1', cut: 59, source: "Inep, caderno d'água", url: 'https://x', questions: [1, 2, 3, 4].map(n => ({ n, body: [{ t: `Pergunta ${n}?` }], options: ['a', 'b', 'c', 'd'], answer: n === 4 ? null : n - 1 })) }];
+let db, ana, bia, adm, h, mp;
+async function run(role, uid, fn, args) {
+  const k = Object.keys(args || {});
+  await db.query('begin');
+  try {
+    await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: uid || '' })]); await db.query('set local role ' + role);
+    const r = await db.query(`select public.${fn}(${k.map((x, i) => `${x} => $${i + 1}`).join(',')}) r`, k.map(x => (args[x] && typeof args[x] === 'object' ? JSON.stringify(args[x]) : args[x]))); await db.query('commit'); return r.rows[0].r;
+  } catch (e) { await db.query('rollback'); throw e; }
+}
+const as = (uid, fn, args) => run('authenticated', uid, fn, args);
+const signup = async n => (await db.query('insert into auth.users(email, raw_user_meta_data) values ($1, $2) returning id', [n + '@r.com', { name: n + ' Teste', adult: true, accept_terms: true }])).rows[0].id;
+const rejects = (p, re) => assert.rejects(p, e => re.test(e.message));
+async function call(uid, body) { const r = await h(new Request('http://f/pagamento', { method: 'POST', headers: uid ? { Authorization: 'Bearer ' + uid } : {}, body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; }
+const hook = p => call(null, { type: 'payment', data: { id: String(p.id) } });
+test.before(async () => {
+  const a = new Client({ connectionString: base }); await a.connect(); await a.query(`drop database if exists "${name}"`); await a.query(`create database "${name}"`); await a.end();
+  db = new Client({ connectionString: url }); await db.connect();
+  for (const q of [read('test/stubs.sql'), read('schema.sql'), read('produtos.sql'), read('revalida.sql'), sql(EX), read('schema.sql'), read('produtos.sql'), read('revalida.sql'), sql(EX)]) await db.query(q);
+  await db.query("update app_products set active = true where key = 'revalida'"); // entra fora de venda
+  [adm, ana, bia] = [await signup('adm'), await signup('ana'), await signup('bia')]; // a primeira conta é a da administração
+  await db.query("insert into settings(key, value) values ('app_sales', 'on') on conflict (key) do update set value = excluded.value");
+  const { makeHandler } = await import('../functions/pagamento/index.ts'); mp = require('./fake-mp')();
+  const res = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
+  h = makeHandler({ SUPABASE_URL: 'http://sb.local', SUPABASE_SERVICE_ROLE_KEY: 'svc', MP_ACCESS_TOKEN: 'APP_USR-teste' }, async (u, i = {}) => {
+    const m = mp.fetch(u, i); if (m) return m; const p = new URL(u).pathname;
+    if (p === '/auth/v1/user') return res({ id: i.headers.Authorization.slice(7) });
+    try { return res(await run('service_role', '', p.split('/').pop(), JSON.parse(i.body))); } catch (e) { return res({ message: e.message }, 400); }
+  });
+});
+test.after(() => db.end());
+
+test('quem não comprou não recebe questão nenhuma nem chama as funções internas', async () => {
+  const x = await as(ana, 'reval_home'); assert.deepStrictEqual([x.open, x.price, x.selling, x.exams[0].n], [false, 1990, true, 4]); assert.ok(!JSON.stringify(x).includes('Pergunta'));
+  await rejects(as(ana, 'reval_start', { p_exam: '2099-1', p_mode: 'treino' }), /depois da compra/);
+  for (const [f, a] of [['_sale_update', { p_hash: 'x', p_paid: true, p_cancelled: false, p_amount: 1, p_method: '', p_raw: {} }], ['_sale_begin', { p_product: 'revalida', p_buyer: ana }], ['_owns', { p_user: ana, p_product: 'revalida' }]]) await rejects(as(ana, f, a), /permission denied/);
+  for (const t of ['reval_questions', 'app_sales']) { await db.query('begin; set local role authenticated'); await rejects(db.query('select * from ' + t), /permission denied/); await db.query('rollback'); }
+  await rejects(as(ana, 'admin_app_sales'), /administração/);
+});
+test('compra: valor menor não abre, pago abre, comprar de novo é recusado, estorno fecha', async () => {
+  const s = await call(ana, { action: 'start', product: 'revalida' }); assert.strictEqual(s.status, 200, JSON.stringify(s.body)); assert.match(s.body.hash, /^p\d+-[0-9a-f]{24}$/); assert.strictEqual(mp.last().items[0].unit_price, 19.9);
+  await hook(mp.pay(s.body.hash, { transaction_amount: 1 })); assert.strictEqual((await as(ana, 'reval_home')).open, false);
+  assert.strictEqual((await db.query("select count(*)::int n from pay_issues where reason = 'amount'")).rows[0].n, 1);
+  const s2 = await call(ana, { action: 'start', product: 'revalida' }), p2 = mp.pay(s2.body.hash); // o aviso não chega: a tela confere sozinha
+  assert.strictEqual((await call(bia, { action: 'check', hash: s2.body.hash })).status, 404);
+  const c = await call(ana, { action: 'check', product: 'revalida' }); assert.deepStrictEqual([c.body.status, c.body.product], ['paid', 'revalida']); await hook(p2);
+  assert.strictEqual((await as(ana, 'reval_home')).open, true); assert.strictEqual((await as(bia, 'reval_home')).open, false);
+  assert.match((await call(ana, { action: 'start', product: 'revalida' })).body.error, /já comprou/);
+  // Pagou também por outro link antigo: fica para devolver, e devolver este não fecha o acesso.
+  const s3 = (await db.query("insert into app_sales(user_id, product, amount, hash, status, created_at) values ($1, 'revalida', 1990, 'p999-aaaaaaaaaaaaaaaaaaaaaaaa', 'waiting', _now()) returning hash", [ana])).rows[0].hash, p3 = mp.pay(s3, { transaction_amount: 19.9 });
+  await hook(p3); assert.strictEqual((await as(adm, 'admin_app_sales')).refund.length, 1);
+  p3.status = 'refunded'; await hook(p3); assert.strictEqual((await as(ana, 'reval_home')).open, true); assert.strictEqual((await as(adm, 'admin_app_sales')).refund.length, 0);
+  const a = await as(adm, 'admin_app_sales'); assert.deepStrictEqual([a.products[0].sales, a.products[0].gross], [1, 1990]);
+  const r = await as(ana, 'reval_start', { p_exam: '2099-1', p_mode: 'treino' });
+  p2.status = 'refunded'; await hook(p2); assert.strictEqual((await as(ana, 'reval_home')).open, false); await rejects(as(ana, 'reval_get', { p_run: r.id }), /depois da compra/);
+  // "Aprovado" atrasado do pagamento devolvido não reabre.
+  const again = await run('service_role', '', '_sale_update', { p_hash: s2.body.hash, p_paid: true, p_cancelled: false, p_amount: 1990, p_method: 'Pix', p_raw: { mp_id: String(p2.id) } }); assert.strictEqual(again.status, 'reversed');
+});
+test('pagou duas vezes e o primeiro foi devolvido: o segundo passa a valer', async () => {
+  const mk = async h_ => (await db.query("insert into app_sales(user_id, product, amount, hash, status, created_at) values ($1, 'revalida', 1990, $2, 'waiting', _now()) returning hash", [bia, h_])).rows[0].hash;
+  const a = mp.pay(await mk('p901-aaaaaaaaaaaaaaaaaaaaaaaa'), { transaction_amount: 19.9 }), b = mp.pay(await mk('p902-aaaaaaaaaaaaaaaaaaaaaaaa'), { transaction_amount: 19.9 });
+  await hook(a); await hook(b); a.status = 'refunded'; await hook(a); assert.strictEqual((await as(bia, 'reval_home')).open, true);
+  b.status = 'refunded'; await hook(b); assert.strictEqual((await as(bia, 'reval_home')).open, false);
+});
+test('pagamento desligado ou produto fora de venda: não começa', async () => {
+  await as(adm, 'admin_product_set', { p_key: 'revalida', p_price: 990, p_active: false }); assert.match((await call(bia, { action: 'start', product: 'revalida' })).body.error, /não está à venda/); assert.strictEqual((await as(bia, 'reval_home')).selling, false);
+  await as(adm, 'admin_product_set', { p_key: 'revalida', p_price: 1990, p_active: true }); await db.query("insert into settings(key, value) values ('app_sales', 'off') on conflict (key) do update set value = excluded.value"); assert.match((await call(bia, { action: 'start', product: 'revalida' })).body.error, /não está ligada/);
+  await db.query("insert into settings(key, value) values ('app_sales', 'on') on conflict (key) do update set value = excluded.value");
+});
+test('treino: a certa só depois de responder, vale a primeira; anulada não conta', async () => {
+  const { id } = await as(adm, 'reval_start', { p_exam: '2099-1', p_mode: 'treino' }); // a administração entra sem comprar
+  assert.strictEqual((await as(adm, 'reval_start', { p_exam: '2099-1', p_mode: 'treino' })).id, id);
+  assert.ok((await as(adm, 'reval_get', { p_run: id })).questions.every(q => !('right' in q)));
+  assert.deepStrictEqual(await as(adm, 'reval_answer', { p_run: id, p_n: 1, p_opt: 2 }), { opt: 2, right: 0 }); assert.deepStrictEqual(await as(adm, 'reval_answer', { p_run: id, p_n: 1, p_opt: 0 }), { opt: 2, right: 0 });
+  await as(adm, 'reval_answer', { p_run: id, p_n: 2, p_opt: 1 }); assert.strictEqual((await as(adm, 'reval_answer', { p_run: id, p_n: 4, p_opt: 1 })).right, null);
+  const g = await as(adm, 'reval_get', { p_run: id }); assert.deepStrictEqual(g.questions.map(q => 'right' in q), [true, true, false, true]);
+  await rejects(as(ana, 'reval_get', { p_run: id }), /./); for (const o of [4, -1, null]) await rejects(as(adm, 'reval_answer', { p_run: id, p_n: 3, p_opt: o }), /inválida/);
+  const f = await as(adm, 'reval_finish', { p_run: id }); assert.deepStrictEqual([f.hits, f.valid, f.done], [1, 3, true]);
+});
+test('prova: não mostra a certa antes do fim, deixa trocar e fecha sozinha no fim do tempo', async () => {
+  const { id } = await as(adm, 'reval_start', { p_exam: '2099-1', p_mode: 'prova' });
+  assert.deepStrictEqual(await as(adm, 'reval_answer', { p_run: id, p_n: 1, p_opt: 2 }), { opt: 2 }); await as(adm, 'reval_answer', { p_run: id, p_n: 1, p_opt: 0 });
+  const g = await as(adm, 'reval_get', { p_run: id }); assert.ok(!JSON.stringify(g).includes('right') && g.left > 299 * 60000);
+  await db.query('update reval_runs set ends_at = _now() - 5000 where id = $1', [id]);
+  assert.deepStrictEqual(await as(adm, 'reval_answer', { p_run: id, p_n: 2, p_opt: 1 }), { done: true });
+  const x = (await as(adm, 'reval_home')).exams[0]; assert.deepStrictEqual([x.last.hits, x.last.valid, x.runs.length], [1, 3, 0]);
+  assert.notStrictEqual((await as(adm, 'reval_start', { p_exam: '2099-1', p_mode: 'prova' })).id, id);
+});

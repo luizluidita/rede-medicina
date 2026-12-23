@@ -24,7 +24,8 @@ async function reply(pg, good, shotName) {
 }
 const cont = async pg => { await pg.waitForFunction(() => document.querySelector('.jg-ex')); await pg.waitForTimeout(550); await pg.press('.jg-ex .btn', 'Enter'); }; // o botão ignora toques no primeiro meio segundo
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks, game_seen; delete from notices where kind = 'duel'");
+  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query("truncate game_rounds, game_players, game_answers, game_stats, game_weeks, game_seen, game_wallets, game_chests; delete from notices where kind = 'duel'");
+  await db.query('insert into game_wallets(user_id, bonus, fichas) select id, 60, 60 from profiles'); // sobra rodada e ficha: o limite do dia é conferido em e2e-jogo-premios.js
   await db.query("update profiles set last_seen = 0, show_online = true; update profiles p set name = initcap(split_part(u.email, '@', 1)) || ' Teste' from auth.users u where u.id = p.id");
   const browser = B = await chromium.launch(), ana = await open(browser, 'ana@exemplo.com', { deviceScaleFactor: 2 });
 

@@ -1054,7 +1054,7 @@ function rCfg() {
   const isMod = ME.role === 'mod' || ME.role === 'admin';
   const S = [
     ['Sua conta', [['user', 'Editar perfil', '', '#editar'], ['key', 'Senha e segurança', '', '#senha']]],
-    ['Como você usa', [['bookmark', 'Salvos', '', 'saved'], ['users', 'Buscar estudantes', '', '#buscar']]],
+    ['Como você usa', [['bookmark', 'Salvos', '', 'saved'], ['users', 'Buscar estudantes', '', '#buscar'], ['trophy', 'Aparecer no ranking do quiz', '', 'jgVis']]],
     ['Materiais de estudo', [['bag', 'Minhas compras', NEWS.shop_released ? 'Novo' : '', '#loja/compras'], ['star', 'Minhas vendas', NEWS.shop_orders ? `${NEWS.shop_orders} ${NEWS.shop_orders === 1 ? 'pedido' : 'pedidos'}` : NEWS.shop_sold ? `${NEWS.shop_sold} ${NEWS.shop_sold === 1 ? 'venda nova' : 'vendas novas'}` : '', '#loja/vendas'], ['wallet', 'Saldo e saques', NEWS.wallet_news ? 'Novo' : '', '#carteira'], ['plusq', 'Anunciar material', '', '#anunciar']]],
     ['Verificação', [['star', ME.verified ? 'Perfil verificado' : 'Pedir selo de verificado', ME.verified ? '✓' : ME.verify_status === 'pending' ? 'Em análise' : '', '#selo']]],
     ...(isMod ? [['Moderação', [['shield', 'Painel de moderação', ME.role === 'admin' ? 'Admin' : 'Moderador', '#admin']]]] : []),
@@ -1744,6 +1744,7 @@ document.addEventListener('click', e => {
   case 'pt': pfTab = b.dataset.k; rProf(location.hash.split('/')[1]); break;
   case 'pubQz': e.preventDefault(); if (nv.type !== 'quiz') { nv.type = 'quiz'; nv.file = null; nv.preview = ''; } go('novo'); break;
   case 'goQz': SCRL.delete('#quizzes'); go('quizzes'); break;
+  case 'jgVis': if (JG) JG.vis(); break;
   case 'saved': pfTab = 's'; $('#pfC').dataset.u = ''; go('perfil'); break;
   case 'share': { const u = BASE + '#perfil/' + (pfUser ? pfUser.id : ME.id); (navigator.share ? navigator.share({ url: u }) : copy(u, 'Link do perfil copiado')).catch(() => {}); break; }
   case 'saveProf': saveProf(); break;

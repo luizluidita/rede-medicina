@@ -22,6 +22,15 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Banco de perguntas: `quiz/prontos.json` (imagens e créditos na mesma pasta). Para acrescentar, siga o mesmo formato: `topic` é o tema (sem ele, fica em "Variadas"; um tema novo aparece sozinho na tela), `level` é `facil`, `media` ou `dificil`, o código tem no máximo 4 números e `sem`, o semestre (o mesmo para todo o tema); `npm test` confere todas. As publicadas nos últimos 30 dias não são sugeridas de novo enquanto houver outras.
 - Teste no navegador: `node supabase/test/local/e2e-quiz.js`, com o servidor local no ar.
 
+## Jogo de quiz (rodada sozinho e duelo)
+- Comunidade > Quizzes > cartão **Jogo de quiz**. O aluno joga 10 perguntas do banco (20 s cada) sozinho ou desafia um colega: se os dois estão na tela, começam juntos e cada um vê o progresso e os pontos do outro; se não, o outro joga em até 48 h e o aviso chega no sino.
+- Pontos: 1000 a 500 pela rapidez, mais 100 por acerto seguido (até 500). Pontos viram XP, níveis, medalhas, dias seguidos, ranking da semana (10 primeiras rodadas de cada dia) e ligas, que viram na segunda-feira.
+- As regras ficam no banco (seção "Jogo de quiz" do `schema.sql`): ele entrega uma pergunta por vez, conta o tempo e só mostra a certa depois da resposta. Telas: `jogo.js` e `jogo.css`.
+- **Para ligar num banco que já existe:** rode `supabase/jogo.sql` (tudo o que o jogo muda) **antes** de publicar os arquivos do site. Num banco novo: `schema.sql` e depois `jogo-perguntas.sql`. Sem isso, o cartão não aparece.
+- **Mais perguntas:** acrescente em `quiz/prontos.json`, rode `node supabase/gera-jogo.js` e depois só o `supabase/jogo-perguntas.sql` no Supabase. Um tema aparece com 5 perguntas ou mais.
+- Como `quiz/prontos.json` é público (o site usa em Publicar > Quiz), quem abrir esse arquivo acha as respostas.
+- Testes: `npm test` e `node supabase/test/local/e2e-jogo.js` e `node supabase/test/local/e2e-jogo-falhas.js` (podem rodar juntos, cada um com seu banco e porta), com o servidor local no ar (carregue também o `jogo-perguntas.sql` no banco local).
+
 ## Novo na v0.4: pagamento pelo app
 - O aluno paga ao app pelo **Mercado Pago** (Pix ou cartão); o acesso é liberado assim que o pagamento é confirmado.
 - O app fica com a **comissão** (20% por padrão) e o resto vira **saldo do vendedor**, "a liberar" por 7 dias (cobre estornos).

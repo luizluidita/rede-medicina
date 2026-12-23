@@ -69,6 +69,8 @@ bag:'M5 8h14l1 13H4zM9 8V7a3 3 0 0 1 6 0v1',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4
 play:'M4 5h16v14H4zM10 9l5 3-5 3z',cards:'M4 8h12v12H4zM8 8V4h12v12h-4',
 map:'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 9V4M12 20v-5M9 12H4M20 12h-5M6 6l3.8 3.8M18 18l-3.8-3.8',
 refresh:'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',pause:'M8 5v14M16 5v14',wallet:'M3 7h16v13H3zM3 7l12-4 2 4M15 13h4v3h-4z',card:'M3 6h18v12H3zM3 10h18M7 15h3',
+swords:'M5 3l12 12M14 18l4-4M16.5 16.5L20 20M19 3L7 15M6 14l4 4M7.5 16.5L4 20',flame:'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.5 2-4.5 0 1.5.7 2.5 2 3C9.5 9 10.5 6 12 3z',trophy:'M7 4h10v6a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 15v3M8 21h8M9 21a3 3 0 0 1 6 0',
+bolt:'M13 2L5 14h6l-1 8 8-12h-6z',sound:'M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6',mute:'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4',
 share:'M12 3v12M8 7l4-4 4 4M7 11H5v10h14V11h-2',
 eye:'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',wifi:'M3 3l18 18M5 12.5a10 10 0 0 1 3.4-2.2M2 8.8a15 15 0 0 1 4-2.6M10.7 5.1A15 15 0 0 1 22 8.8M15.5 10.3a10 10 0 0 1 3.5 2.2M8.5 16.4a5 5 0 0 1 7 0M12 20h.01'
 };
@@ -163,7 +165,7 @@ function paintNews() {
   $('#bdLoja').hidden = !shopN || (CUR === 'loja' && !d.shop_orders && !d.shop_released && !d.wallet_news && !d.shop_sold);
   const ak = d.ask_new || 0; // respostas novas: só na aba Veteranos, sem somar na barra de baixo
   document.querySelectorAll('[data-askn]').forEach(x => { x.hidden = !ak; x.textContent = ak > 9 ? '9+' : ak || ''; });
-  const z = d.quiz_open || 0, zb = $('#bdQz'); zb.hidden = !z || CUR === 'quizzes'; zb.textContent = z > 9 ? '9+' : z || '';
+  const z = (d.quiz_open || 0) + (d.duels || 0), zb = $('#bdQz'); zb.hidden = !z || CUR === 'quizzes'; zb.textContent = z > 9 ? '9+' : z || '';
   const pill = $('#newPill'); pill.hidden = !(d.feed_new > 0);
   if (d.feed_new > 0) pill.innerHTML = ic('up', 16) + (d.feed_new === 1 ? '1 publicação nova' : `${d.feed_new > 98 ? '99+' : d.feed_new} publicações novas`);
   document.title = (un ? `(${un}) ` : '') + 'M · Rede de estudantes de medicina';
@@ -498,6 +500,9 @@ async function rTurma(quiet) { // quiet: atualiza sem piscar a tela
 const tuLive = () => { if (ME && !document.hidden && CUR === 'turma' && tu !== 'top' && $('#tuL .st') && !$('#tuL').contains(document.activeElement)) rTurma(true); };
 setInterval(tuLive, 60000);
 
+// ---------- Jogo de quiz (jogo.js) ----------
+const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
+
 // ---------- Quizzes ----------
 let qzBusy = false, qzReq = 0;
 const qzRow = q => {
@@ -514,6 +519,7 @@ async function qzPages(k, min = 0) {
 }
 const qzShown = k => document.querySelectorAll(`#qzL [data-qz="${k}"] .mq`).length;
 async function rQuizzes(quiet) {
+  if (JG) JG.entry();
   const L = $('#qzL'), n = ++qzReq; if (!L.querySelector('.mq')) L.innerHTML = skel('row', 5);
   qzBusy = true;
   try {
@@ -1560,6 +1566,12 @@ function go(h, replace) {
 function back(fb) { if (HST.length > 1) history.back(); else go(fb || 'feed', true); }
 function onHash() {
   const h = location.hash || '#', prev = HST[HST.length - 1];
+  if (JG && JG.hold(h, prev)) { // no meio da partida: volta para ela, de qualquer distância, e pergunta antes de sair
+    history.pushState(null, '', prev);
+    const k = HST.length > 1 ? HST.lastIndexOf(h, HST.length - 2) : -1;
+    if (k < 0) HST.splice(HST.length - 1, 0, h); else { HST.length = k + 1; HST.push(prev); }
+    return;
+  }
   if (prev !== undefined) SCRL.set(prev, scrollY);
   if (HST.length > 1 && HST[HST.length - 2] === h) { HST.pop(); DIR = 'back'; }
   else if (prev !== h) { HST.push(h); if (HST.length > 40) HST.shift(); DIR = 'fwd'; }
@@ -1567,18 +1579,21 @@ function onHash() {
   route();
 }
 // Telas de dentro acendem o item do menu a que pertencem.
-const NAVUP = { ranking: 'turma', quizzes: 'turma', veteranos: 'turma', conversa: 'chat', material: 'loja', anunciar: 'loja', carteira: 'loja', pagamento: 'loja', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
+const NAVUP = { ranking: 'turma', quizzes: 'turma', jogo: 'turma', veteranos: 'turma', conversa: 'chat', material: 'loja', anunciar: 'loja', carteira: 'loja', pagamento: 'loja', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
 function route() {
   let [h, arg] = (location.hash.slice(1) || '').split('/');
   if (h === 'rede') h = '';
+  if (h === 'jogo' && arg) h = 'partida'; // #jogo/12 = partida; #jogo = início do jogo
+  else if (h === 'partida') h = 'jogo';
   if (NOBOOT) h = 'rede';
-  else if (!ME && !PUBLIC.includes(h)) { if (arg && ['post', 'perfil', 'material'].includes(h)) ssSet('m_want', h + '/' + arg); h = 'inicio'; }
+  else if (!ME && !PUBLIC.includes(h)) { if (arg && ['post', 'perfil', 'material', 'partida'].includes(h)) ssSet('m_want', (h === 'partida' ? 'jogo' : h) + '/' + arg); h = 'inicio'; }
   if (ME && (PUBLIC.includes(h) || !h)) h = 'feed';
   if (ME && ME.needs_terms) h = 'aceite';
   if (ME && window.M_RECOVERY) h = 'senha';
   if (!document.getElementById('s-' + h)) h = ME ? 'feed' : 'inicio';
   if (!HST.length) HST.push(location.hash || '#');
   if (h !== 'conversa') { stopConv(); cv = null; }
+  if (JG && h !== 'partida') JG.stop();
   CUR = h; document.documentElement.classList.toggle('ptr', h === 'feed'); // no Início quem atualiza é o app, não o navegador
   document.querySelectorAll('.scr').forEach(s => {
     const on = s.id === 's-' + h;
@@ -1593,7 +1608,7 @@ function route() {
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; if (h === 'quizzes') $('#fab').dataset.a = 'pubQz'; else if (h === 'veteranos') $('#fab').dataset.a = 'pubAsk'; else delete $('#fab').dataset.a; }
   document.body.classList.toggle('fabon', !!f); document.body.classList.toggle('cmpin', h === 'feed'); // no topo do Início a caixa já faz esse papel
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), partida: () => JG && JG.play(+arg), veteranos: rVet, buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovoIn, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
@@ -1618,7 +1633,7 @@ async function ping() {
     if (SEEN.feed === null && d.feed_top !== undefined) SEEN.feed = d.feed_top;
     if (SEEN.shop === null && d.shop_top !== undefined) SEEN.shop = d.shop_top;
     saveSeen();
-    const before = NEWS.unread || 0, ask0 = NEWS.ask_new || 0, nt0 = NEWS.notices || 0; NEWS = d; paintNews();
+    const before = NEWS.unread || 0, ask0 = NEWS.ask_new || 0, nt0 = NEWS.notices || 0; NEWS = d; paintNews(); if (JG) JG.ping(d);
     if (d.unread !== before && (CUR === 'chat' || CUR === 'conversa' && WIDE.matches)) rChats(CUR !== 'chat');
     if (CUR === 'avisos' && d.notices > nt0) rAvisos();
     if (CUR === 'veteranos' && d.ask_new > ask0) rVet(); // chegou resposta com a lista na tela
@@ -1661,7 +1676,7 @@ const reboot = () => { if (navigator.onLine === false) boot(); else location.rel
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; qzReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); vtReq++; vt = 'all'; vtLast = $('#vq').value = $('#vtL').innerHTML = ''; tu = 'online'; rk = 'week'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#qzL').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
-  avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
+  if (JG) JG.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; sideOk = false; $('#sdOl').hidden = $('#sdHot').hidden = true; $('#olS3').innerHTML = $('#sdHotL').innerHTML = ''; document.body.classList.remove('desk'); $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; adReq++; auReq++; recOff(); ssSet('m_want', null);
   ['#wlC', '#mtC', '#mtB', '#msgs', '#cvH', '#cvO', '#admC'].forEach(x => { $(x).innerHTML = ''; });

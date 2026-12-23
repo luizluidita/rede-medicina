@@ -16,6 +16,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="tema.js"></script>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="jogo.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><clipPath id="avc"><circle cx="20" cy="20" r="20"/></clipPath></defs></svg>
@@ -101,7 +102,20 @@
 <section class="scr" id="s-quizzes" hidden>
   <div class="top"><h2>Comunidade</h2><a class="ib" href="#buscar" aria-label="Buscar estudantes" data-i="search"></a></div>
   <div class="sg sg4"><a href="#turma">Estudantes</a><a href="#ranking">Mais úteis</a><a href="#quizzes" class="on" aria-current="page">Quizzes</a><a href="#veteranos">Veteranos<i class="un" data-askn hidden></i></a></div>
+  <div id="jgE"></div>
   <div id="qzL"></div>
+</section>
+
+<section class="scr" id="s-jogo" hidden>
+  <div class="top"><a class="ib" href="#quizzes" data-a="back" aria-label="Voltar" data-i="back"></a><h2>Jogo de quiz</h2><button class="ib" data-j="som" id="jgSom" aria-label="Som"></button></div>
+  <div id="jgH"></div>
+</section>
+
+<section class="scr jgp" id="s-partida" hidden aria-label="Partida de quiz">
+  <div class="jg-bg" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <div class="jg-in" id="jgP"></div>
+  <div class="sr" id="jgLive" role="status" aria-live="polite"></div>
+  <div class="jg-fx" id="jgFx" aria-hidden="true"></div>
 </section>
 
 <section class="scr" id="s-veteranos" hidden>
@@ -260,6 +274,7 @@
 <script src="config.js"></script>
 <script src="backend.js"></script>
 <script src="atualizar.js"></script>
+<script src="jogo.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

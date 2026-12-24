@@ -67,10 +67,10 @@ const own = async pg => { await pg.waitForSelector('#toast:has-text("Publicado")
   await write({ kind: 'vf', q: 'O coração tem quatro câmaras.', k: 0, anon: true }); await sofia.waitForSelector(first + ' >> .anav'); await see(); assert.strictEqual(await diego.locator(first).locator('.po').count(), 2); await shot(diego, '10-vf-anonimo');
   // Quiz respondido não volta atrás quando uma reação falha ou chega atrasada; ranking mostra só a primeira pista
   await reply(diego, 0); await diego.waitForSelector(first + ' >> .qz-r'); await diego.setViewportSize({ width: 320, height: 640 }); await shot(diego, '13-vf-respondido'); await diego.setViewportSize({ width: 390, height: 844 }); await endIn(-1); await see(); await diego.waitForSelector(first + ' >> .po.ok');
-  await diego.route(/__rpc\/toggle_fofoca/, async r => { await new Promise(x => setTimeout(x, 800)); await r.abort(); });
+  await diego.route(/__rpc\/react/, async r => { await new Promise(x => setTimeout(x, 800)); await r.abort(); });
   const pid = '#p' + photo; await diego.goto(URL + '#post/' + photo); await diego.waitForSelector('#postC ' + pid + ' .ph-img');
-  await diego.locator(pid + ' [data-a="fo"]').click(); await reply(diego, 0); await diego.waitForSelector(pid + ' .qz-r'); await diego.waitForTimeout(1200);
-  assert.strictEqual(await diego.locator(pid + ' .qz-r').count(), 1); await diego.unroute(/__rpc\/toggle_fofoca/);
+  await diego.locator(pid + ' [data-a="up"]').click(); await reply(diego, 0); await diego.waitForSelector(pid + ' .qz-r'); await diego.waitForTimeout(1200);
+  assert.strictEqual(await diego.locator(pid + ' .qz-r').count(), 1); await diego.unroute(/__rpc\/react/);
   await diego.goto(URL + '#ranking'); const rk = diego.locator('#rkL li:has-text("Quem sou eu?")').first(); await rk.waitFor(); rk.t = await rk.textContent();
   assert.ok(!(rk.t || '').includes('Fico no tórax')); await diego.goto(URL + '#feed');
   // Modelo trocado e trazido de volta mantém a resposta marcada; banco sem o quiz não publica pela metade

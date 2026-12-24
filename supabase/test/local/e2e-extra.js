@@ -59,9 +59,9 @@ const shot = async (pg, n) => { await pg.waitForTimeout(450); await pg.screensho
   await sofia.waitForSelector('#feedL .post:has-text("Foto do resumo") [data-a="cmt"].off');
   await sofia.locator('#feedL .post:has-text("Foto do resumo") [data-a="more"]').click(); await sofia.click('#sheet [data-a="delPost"]'); await sofia.click('#sheet [data-a="delPostOk"]');
   await sofia.waitForFunction(() => !/Foto do resumo/.test(document.querySelector('#feedL').textContent));
-  S('fofoca otimista');
-  const fo = sofia.locator('#feedL .post [data-a="fo"][aria-pressed="false"]').first(); await fo.click();
-  await sofia.waitForSelector('#toast:has-text("Fofoca")');
+  S('reação otimista');
+  const up = sofia.locator('#feedL .post [data-a="up"][aria-pressed="false"]').first(), upId = await up.getAttribute('data-id'); await up.click();
+  await sofia.waitForSelector(`#p${upId} [data-a="up"][aria-pressed="true"]`);
   S('monitoria: pedir, recusar, pedir de novo, confirmar');
   await sofia.click('#nav a[data-n="estudar"]'); await sofia.click('#s-quizzes [data-est] [data-k="x"]'); await sofia.click('#shC [data-k="monitoria"]'); await sofia.waitForFunction(() => document.querySelectorAll('#shG .lc').length === 1);
   await sofia.click('#shG .lc'); await sofia.waitForSelector('#mtB [data-a="buy"]:has-text("Quero agendar")');

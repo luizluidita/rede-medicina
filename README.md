@@ -5,7 +5,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 ## O que já funciona
 - Conta: cadastro com e-mail e senha (18+ e aceite dos Termos), login, sair, **esqueci minha senha**, trocar senha, login com Google (opcional).
-- Feed único: texto, foto, arquivo (PDF, Word, PowerPoint, Excel), enquete e quiz; publicar anônimo (escolhendo mostrar ou não a faculdade); Gostei / Não gostei; Fofoca; comentários abertos ou travados (anônimo começa travado; o autor anônimo comenta como "Autor (anônimo)"); salvar; copiar link; apagar; denunciar.
+- Feed único: texto, foto, arquivo (PDF, Word, PowerPoint, Excel), enquete e quiz; publicar anônimo (escolhendo mostrar ou não a faculdade); Gostei / Não gostei; comentários abertos ou travados (anônimo começa travado; o autor anônimo comenta como "Autor (anônimo)"); salvar; copiar link; apagar; denunciar.
 - Comunidade > Estudantes: online agora, vistos recentemente, busca. Quem esconde o status não vê o dos outros.
 - Comunidade > Destaques: publicações mais úteis (semana, mês, sempre) e estudantes com mais Gostei na semana.
 - Estudar: Praticar (jogos e provas), Materiais, Compras e Vendas. Praticar é o que se responde no app; Materiais é o que os alunos vendem.
@@ -72,7 +72,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 ## Novo na v0.3
 - **Materiais de estudo (loja):** o aluno anuncia resumo, mapa mental, questões comentadas, flashcards, aula gravada ou monitoria, com preço em reais (guardado em centavos), prévia (capa e trecho) e o arquivo ou link. Pode anunciar com o nome ou anônimo. A compra abre uma conversa com o vendedor para combinar o pagamento; o vendedor libera o acesso; o comprador avalia (1 a 5 estrelas) e o vendedor ganha reputação. A compra só é vista pelo comprador e pelo vendedor. Denúncia, ocultação automática e moderação também na loja.
 - **Ponto de novidades:** bolinha em Início (posts novos), em Estudar (anúncios novos), número em Estudar (duelos, pedidos, vendas e acessos liberados) e número em Mensagens. No feed aparece o aviso "1 publicação nova".
-- **Fluidez:** barra inferior com nomes, botão Publicar/Anunciar, transições entre telas, Gostei/Fofoca/enquete respondem na hora, mensagem aparece na hora ao enviar, carregamento em esqueleto, erro com "Tentar de novo", rolagem mantida ao voltar, foto ampliada, aviso sem internet, carregar mais automático.
+- **Fluidez:** barra inferior com nomes, botão Publicar/Anunciar, transições entre telas, Gostei/enquete respondem na hora, mensagem aparece na hora ao enviar, carregamento em esqueleto, erro com "Tentar de novo", rolagem mantida ao voltar, foto ampliada, aviso sem internet, carregar mais automático.
 - **Pagamento dentro do app (feito na v0.4):** a tabela `orders` já tem `payment_method`, `payment_ref`, `payment_status` e `fee_amount`; a função `_release_order` é a que o retorno do gateway (Mercado Pago) chama. A comissão fica em `settings.shop_fee_percent`.
 
 ## Como atualizar um site que já está no ar

@@ -49,7 +49,7 @@ const I = {
 home:'M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',plus:'M12 5v14M5 12h14',plusq:'M4 4h16v16H4zM12 8v8M8 12h8',
 chat:'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z',user:'M20 21a8 8 0 0 0-16 0M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
 up:'M7 10v11H3V10zM7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18 21H7',
-fofoca:'M3 10v4l11 5V5zM14 8h2a4 4 0 0 1 0 8h-2M6 15.5l1.5 4.5h3l-1-3.6',lockc:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
+lockc:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
 send:'M22 2L11 13M22 2l-7 20-4-9-9-4z',more:'M5 12h.01M12 12h.01M19 12h.01',flag:'M4 22V4M4 4h13l-2 4 2 4H4',
 clip:'M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7',
 image:'M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 5M15.5 9.5h.01',poll:'M5 20V10M12 20V4M19 20v-7',
@@ -277,11 +277,9 @@ function actsH(q) {
   const lock = !q.comments_open;
   return `<button class="ac ${q.my === 1 ? 'on' : ''}" data-a="up" data-id="${q.id}" aria-label="Gostei" aria-pressed="${q.my === 1}">${ic('up', 20)}${some(q.up)}</button>`
   + `<button class="ac dn ${q.my === -1 ? 'on' : ''}" data-a="dn" data-id="${q.id}" aria-label="Não gostei" aria-pressed="${q.my === -1}">${ic('down', 20)}${some(q.dn)}</button>`
-  + `<button class="ac fo ${q.my_fofoca ? 'on' : ''}" data-a="fo" data-id="${q.id}" aria-label="Marcar como fofoca" aria-pressed="${q.my_fofoca}">${ic('fofoca', 16)}Fofoca${q.fofoca ? ' ' + fmt(q.fofoca) : ''}</button>`
   + `<button class="ac ${lock ? 'off' : ''}" data-a="cmt" data-id="${q.id}" aria-label="Comentários">${ic(lock ? 'lockc' : 'chat', 20)}${lock ? '' : some(q.comment_count)}</button>`
   + `<button class="ac ${q.anon || q.mine ? 'off' : ''}" data-a="msg" data-id="${q.id}" aria-label="Enviar mensagem ao autor">${ic('send', 20)}</button>`;
 }
-const fofH = q => q.fofoca > 0 ? `<span class="fof">${ic('fofoca', 14)}Fofoca</span>` : '';
 function postH(q, feed) { // feed: no Início, com o quiz resumido
   PC.set(q.id, q);
   if (q.hidden) return `<article class="post hid" id="p${q.id}">${ic('eyeoff')}<div><b>Publicação ocultada</b><p>${q.hidden_reason === 'auto' ? 'Ocultada automaticamente após várias denúncias. A moderação está revisando.' : 'Ocultada pela moderação.'}</p></div></article>`;
@@ -293,7 +291,7 @@ function postH(q, feed) { // feed: no Início, com o quiz resumido
   if (q.type === 'poll' && q.poll) m += pollH(q);
   if (Z) m += feed ? quizC(q) : quizH(q);
   const tx = Z && Z.kind === 'pistas' ? feed ? lines(q.text)[0] : '' : q.text;
-  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}<span class="fofw">${fofH(q)}</span></div><div class="ps">${w.sub} <a href="#post/${q.id}" style="color:inherit;text-decoration:none;white-space:nowrap">· ${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${Z && !feed ? qzTag(Z.kind, Z.level) : ''}${tx ? `<div class="pt">${esc(tx)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
+  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}</div><div class="ps">${w.sub} <a href="#post/${q.id}" style="color:inherit;text-decoration:none;white-space:nowrap">· ${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${Z && !feed ? qzTag(Z.kind, Z.level) : ''}${tx ? `<div class="pt">${esc(tx)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
 }
 const inFeed = el => !!el.closest('#feedL'), feedH = q => postH(q, true);
 const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q, inFeed(el)); }); };
@@ -301,10 +299,10 @@ const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).fo
 function reActs(q, pop) {
   PC.set(q.id, q); document.querySelectorAll(`[data-hr="${q.id}"] .upn`).forEach(x => { x.outerHTML = upN(q); });
   document.querySelectorAll('#p' + q.id).forEach(el => {
-    const a = el.querySelector('.acts'), f = el.querySelector('.fofw'), pl = el.querySelector('.poll'), qz = el.querySelector('.qz');
+    const a = el.querySelector('.acts'), pl = el.querySelector('.poll'), qz = el.querySelector('.qz');
     if (!a || q.hidden) { el.outerHTML = postH(q, inFeed(el)); return; }
     const fe = document.activeElement, fk = el.contains(fe) && fe.dataset.a ? fe.dataset : null; // o teclado continua de onde estava
-    a.innerHTML = actsH(q); if (f) f.innerHTML = fofH(q);
+    a.innerHTML = actsH(q);
     if (pl && q.poll) pl.outerHTML = pollH(q);
     if (qz && q.quiz) qz.outerHTML = inFeed(el) ? quizC(q) : quizH(q);
     const b = pop && a.querySelector(`[data-a="${pop}"]`); if (b) b.classList.add('pop');
@@ -331,7 +329,7 @@ async function optimistic(q, next, pop, call) {
   try {
     const real = keepQz(await p); s.ok = real; if (n !== s.n || !ME) return null;
     const cur = PC.get(q.id) || real;
-    const same = ['up', 'dn', 'my', 'fofoca', 'my_fofoca'].every(k => real[k] === cur[k]) && JSON.stringify(real.poll) === JSON.stringify(cur.poll) && qzKey(real.quiz) === qzKey(cur.quiz);
+    const same = ['up', 'dn', 'my'].every(k => real[k] === cur[k]) && JSON.stringify(real.poll) === JSON.stringify(cur.poll) && qzKey(real.quiz) === qzKey(cur.quiz);
     if (same) PC.set(q.id, real); else reActs(real);
     return real;
   } catch (e) { if (n === s.n && ME) { reActs(keepQz(s.ok)); fail(e); } } finally { if (n === s.n) OPT.delete(q.id); }
@@ -1768,8 +1766,6 @@ document.addEventListener('click', e => {
   case 'up': case 'dn': { if (!q) break; const v = a === 'up' ? 1 : -1, nv2 = q.my === v ? 0 : v;
     const n = Object.assign({}, q, { my: nv2, up: q.up - (q.my === 1 ? 1 : 0) + (nv2 === 1 ? 1 : 0), dn: q.dn - (q.my === -1 ? 1 : 0) + (nv2 === -1 ? 1 : 0) });
     optimistic(q, n, nv2 ? a : '', () => api('POST', `/posts/${id}/react`, { value: nv2 })); break; }
-  case 'fo': { if (!q) break; const on = !q.my_fofoca, n = Object.assign({}, q, { my_fofoca: on, fofoca: q.fofoca + (on ? 1 : -1) });
-    optimistic(q, n, on ? 'fo' : '', () => api('POST', `/posts/${id}/fofoca`)).then(r => { if (r && r.my_fofoca) toast('Você marcou como Fofoca'); }); break; }
   case 'vote': { if (!q || !q.poll) break; const o = +b.dataset.o, P = q.poll; if (P.my_vote === o) break;
     const n = Object.assign({}, q, { poll: { my_vote: o, total: P.total + (P.my_vote === null ? 1 : 0), options: P.options.map(x => Object.assign({}, x, { votes: x.votes + (x.id === o ? 1 : 0) - (x.id === P.my_vote ? 1 : 0) })) } });
     optimistic(q, n, '', () => api('POST', `/posts/${id}/vote`, { option_id: o })); break; }

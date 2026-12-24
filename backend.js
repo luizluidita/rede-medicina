@@ -324,7 +324,6 @@ const routes = [
   ['POST', /^\/reval\/(\d+)\/finish$/, ([, id]) => rpc('reval_finish', { p_run: +id })],
   ['DELETE', /^\/posts\/(\d+)$/, ([, id]) => rpc('delete_post', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],
-  ['POST', /^\/posts\/(\d+)\/fofoca$/, async ([, id]) => fixPost(await rpc('toggle_fofoca', { p_id: +id }))],
   ['POST', /^\/posts\/(\d+)\/vote$/, async ([, id], b) => fixPost(await rpc('vote', { p_id: +id, p_option: b.option_id }))],
   ['POST', /^\/posts\/(\d+)\/save$/, async ([, id]) => fixPost(await rpc('toggle_save', { p_id: +id }))],
   ['POST', /^\/posts\/(\d+)\/comments-open$/, async ([, id], b) => fixPost(await rpc('set_comments_open', { p_id: +id, p_open: !!b.open }))],

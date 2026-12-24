@@ -54,6 +54,7 @@ send:'M22 2L11 13M22 2l-7 20-4-9-9-4z',more:'M5 12h.01M12 12h.01M19 12h.01',flag
 clip:'M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7',
 image:'M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 5M15.5 9.5h.01',poll:'M5 20V10M12 20V4M19 20v-7',
 file:'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6',text:'M4 6h16M4 12h16M4 18h10',back:'M15 18l-6-6 6-6',
+mic:'M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zM5 11a7 7 0 0 0 14 0M12 18v3',playf:'M8 5l11 7-11 7z',pausef:'M8 5h3v14H8zM14 5h3v14h-3z',
 timer:'M12 8v5l3 2M12 22a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 2h6',lock:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
 shield:'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
 eyeoff:'M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.2 3.8M6.6 6.6C3.8 8.4 2 12 2 12s4 6 10 6a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2',
@@ -653,7 +654,9 @@ async function rConv(id) {
     cv = c; drawConvHead(); trayClear(t => t === 'c' + id);
     $('#msgs').innerHTML = ''; cvLast = 0; cvDay = '';
     await pollConv(true);
-    if (n === cvReq) cvPoll = setInterval(() => pollConv(false), 3000);
+    if (n !== cvReq) return;
+    VFAIL.forEach((f, tid) => { if (f.conv === cv.id) { $('#msgs').insertAdjacentHTML('beforeend', vFailH(tid, f.file)); toBottom(); } });
+    cvPoll = setInterval(() => pollConv(false), 3000);
   } catch (e) { if (n !== cvReq) return; $('#cbar').hidden = true; $('#msgs').innerHTML = !/não encontrad/.test(e.message) ? errH(e) : empty('Conversa indisponível', esc(e.message), 'chat', '<a class="btn gh sm" href="#chat">Ver conversas</a>'); }
 }
 function drawConvHead() {
@@ -670,7 +673,7 @@ function orderBar(o) {
     : `<button class="btn gh sm" data-a="oAct" data-k="cancel" data-id="${o.id}">Cancelar pedido</button>`}</div></div>`;
 }
 async function refreshConv() { if (!cv) return; try { const c = await api('GET', '/conversations/' + cv.id); if (cv && cv.id === c.id) { cv = c; drawConvHead(); } } catch { /* tenta no próximo ciclo */ } }
-function stopConv() { cvReq++; if (cvPoll) clearInterval(cvPoll); cvPoll = null; }
+function stopConv() { cvReq++; vEnd(false); vStop(); if (cvPoll) clearInterval(cvPoll); cvPoll = null; }
 const dayOf = ts => { const d = new Date(ts), t = new Date(), y = new Date(Date.now() - 86400000); return d.toDateString() === t.toDateString() ? 'Hoje' : d.toDateString() === y.toDateString() ? 'Ontem' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' }); };
 function msgsH(list) {
   return list.map(m => { const d = dayOf(m.created_at); let h = ''; if (d !== cvDay) { cvDay = d; h = `<div class="day">${d}</div>`; } return h + msgH(m); }).join('');
@@ -708,24 +711,26 @@ function msgH(m) {
   if (m.kind === 'sys') return `<div class="sys" data-m="${m.id}">${ic(/pedido|acesso|monitoria|anúncio/i.test(m.text) ? 'bag' : 'timer', 16)}<span>${esc(m.text)}</span></div>`;
   let c = '';
   if (m.file && m.file.image) c = `<button class="zoom" data-a="zoom" data-src="${esc(m.file.url)}" aria-label="Ampliar foto"><img src="${esc(m.file.url)}" alt="Foto enviada" loading="lazy"></button>`;
-  else if (m.file) c = fileH(m.file);
+  else if (m.file) { const s = vLen(m.file); c = s == null ? fileH(m.file) : voiceH(m, s); }
   if (m.text) c += `<span class="mx">${esc(m.text)}</span>`;
   return `<div class="msg ${m.mine ? 'me' : ''}" data-m="${m.id}"${m.mine ? ` data-a="mMenu" data-id="${m.id}" tabindex="0" role="button" aria-label="Opções da mensagem"` : ''}>${c}<span class="mt">${m.timer ? ic('timer', 12) : ''}${hhmm(m.created_at)}</span></div>`;
 }
 let tmpN = 0;
-async function sendMsg(text, file) {
+async function sendMsg(text, file) { // áudio gravado também passa por aqui
   if (!cv) return;
   const id = cv.id, tid = 'tmp' + (++tmpN), who = ME.id;
+  const vs = file ? vLen(file) : null; // duração, se for áudio
   const fd = new FormData(); fd.append('text', text || ''); if (file) fd.append('file', file);
   // Aparece na hora, com aparência de "enviando", e é trocada pela mensagem real.
   const st = $('#msgs .start'); if (st) st.remove();
-  $('#msgs').insertAdjacentHTML('beforeend', `<div class="msg me pend" id="${tid}">${file ? `<span class="mx">${ic(file.type.startsWith('image/') ? 'image' : 'file', 16)} Enviando ${esc(file.name)}…</span>` : `<span class="mx">${esc(text)}</span>`}<span class="mt">enviando…</span></div>`);
+  $('#msgs').insertAdjacentHTML('beforeend', `<div class="msg me pend" id="${tid}">${vs != null ? `<span class="mx">${ic('mic', 16)} Áudio de ${mmss(vs)}</span>` : file ? `<span class="mx">${ic(file.type.startsWith('image/') ? 'image' : 'file', 16)} Enviando ${esc(file.name)}…</span>` : `<span class="mx">${esc(text)}</span>`}<span class="mt">enviando…</span></div>`);
   toBottom();
   try {
     const m = await api('POST', `/conversations/${id}/messages`, fd);
     const el = document.getElementById(tid); if (el) el.dataset.sent = m.id; if (cv && cv.id === id) pollConv(false); // sai quando a consulta trouxer a de verdade
   } catch (e) {
-    const el = document.getElementById(tid); if (el) el.remove();
+    const el = document.getElementById(tid);
+    if (vs != null && ME && ME.id === who) { VFAIL.set(tid, { conv: id, file }); if (el) el.outerHTML = vFailH(tid, file); else if (cv && cv.id === id) $('#msgs').insertAdjacentHTML('beforeend', vFailH(tid, file)); } else if (el) el.remove();
     if (text && ME && ME.id === who) { // volta para o campo daquela conversa, na frente do que já foi digitado depois
       const k = String(id), here = cinOf === k, old = here ? $('#cin').value : DRF.get(k) || '', t = old ? text + ' ' + old : text;
       if (here) $('#cin').value = t; else DRF.set(k, t);
@@ -733,6 +738,130 @@ async function sendMsg(text, file) {
     fail(e);
   }
 }
+// ---------- Áudio no chat ----------
+// Segurar o microfone grava, soltar envia, arrastar para o lado cancela. A duração vai no nome do arquivo
+// (audio-12.m4a = 12 segundos), para aparecer na conversa sem baixar o áudio.
+const VMAX = 300, VMIN = 700, VEXT = { 'audio/mp4': 'm4a', 'audio/webm': 'webm', 'audio/ogg': 'ogg' }; // máximo em segundos, mínimo em ms
+const vCan = !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+// AAC em MP4 primeiro: é o que toca também nos iPhones mais antigos.
+const vType = () => ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+const vLen = f => { const m = /^audio\//.test(f.mime || f.type || '') && /^audio-(\d+)\.\w+$/.exec(f.name || ''); return m ? +m[1] : null; };
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+let vr = null; // gravação em andamento
+async function vStart(hands) {
+  if (vr) return;
+  if (!cv) { toast('Espere a conversa carregar.'); return; }
+  const v = vr = { hands, conv: cv.id, up: false, off: false, ms: 0 };
+  vStop();
+  const t0 = Date.now();
+  let known = false; // o celular já tinha liberado o microfone antes deste toque
+  try {
+    try { known = (await navigator.permissions.query({ name: 'microphone' })).state === 'granted'; } catch { /* navegador antigo */ }
+    v.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    if (vr === v) vr = null;
+    if (!v.off) toast(e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'Microfone bloqueado. Libere o microfone para este site nas permissões do navegador.' : e.name === 'NotFoundError' ? 'Nenhum microfone encontrado.' : 'Não foi possível usar o microfone. Feche outros apps que estejam usando e tente de novo.');
+    return;
+  }
+  const asked = !known && Date.now() - t0 > 800; // respondeu à pergunta de permissão: o dedo já não está no botão
+  if (v.off || v.up || asked && !hands) {
+    vFree(v); if (!v.off) toast(asked ? 'Microfone liberado. Agora segure para gravar.' : 'Segure para gravar e solte para enviar.');
+    return;
+  }
+  try {
+    const type = vType(), o = { audioBitsPerSecond: /mp4a/.test(type) ? 96000 : 32000 }; if (type) o.mimeType = type;
+    const r = v.rec = new MediaRecorder(v.stream, o), parts = [];
+    r.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    r.onerror = () => vEnd(false, 'A gravação foi interrompida.');
+    r.onstop = () => {
+      vFree(v); if (!v.send || !cv || cv.id !== v.conv) return;
+      const mime = (r.mimeType || type).split(';')[0], ext = VEXT[mime], b = new Blob(parts, { type: mime });
+      if (!ext || !b.size) { toast('Não foi possível gravar o áudio neste navegador.'); return; }
+      sendMsg('', new File([b], `audio-${Math.max(1, Math.round(v.ms / 1000))}.${ext}`, { type: mime }));
+    };
+    v.stream.getAudioTracks()[0].onended = () => vEnd(false, 'A gravação foi interrompida.'); // ligação, fone desconectado
+    r.start(); v.t = Date.now();
+  } catch { vFree(v); toast('Não foi possível gravar o áudio neste navegador.'); return; }
+  if (navigator.vibrate) navigator.vibrate(15);
+  $('#vrec').hidden = false; $('#vrec').classList.toggle('hands', !!hands); $('#micB').classList.add('on'); $('#micB').setAttribute('aria-label', 'Enviar áudio');
+  $('#vrecH').textContent = hands ? 'Esc cancela' : '‹ Arraste para cancelar';
+  const tick = () => { const s = (Date.now() - v.t) / 1000; $('#vrecT').textContent = mmss(s); if (s >= VMAX) { vEnd(true); toast('O áudio chegou ao limite de 5 minutos.'); } };
+  tick(); v.iv = setInterval(tick, 200);
+}
+function vFree(v) {
+  clearInterval(v.iv); if (v.stream) v.stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); // apaga a luz do microfone
+  if (vr === v) vr = null;
+  $('#vrec').hidden = true; $('#vrec').style.removeProperty('--dx'); $('#micB').classList.remove('on'); $('#micB').setAttribute('aria-label', MICL);
+}
+function vEnd(send, msg) {
+  const v = vr; if (!v) return;
+  if (!v.rec) { if (send) v.up = true; else v.off = true; if (msg) toast(msg); return; } // ainda abrindo o microfone
+  if (v.done) return; v.done = true;
+  v.ms = Date.now() - v.t; v.send = send && v.ms >= VMIN;
+  if (send && !v.send) toast('Segure para gravar e solte para enviar.'); else if (msg) toast(msg);
+  if (v.rec.state !== 'inactive') v.rec.stop(); else vFree(v);
+}
+const MICL = 'Gravar áudio: segure para falar e solte para enviar';
+{
+  const b = $('#micB'); let x0 = 0;
+  if (vCan) { b.hidden = false; $('#cbar').classList.add('vo'); }
+  b.addEventListener('pointerdown', e => { if (e.button || vr) return; x0 = e.clientX; try { b.setPointerCapture(e.pointerId); } catch { /* segue sem captura */ } vStart(false); });
+  b.addEventListener('pointermove', e => {
+    if (!vr || vr.hands || vr.done) return; const dx = Math.min(0, e.clientX - x0);
+    $('#vrec').style.setProperty('--dx', Math.max(dx, -110) + 'px'); if (dx < -110) vEnd(false, 'Áudio cancelado');
+  });
+  b.addEventListener('pointerup', () => { if (vr && !vr.hands) vEnd(true); });
+  b.addEventListener('pointercancel', () => { if (vr && !vr.hands) vEnd(false, vr.rec ? 'A gravação foi interrompida.' : ''); });
+  b.addEventListener('contextmenu', e => e.preventDefault()); // segurar não abre o menu do celular
+  b.addEventListener('click', e => { if (e.detail) return; if (!vr) vStart(true); else if (vr.hands) vEnd(true); }); // teclado e leitor de tela: um toque começa, outro envia
+  addEventListener('keydown', e => { if (e.key === 'Escape' && vr) vEnd(false, 'Áudio cancelado'); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && vr && vr.rec) vEnd(false, 'A gravação foi interrompida.'); });
+}
+// Áudio que não foi enviado (internet caiu) fica na conversa, com "tentar de novo", até sair do app.
+const VFAIL = new Map(); // id provisório -> { conv, file }
+const vFailH = (tid, f) => `<div class="msg me pend vf" id="${tid}"><button data-a="vRetry" data-id="${tid}">${ic('refresh', 20)}<span><b>Áudio de ${mmss(vLen(f))} não enviado</b><small>Tentar de novo</small></span></button><button class="vx" data-a="vDrop" data-id="${tid}" aria-label="Descartar áudio">${ic('x', 18)}</button></div>`;
+
+// Tocar: um áudio por vez.
+const VA = new Audio(), VSP = [1, 1.5, 2]; let vaId = 0, vaTry = false, vaSp = 1;
+const vEl = () => vaId ? document.querySelector(`#msgs [data-v="${vaId}"]`) : null;
+const voiceH = (m, s) => `<div class="vm" data-v="${m.id}" data-src="${esc(m.file.url || '')}" data-s="${s}"><button class="vp" data-a="vPlay" data-id="${m.id}" aria-label="Ouvir áudio de ${mmss(s)}">${ic('playf', 22)}</button><input type="range" data-a="vNo" min="0" max="${s}" step="0.1" value="0" aria-label="Posição do áudio"><button class="vs" data-a="vSpeed" hidden aria-label="Velocidade">1x</button><em>${mmss(s)}</em></div>`;
+function vPaint() {
+  const el = vEl(); if (!el) { if (vaId) vStop(); return; } // a mensagem sumiu (apagada ou temporária)
+  const s = +el.dataset.s, on = !VA.paused, r = el.querySelector('input'), p = el.querySelector('.vp'), t = Math.min(VA.currentTime, s);
+  if (p.dataset.on !== String(on)) { p.dataset.on = on; p.innerHTML = ic(on ? 'pausef' : 'playf', 22); p.setAttribute('aria-label', on ? 'Pausar áudio' : 'Ouvir áudio de ' + mmss(s)); }
+  r.value = t; r.style.setProperty('--p', (s ? t / s * 100 : 0) + '%'); r.setAttribute('aria-valuetext', mmss(t));
+  el.querySelector('em').textContent = mmss(t || s);
+  const sp = el.querySelector('.vs'); sp.hidden = false; sp.textContent = String(vaSp).replace('.', ',') + 'x';
+}
+function vStop() {
+  const el = vEl(); vaId = 0; VA.pause();
+  if (el) { const p = el.querySelector('.vp'), r = el.querySelector('input'); p.innerHTML = ic('playf', 22); p.dataset.on = 'false'; p.setAttribute('aria-label', 'Ouvir áudio de ' + mmss(+el.dataset.s)); r.value = 0; r.style.setProperty('--p', '0%'); el.querySelector('em').textContent = mmss(+el.dataset.s); el.querySelector('.vs').hidden = true; }
+}
+const vGo = () => { VA.defaultPlaybackRate = VA.playbackRate = vaSp; VA.play().catch(() => { /* o aviso sai no evento "error" */ }); };
+function vPlay(id) {
+  if (vr) return;
+  if (vaId === id) { if (VA.paused) vGo(); else VA.pause(); return; }
+  vStop(); vaId = id; vaTry = false; const el = vEl(), at = +el.querySelector('input').value;
+  VA.src = el.dataset.src; if (at) VA.currentTime = at; vGo();
+}
+['play', 'pause', 'timeupdate'].forEach(k => VA.addEventListener(k, vPaint));
+VA.addEventListener('ended', vStop);
+VA.addEventListener('error', async () => {
+  const id = vaId, c = cv; if (!id) return;
+  const bad = () => { if (vaId === id) { vStop(); toast(navigator.onLine === false ? 'Sem internet para ouvir o áudio.' : 'Não foi possível tocar este áudio.'); } };
+  if (vaTry || !c) { bad(); return; }
+  vaTry = true; // o endereço do arquivo vale por 1 hora: pede outro e tenta mais uma vez
+  try {
+    const d = await api('GET', `/conversations/${c.id}/messages?after=${id - 1}`), m = d.messages.find(x => x.id === id), el = vEl();
+    if (vaId !== id || !el) return; if (!m || !m.file.url) { bad(); return; }
+    el.dataset.src = VA.src = m.file.url; vGo();
+  } catch { bad(); }
+});
+$('#msgs').addEventListener('input', e => {
+  const el = e.target.closest('.vm'); if (!el) return; const t = +e.target.value;
+  e.target.style.setProperty('--p', t / (+el.dataset.s || 1) * 100 + '%'); if (+el.dataset.v === vaId) VA.currentTime = t; else el.querySelector('em').textContent = mmss(t);
+});
+
 async function openChatWith(userId) {
   try { const r = await api('POST', '/conversations', { user_id: userId }); go('conversa/' + r.id); } catch (e) { fail(e); }
 }
@@ -1604,7 +1733,7 @@ function signedOut() {
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); tu = 'online'; rk = 'week'; rkT = 'p'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#rkU').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   if (JG) JG.reset(); if (CS) CS.reset(); if (RV) RV.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; sideOk = false; $('#sdOl').hidden = $('#sdHot').hidden = true; $('#olS3').innerHTML = $('#sdHotL').innerHTML = ''; document.body.classList.remove('desk'); $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
-  WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; window.M_FORGET(); adReq++; auReq++; recOff(); ssSet('m_want', null);
+  WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); vEnd(false); vStop(); VFAIL.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; window.M_FORGET(); adReq++; auReq++; recOff(); ssSet('m_want', null);
   ['#wlC', '#mtC', '#mtB', '#msgs', '#cvH', '#cvO', '#admC'].forEach(x => { $(x).innerHTML = ''; });
   clearInterval(pingT); HST.length = 0; SCRL.clear(); document.title = 'M · Rede de estudantes de medicina';
   try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch { /* sem selo */ }
@@ -1665,6 +1794,9 @@ document.addEventListener('click', e => {
   case 'feedNew': scrollTo({ top: 0, behavior: 'smooth' }); NEWS.feed_new = 0; paintNews(); rFeed(); break;
   case 'timer': if (!cv) break; sheet(`<h3>Mensagens temporárias</h3><p class="mut">As novas mensagens somem para as duas pessoas depois do tempo escolhido, contado a partir de quando forem vistas. Por segurança, uma cópia fica guardada no servidor (veja os Termos).</p>${TIMERS.map(([s, l]) => `<button class="rad" data-a="tset" data-v="${s}">${ic('timer')}${l}${cv.timer === s ? ic('check', 18) : ''}</button>`).join('')}`); break;
   case 'tset': act(async () => { await api('POST', `/conversations/${cv.id}/timer`, { seconds: +b.dataset.v }); close(); pollConv(false); }, b); break;
+  case 'vPlay': vPlay(id); break;
+  case 'vSpeed': vaSp = VSP[(VSP.indexOf(vaSp) + 1) % VSP.length]; VA.playbackRate = vaSp; vPaint(); break;
+  case 'vRetry': case 'vDrop': { const f = VFAIL.get(id), el = document.getElementById(id); VFAIL.delete(id); if (el) el.remove(); if (f && a === 'vRetry') sendMsg('', f.file); break; }
   case 'mMenu': if (e.target.closest('a')) break; sheet(`<h3>Mensagem</h3><button class="rad red" data-a="mDel" data-id="${id}">${ic('trash')}Apagar para todos</button><button class="rad" data-a="closeSheet">${ic('x')}Cancelar</button>`); break;
   case 'mDel': act(async () => { await api('DELETE', '/messages/' + id); close(); const el = document.querySelector(`[data-m="${id}"]`); if (el) el.remove(); toast('Mensagem apagada'); }, b); break;
   case 'ty': nv.type = b.dataset.k; nv.file = null; nv.preview = ''; rNovo(); break;

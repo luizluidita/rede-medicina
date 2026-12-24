@@ -982,7 +982,7 @@ begin
     out := out || jsonb_build_array(_conv_shop(c, me) || jsonb_build_object('id', c.id, 'other', _conv_other(c, me), 'timer', c.timer_seconds, 'last_at', c.last_at,
       'unread', (select count(*) from messages where conv_id = c.id and sender_id <> me.id and kind = 'msg' and read_at is null and deleted_at is null),
       'last', case when last.kind = 'sys' then lm->>'text' else (case when last.sender_id = me.id then 'Você: ' else '' end) ||
-        coalesce(nullif(lm->>'text', ''), case when last.file_mime like 'image/%' then 'Foto' else last.file_name end, '') end));
+        coalesce(nullif(lm->>'text', ''), case when last.file_mime like 'image/%' then 'Foto' when last.file_mime like 'audio/%' then 'Áudio' else last.file_name end, '') end));
   end loop;
   return out;
 end $$;
@@ -2080,7 +2080,7 @@ declare c conversations; me profiles;
 begin
   select * into c from conversations where id = new.conv_id;
   select * into me from profiles where id = case when c.a_id = new.sender_id then c.b_id else c.a_id end;
-  perform _push(me.id, _conv_other(c, me)->>'name', case when new.file_path is null then 'Enviou uma mensagem para você' when new.file_mime like 'image/%' then 'Enviou uma foto para você' else 'Enviou um arquivo para você' end,
+  perform _push(me.id, _conv_other(c, me)->>'name', case when new.file_path is null then 'Enviou uma mensagem para você' when new.file_mime like 'image/%' then 'Enviou uma foto para você' when new.file_mime like 'audio/%' then 'Enviou um áudio para você' else 'Enviou um arquivo para você' end,
     'conversa/' || c.id, 'c' || c.id);
   return null;
 exception when others then raise warning 'aviso: %', sqlerrm; return null;
@@ -3360,6 +3360,7 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
   ('avatars', 'avatars', true, 5242880, array['image/jpeg','image/png','image/webp'])
 on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 update storage.buckets set allowed_mime_types = (select allowed_mime_types from storage.buckets where id = 'posts') where id in ('chat', 'shop');
+update storage.buckets set allowed_mime_types = allowed_mime_types || array['audio/mp4','audio/webm','audio/ogg'] where id = 'chat'; -- áudio gravado na conversa
 
 drop policy if exists "m posts upload" on storage.objects;
 create policy "m posts upload" on storage.objects for insert to authenticated

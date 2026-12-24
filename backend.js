@@ -62,6 +62,7 @@ const EXT_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', txt: 'text/plain' };
+const VOICE_MIME = { m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg' }; // áudio gravado, só no chat
 const extOf = n => (String(n).split('.').pop() || '').toLowerCase();
 const rid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
@@ -93,7 +94,7 @@ async function cleanPhoto(file, mime, side, limit) {
 
 async function upload(bucket, folder, file, imagesOnly) {
   let ext = extOf(file.name);
-  let mime = EXT_MIME[ext];
+  let mime = EXT_MIME[ext] || (bucket === 'chat' && VOICE_MIME[ext]);
   if (!mime || (imagesOnly && !mime.startsWith('image/'))) throw new ApiError(imagesOnly ? 'Envie uma foto (JPG, PNG, WEBP ou GIF).' : 'Tipo de arquivo não aceito. Use foto, PDF, Word, PowerPoint ou Excel.');
   if (file.size > (C.maxFileMb || 20) * 1048576) throw new ApiError(`Arquivo grande demais. O limite é ${C.maxFileMb || 20} MB.`);
   if (mime.startsWith('image/')) {
@@ -323,7 +324,6 @@ const routes = [
   ['POST', /^\/reval\/(\d+)\/finish$/, ([, id]) => rpc('reval_finish', { p_run: +id })],
   ['DELETE', /^\/posts\/(\d+)$/, ([, id]) => rpc('delete_post', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],
-  ['POST', /^\/posts\/(\d+)\/fofoca$/, async ([, id]) => fixPost(await rpc('toggle_fofoca', { p_id: +id }))],
   ['POST', /^\/posts\/(\d+)\/vote$/, async ([, id], b) => fixPost(await rpc('vote', { p_id: +id, p_option: b.option_id }))],
   ['POST', /^\/posts\/(\d+)\/save$/, async ([, id]) => fixPost(await rpc('toggle_save', { p_id: +id }))],
   ['POST', /^\/posts\/(\d+)\/comments-open$/, async ([, id], b) => fixPost(await rpc('set_comments_open', { p_id: +id, p_open: !!b.open }))],

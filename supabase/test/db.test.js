@@ -276,6 +276,12 @@ test('chat: criptografado, temporárias somem para usuários mas ficam no backup
   await rejects(as(ana, 'send_message', c.id, '', { path: '999/x.png', name: 'x.png', mime: 'image/png', size: 1 }), /inválido/);
   const f = await as(ana, 'send_message', c.id, '', { path: c.id + '/x.png', name: 'x.png', mime: 'image/png', size: 10 });
   assert.strictEqual(f.file.image, true);
+  await as(ana, 'send_message', c.id, '', { path: c.id + '/a.m4a', name: 'audio-12.m4a', mime: 'audio/mp4', size: 10 });
+  assert.strictEqual((await as(bia, 'list_conversations'))[0].last, 'Áudio');
+  assert.strictEqual((await as(ana, 'list_conversations'))[0].last, 'Você: Áudio');
+  const mimes = async b => (await db.query('select allowed_mime_types m from storage.buckets where id = $1', [b])).rows[0].m;
+  assert.ok((await mimes('chat')).includes('audio/mp4') && (await mimes('chat')).includes('image/jpeg'));
+  assert.ok(!(await mimes('shop')).includes('audio/mp4') && !(await mimes('posts')).includes('audio/mp4'), 'áudio só no chat');
   await as(ana, 'delete_message', f.id);
   assert.ok(!(await as(bia, 'get_messages', c.id, 0)).visible.includes(f.id));
 });

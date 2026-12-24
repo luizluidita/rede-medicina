@@ -121,7 +121,12 @@ async function handle(req, res) {
     if (bucket === 'shop') ok = await asUser(who, 'select public.shop_can_read($1) as r', [name]).catch(() => false);
     if (bucket === 'chat') ok = await asUser(who, 'select public.is_participant($1) as r', [name.split('/')[0]]).catch(() => false);
     if (!f || !ok) { res.writeHead(ok ? 404 : 403); return res.end(ok ? 'não encontrado' : 'sem permissão'); }
-    res.writeHead(200, { 'content-type': f.type || 'application/octet-stream' });
+    const type = f.type || 'application/octet-stream', g = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''); // pedaços, como no Storage: sem isso o áudio não pula
+    if (g && +g[1] < f.data.length) {
+      const a = +g[1], z = Math.min(g[2] ? +g[2] : Infinity, f.data.length - 1);
+      res.writeHead(206, { 'content-type': type, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${z}/${f.data.length}`, 'content-length': z - a + 1 }); return res.end(f.data.subarray(a, z + 1));
+    }
+    res.writeHead(200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': f.data.length });
     return res.end(f.data);
   }
   let file = p === '/' ? '/index.html' : p;

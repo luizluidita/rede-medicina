@@ -6,7 +6,7 @@
 <title>M · Rede de estudantes de medicina</title>
 <meta name="description" content="Resumos, materiais de estudo, enquetes e conversas entre estudantes de medicina do Paraguai.">
 <meta name="theme-color" content="#7a3ff0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data: https://*.supabase.co; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="same-origin">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -182,6 +182,8 @@
     <label class="ib" aria-label="Enviar foto"><span data-i="image"></span><input type="file" id="cim" hidden accept="image/jpeg,image/png,image/webp,image/gif"></label>
     <input type="text" id="cin" placeholder="Mensagem" aria-label="Mensagem" autocomplete="off" maxlength="4000" enterkeyhint="send">
     <button class="send" type="submit" aria-label="Enviar" data-i="send"></button>
+    <button class="send mic" type="button" id="micB" aria-label="Gravar áudio: segure para falar e solte para enviar" data-i="mic" hidden></button>
+    <div class="vrec" id="vrec" hidden><i></i><b id="vrecT">0:00</b><span id="vrecH"></span></div>
   </form>
 </section>
 

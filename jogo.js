@@ -107,9 +107,10 @@ async function home() {
   somB(); const el = $('#jgH'); if (!H || !el.firstElementChild) el.innerHTML = skel('row', 5); else drawHome();
   try { if (await getHome()) { drawHome(); lateBuy().catch(() => mark(true)); } } catch (e) { if (!H) el.innerHTML = errH(e); else fail(e); }
 }
-const rkUser = r => `<a href="#perfil/${esc(r.user.id)}" class="jg-rk ${r.me ? 'me' : ''}"><b>${r.pos}</b>${av(r.user, 36)}<span><b>${r.me ? 'Você' : esc(r.user.name)}</b><small>Nível ${r.level}</small></span>${lgB(r.league)}<em>${num(r.xp)} XP</em></a>`;
+const facH = u => u.faculty ? `<span class="fx">${esc(u.faculty)}</span>` : ''; // como nas publicações; sem faculdade no perfil, nada aparece
+const rkUser = r => `<a href="#perfil/${esc(r.user.id)}" class="jg-rk ${r.me ? 'me' : ''}"><b>${r.pos}</b>${av(r.user, 36)}<span><b>${r.me ? 'Você' : esc(r.user.name)}</b><small>${facH(r.user)}<span>${r.user.faculty ? '· ' : ''}Nível ${r.level}</span></small></span>${lgB(r.league)}<em>${num(r.xp)} XP</em></a>`;
 function podH(l) { // 2º, 1º, 3º
-  return `<div class="jg-pod">${[1, 0, 2].map(i => { const r = l[i]; return r ? `<a href="#perfil/${esc(r.user.id)}" class="p${i + 1}" aria-label="${i + 1}º lugar: ${esc(r.user.name)}, ${num(r.xp)} XP"><span class="jg-pa">${av(r.user, i ? 56 : 70)}<i>${i + 1}</i></span><b>${r.me ? 'Você' : esc(first(r.user.name))}</b><small>${num(r.xp)} XP</small><u></u></a>` : `<span class="p${i + 1} no"><span class="jg-pa"><span class="jg-q">?</span></span><b>Vaga</b><small>jogue e entre</small><u></u></span>`; }).join('')}</div>`;
+  return `<div class="jg-pod">${[1, 0, 2].map(i => { const r = l[i]; return r ? `<a href="#perfil/${esc(r.user.id)}" class="p${i + 1}" aria-label="${i + 1}º lugar: ${esc(r.user.name)}${r.user.faculty ? `, ${esc(r.user.faculty)}` : ''}, ${num(r.xp)} XP"><span class="jg-pa">${av(r.user, i ? 56 : 70)}<i>${i + 1}</i></span><b>${r.me ? 'Você' : esc(first(r.user.name))}</b>${facH(r.user)}<small>${num(r.xp)} XP</small><u></u></a>` : `<span class="p${i + 1} no"><span class="jg-pa"><span class="jg-q">?</span></span><b>Vaga</b><small>jogue e entre</small><u></u></span>`; }).join('')}</div>`;
 }
 function rankH() {
   const l = rkT === 'all' ? H.rank : H.rank_lg, lg = H.me.league;

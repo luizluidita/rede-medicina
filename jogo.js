@@ -144,14 +144,20 @@ function wallH() {
 }
 const chestB = (c, n = 1) => `<button class="jg-cx" data-j="chest" data-id="${c.id}" data-k="${c.kind}">${chestI(58, 'shk')}<span><b>${n > 1 ? `Você tem ${n} baús para abrir` : c.kind === 'goal' ? 'Meta batida: baú ganho!' : 'Você ganhou um baú da sorte!'}</b><small>Toque para abrir</small></span></button>`;
 const META = 'um baú com 1 rodada extra e 1 ficha';
+// O que não cabe no resumo de Meus prêmios. Números iguais aos de _game_cfg (supabase/schema.sql).
+const RULES = [['Rodadas', 'as grátis de um dia não passam para o outro. As extras só são usadas depois delas.'],
+  ['Fichas', 'você guarda até 5. No duelo, elas chegam quando os dois terminam. Se o duelo não acontecer, a ficha gasta volta.'],
+  ['Baú da sorte', 'com 4 fichas ou mais, ou com 3 rodadas extras ou mais guardadas, a chance cai pela metade. Pódio é estar entre os 3 primeiros da semana, no geral ou na sua liga. São até 3 baús por semana.'],
+  ['Meta', 'vale com 80% de acertos ou mais, menos no Desafio Mestre. O prêmio vem em um baú. Se você já tiver 5 fichas, ganha 30 XP no lugar da ficha.']];
 const premH = () => {
   const w = wal(), c = w.chests.length, x = w.bonus + w.bought, own = k => !k || w.skins.includes(k);
   return `<h3>Meus prêmios</h3>${c ? chestB(w.chests[0], c) : ''}<div class="jg-hw">
-    <div>${ic('play', 22)}<span><b>Rodadas: ${w.free} de ${w.of} grátis hoje${x ? ` e ${pl(x, 'extra', 'extras')}` : ''}</b><small>As grátis voltam todo dia: 3 até o nível 3, 2 no nível 4 e 1 do 5 em diante. As extras ficam guardadas.</small></span></div>
-    <div>${ic('swords', 22)}<span><b>Fichas de desafio: ${w.fichas} de ${w.fichas_max}</b><small>Desafiar gasta 1. Terminar uma rodada ou duelo dá 1, e vencer dá mais 1.</small></span></div>
+    <div>${ic('play', 22)}<span><b>Rodadas: ${w.free} de ${w.of} grátis hoje${x ? ` e ${pl(x, 'extra', 'extras')}` : ''}</b><small>Você tem 3 grátis por dia. No nível 4 são 2, e do 5 em diante, 1. As extras não vencem.</small></span></div>
+    <div>${ic('swords', 22)}<span><b>Fichas de desafio: ${w.fichas} de ${w.fichas_max}</b><small>Cada desafio gasta 1. Termine uma rodada ou duelo para ganhar 1. Se vencer o duelo, ganha 2.</small></span></div>
     ${w.lives ? `<div>${shp(0, 22)}<span><b>${pl(w.lives, 'vida extra', 'vidas extras')}</b><small>Entra sozinha na próxima tentativa do Desafio Mestre.</small></span></div>` : ''}
-    <div>${chestI(24)}<span><b>Baús da sorte: ${w.week} de ${w.week_max} nesta semana</b><small>Quem aparece no ranking concorre na 1ª rodada grátis do dia. No pódio a chance dobra. Com 4 fichas ou 3 rodadas extras guardadas, cai pela metade.</small></span></div>
-    <div>${ic('check', 22)}<span><b>Meta da rodada extra${w.goal ? '' : ': feita hoje'}</b><small>Acerte 80% ou mais numa rodada extra e ganhe ${META}. Uma vez por dia.</small></span></div></div>
+    <div>${chestI(24)}<span><b>Baús da sorte: ${w.week} de ${w.week_max} nesta semana</b><small>Entre no ranking e jogue sua 1ª rodada grátis do dia para concorrer. No pódio, a chance dobra.</small></span></div>
+    <div>${ic('check', 22)}<span><b>Meta da rodada extra${w.goal ? '' : ': feita hoje'}</b><small>Acerte 80% em uma rodada extra e ganhe 1 rodada e 1 ficha. Vale 1 vez por dia.</small></span></div></div>
+    <details class="jg-rg"><summary>Ver regras completas</summary><ul>${RULES.map(([t, x]) => `<li><b>${t}:</b> ${x}</li>`).join('')}</ul></details>
     <p class="jg-lb" id="jgSkL">Cores da partida</p><div class="jg-sk" role="group" aria-labelledby="jgSkL">${SK.map(([k, n]) => `<button class="${w.skin === k ? 'on' : ''}" data-j="skin" data-k="${k}" ${own(k) ? '' : 'disabled'} aria-pressed="${w.skin === k}"><i class="sk-${k || 'n'}">${own(k) ? (w.skin === k ? ic('check', 20) : '') : ic('lock', 18)}</i>${n}</button>`).join('')}</div>
     <p class="jg-lb">O que pode sair no baú da sorte</p><div class="jg-pz">${w.prizes.map(([k, p]) => `<span>${PZ[k][1]()}<b>${PZ[k][0]}</b><em>${p}%</em></span>`).join('')}</div><p class="jg-nt">Se você já tem todos os temas ou 2 vidas, sai 1 rodada extra. Com 5 fichas, saem 30 XP. Baú não se compra.</p>${buyH()}`;
 };

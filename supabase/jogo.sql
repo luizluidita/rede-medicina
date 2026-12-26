@@ -189,7 +189,7 @@ begin
   end loop;
 end $$;
 alter table public.notices drop constraint if exists notices_kind_check;
-alter table public.notices add constraint notices_kind_check check (kind in ('comment','like','order','payout','seal','duel'));
+alter table public.notices add constraint notices_kind_check check (kind in ('comment','like','order','payout','seal','duel','mention'));
 
 -- Números do jogo, todos aqui. Para ajustar, mude e rode de novo (as telas falam em "cerca de" 20, 19 e 17 segundos: jogo.js).
 create or replace function public._game_cfg() returns jsonb language sql immutable as $$ select '{
@@ -1165,7 +1165,19 @@ create or replace function public._notice(n public.notices) returns jsonb langua
 declare p posts; o orders; l listings; po payouts; u profiles; c int; who text; txt text; sub text := ''; url text; pic text; ic text;
 begin
   if n.kind = 'duel' then return _notice_duel(n); end if;
-  if n.kind in ('comment','like') then
+  if n.kind = 'mention' then
+    select * into p from posts where id = n.ref and not removed and not hidden;
+    select count(distinct k.user_id) into c from comments k where k.post_id = p.id and not k.removed and k.user_id <> n.user_id and k.created_at >= n.since
+      and exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text);
+    if p.id is null or c = 0 then return null; end if;
+    select x.* into u from comments k join profiles x on x.id = k.user_id where k.post_id = p.id and not k.removed and k.user_id <> n.user_id and k.created_at >= n.since
+      and exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text) order by k.id desc limit 1;
+    who := u.name;
+    if p.anon and u.id = p.user_id then who := 'Autor (anônimo)'; u := null; end if; -- nem o nome, nem a foto
+    who := who || case when c = 2 then ' e mais 1 pessoa' when c > 2 then ' e mais ' || (c - 1) || ' pessoas' else '' end;
+    ic := 'chat'; url := 'post/' || p.id; sub := left(regexp_replace(p.text, '\s+', ' ', 'g'), 90);
+    txt := case when c = 1 then 'marcou você em um comentário' else 'marcaram você nos comentários' end;
+  elsif n.kind in ('comment','like') then
     select * into p from posts where id = n.ref and not removed and not hidden;
     if p.id is null then return null; end if;
     url := 'post/' || p.id; sub := left(regexp_replace(p.text, '\s+', ' ', 'g'), 90);

@@ -2,7 +2,7 @@
 // Plantão de Três (#trinca; nasceu como Trinca Vital, e o código guarda esse nome): juntar 3 peças do corpo humano, livre. Toda peça conta; ao encher a meta, vem a próxima fase, com outro tema.
 // Acabaram as jogadas: uma pergunta. Acertou, volta com mais jogadas; errou, é o fim da partida.
 // A pergunta vem do banco (supabase/trinca.sql), que só mostra a certa depois da resposta. Recorde, medalhas
-// e missões ficam no aparelho. O ranking é só deste jogo e não vale prêmio, porque a pontuação do navegador poderia ser falsificada. Temas, peças e textos: trinca-dados.js.
+// e missões ficam no aparelho. O jogo não tem ranking (decisão do dono do app: ranking é só do quiz). Temas, peças e textos: trinca-dados.js.
 
 // ---------- Regras (sem tela, para poder testar) ----------
 const TRINCA = (() => {
@@ -106,7 +106,7 @@ return { W, H, N, WORLDS, BACK, phase, themeOf, key, fact, runs, near, sw, tryMo
 if (typeof module !== 'undefined') module.exports = TRINCA;
 
 if (typeof window !== 'undefined') window.M_TRINCA = K => {
-const { $, esc, ic, av, api } = K, { W, H, N, WORLDS, BACK, phase, themeOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions } = TRINCA;
+const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, phase, themeOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions } = TRINCA;
 // Tema em jogo e suas peças
 let cw = 0;
 const T = () => WORLDS[cw], COL = t => T().col[t], low = (t, w = cw) => WORLDS[w].pieces[t], NAME = (t, w = cw) => { const n = low(t, w).slice(2); return n[0].toUpperCase() + n.slice(1); }; // "o coração" -> "Coração"
@@ -278,7 +278,7 @@ function fly(i, t, n) {
 }
 const PRAISE = ['', '', 'Boa!', 'Que reflexo!', 'Espetacular!', 'Lendário!'];
 
-function start(w = S.first) { run++; S.first = w; newDay(); save(); on = true; pts = 0; helps = 0; clean = 0; news = []; api('POST', '/trinca/start').catch(() => {}); n0 = 0; nextPhase(); if (!S.far) say(null, 'Troque duas peças vizinhas para alinhar 3 iguais. As que balançam mostram uma troca que dá certo.'); }
+function start(w = S.first) { run++; S.first = w; newDay(); save(); on = true; pts = 0; helps = 0; clean = 0; news = []; n0 = 0; nextPhase(); if (!S.far) say(null, 'Troque duas peças vizinhas para alinhar 3 iguais. As que balançam mostram uma troca que dá certo.'); }
 function nextPhase() {
   n0++; cw = themeOf(S.first, n0); L = phase(n0); got = 0; left = L.moves; tally = Array(6).fill(0); sel = cur = -1; parts = []; hide(); untip();
   g = fresh(L.k); const nz = Math.min(4, streak(clean) + S.gift); S.gift = Math.max(0, S.gift - Math.max(0, nz - streak(clean))); save(); arm(g, nz); els.forEach(e => e.remove()); els.clear(); fit(); draw(); hud(); say(0, n0 < 3 ? `${T().name}: junte ${L.need} peças, quaisquer. Alinhar 4 cria uma peça de choque!` : `Agora é ${T().name}! Junte ${L.need} peças.`); if (nz) { beep('made'); say(0, `${nz > 1 ? `${nz} peças de choque` : 'Uma peça de choque'} para começar! Junte ${L.need} peças.`); } busy = false; tips();
@@ -317,7 +317,7 @@ const cardH = (f, tag) => { const c = WORLDS[f.w].clues[f.o][f.n]; return `<div 
 async function won() {
   const me = run, o = tally.indexOf(Math.max(...tally)), n = left; clean++; bump('won'); bump('clean', clean); if (n0 > S.far) S.far = n0; save();
   if (n) { shout('Plantão extra!', true); await wait(500); if (me !== run) return; const at = arm(g, Math.min(n, 8)); at.forEach(i => els.get(g[i].id).classList.add('s1')); beep('made'); await wait(480); if (me !== run) return; left = 0; pts += n * 50; const r = fire(g, at); explode(r, 1, `+${num(n * 50 + r.dead.size * 10)}`); await wait(750); if (me !== run) return; }
-  if (pts > S.best) S.best = pts; const f = fact(cw, o, S.seen), k = key(f.w, f.o, f.n), neu = !S.seen[k]; S.seen[k] = (S.seen[k] || 0) + 1; if (neu) bump('card'); award(); save(); hud(); api('POST', '/trinca/save', { far: n0, pts }).catch(() => {});
+  if (pts > S.best) S.best = pts; const f = fact(cw, o, S.seen), k = key(f.w, f.o, f.n), neu = !S.seen[k]; S.seen[k] = (S.seen[k] || 0) + 1; if (neu) bump('card'); award(); save(); hud();
   beep('win'); shake([30, 50, 30, 50, 80]); confetti(); shout(`Fase ${n0}!`, true); await wait(1150); if (me !== run) return;
   const nx = WORLDS[themeOf(S.first, n0 + 1)].name; show(`${cardH(f, neu ? 'Carta nova: ' : '')}${tell()}<button class="btn w" data-tv="next">Próxima fase: ${nx}</button>`); beep('org', o);
 }
@@ -344,26 +344,15 @@ async function answer(i) {
 }
 function back() { left = BACK; hide(); hud(); if (!moves(g).length) { g = mix(g) || fresh(L.k); draw(); } say(null, `Você voltou! Faltam ${L.need - got} peças.`); busy = false; tips(); }
 function over() {
-  const rec = pts > S.best; if (rec) { S.best = pts; confetti(); beep('win'); } if (n0 > S.far) S.far = n0; award(); save(); busy = true; g = null; const me = run; api('POST', '/trinca/save', { far: n0, pts }).then(d => { const e = $('#tvPos'); if (me === run && e && d.pos) { e.textContent = `Você está em ${d.pos}º no ranking da semana.`; e.hidden = false; } }).catch(() => {});
-  show(`<h2>${rec ? 'Novo recorde!' : 'Fim de jogo'}</h2><div class="tv-sc"><span><b>${num(pts)}</b><small>pontos</small></span><span><b>${n0}</b><small>${n0 === 1 ? 'fase' : 'fases'}</small></span><span><b>${helps}</b><small>${helps === 1 ? 'volta' : 'voltas'}</small></span></div>${rec ? '' : `<p>Seu recorde é ${num(S.best)} pontos.</p>`}<p class="tv-bn" id="tvPos" role="status" hidden></p>${tell()}<button class="btn w" data-tv="again">Jogar de novo</button><button class="btn gh w" data-tv="rank">Ver ranking</button><button class="btn gh w" data-tv="menu">Voltar ao início</button>`);
+  const rec = pts > S.best; if (rec) { S.best = pts; confetti(); beep('win'); } if (n0 > S.far) S.far = n0; award(); save(); busy = true; g = null;
+  show(`<h2>${rec ? 'Novo recorde!' : 'Fim de jogo'}</h2><div class="tv-sc"><span><b>${num(pts)}</b><small>pontos</small></span><span><b>${n0}</b><small>${n0 === 1 ? 'fase' : 'fases'}</small></span><span><b>${helps}</b><small>${helps === 1 ? 'volta' : 'voltas'}</small></span></div>${rec ? '' : `<p>Seu recorde é ${num(S.best)} pontos.</p>`}${tell()}<button class="btn w" data-tv="again">Jogar de novo</button><button class="btn gh w" data-tv="menu">Voltar ao início</button>`);
 }
 const themes = (at, a) => `<div class="tv-wd" role="group" aria-label="Temas">${WORLDS.map((x, i) => `<button data-tv="${a}" data-w="${i}" class="${i === at ? 'on' : ''}" aria-pressed="${i === at}">${pic(0, i)}<span>${x.name}</span></button>`).join('')}</div>`;
 function menu() {
   newDay(); save(); const ms = missions(S.day);
   show(`${S.best ? '' : `<div class="tv-hi" aria-hidden="true">${pic(1, 0)}${pic(0, 0)}${pic(4, 1)}${pic(0, 2)}</div>`}<h2>Plantão de Três</h2>${S.best ? `<div class="tv-sc"><span><b>${num(S.best)}</b><small>recorde</small></span><span><b>${S.far}</b><small>fase mais longe</small></span></div>` : '<p>Junte 3 peças, à vontade. Acabaram as jogadas? Acerte uma pergunta e volte. Errou, é game over.</p>'}${themes(S.first, 'first')}<button class="btn w" data-tv="again">Jogar</button>
     <h3>Missões de hoje</h3><ul class="tv-ms">${ms.map((m, i) => `<li class="${S.mi[i] >= m[2] ? 'ok' : ''}"><span>${m[1]}</span><b>${S.mi[i] >= m[2] ? ic('check', 20) + '<span class="sr">feita</span>' : S.mi[i] + '/' + m[2]}</b><i style="width:${S.mi[i] / m[2] * 100}%"></i></li>`).join('')}</ul><small class="tv-sj">Cada missão dá uma peça de choque.</small>
-    <button class="btn gh w" data-tv="rank">${ic('trophy', 20)}Ranking</button><div class="tv-2"><button class="btn gh" data-tv="medals">Medalhas<small>${nMed()} de ${MEDALS.length * 3}</small></button><button class="btn gh" data-tv="cards">Cartas<small>${found()} de ${NCL}</small></button></div>`);
-}
-// Ranking só deste jogo: fase mais longe, depois pontos
-async function rank(all = false) {
-  const me = run, tab = (k, t) => `<button data-tv="rk" data-w="${k}" class="${all === !!k ? 'on' : ''}" aria-pressed="${all === !!k}">${t}</button>`;
-  show(`<h2>Quem foi mais longe</h2><div class="jg-ch" role="group" aria-label="Período">${tab(0, 'Esta semana')}${tab(1, 'Geral')}</div><div id="tvR" aria-live="polite"><p>Carregando…</p></div><button class="btn w" data-tv="menu">Voltar</button>`);
-  const box = $('#tvR'); let h; try {
-    const d = await api('GET', '/trinca/rank?all=' + (all ? 1 : 0)), l = d.list;
-    h = (l.length ? `<div class="jg-rks">${l.map(r => `<a href="#perfil/${esc(r.user.id)}" class="jg-rk ${r.me ? 'me' : ''}"><b class="${r.pos < 4 ? 'tv-p' + r.pos : ''}">${r.pos}</b>${av(r.user, 36)}<span><b>${r.me ? 'Você' : esc(r.user.name)}</b><small>${r.user.faculty ? `<span class="fx">${esc(r.user.faculty)}</span>` : ''}</small></span><em>Fase ${r.far}<small>${num(r.pts)} pts</small></em></a>`).join('')}</div>` : '<p>Ninguém jogou ainda. Seja o primeiro!</p>')
-      + `<p class="jg-nt">${d.hidden ? 'Você saiu do ranking no Jogo de quiz e também não aparece aqui.' : all ? 'A melhor partida de cada um.' : 'Recomeça toda segunda-feira.'}</p>`;
-  } catch (e) { h = `<p>${esc(e.message)}</p>`; }
-  if (me === run && box.isConnected) box.innerHTML = h;
+    <div class="tv-2"><button class="btn gh" data-tv="medals">Medalhas<small>${nMed()} de ${MEDALS.length * 3}</small></button><button class="btn gh" data-tv="cards">Cartas<small>${found()} de ${NCL}</small></button></div>`);
 }
 function medals() {
   show(`<h2>Medalhas</h2><p>${nMed()} de ${MEDALS.length * 3}. Cada uma tem bronze, prata e ouro.</p><ul class="tv-ls">${MEDALS.map((m, i) => { const t = S.md[i] || 0, v = stat(m[0]), to = m[3][Math.min(t, 2)]; return `<li>${medal(m, t)}<span><b>${m[1]}${t ? ` <em class="t${t}">${TIER[t]}</em>` : ''}</b>${goal(m, Math.min(t, 2))}${t > 2 ? '' : `<small>${num(Math.min(v, to))} de ${num(to)}</small><u><i style="width:${Math.min(100, v / to * 100)}%"></i></u>`}</span></li>`; }).join('')}</ul><button class="btn w" data-tv="menu">Voltar</button>`);
@@ -383,8 +372,6 @@ document.addEventListener('click', e => {
   case 'menu': menu(); break;
   case 'cards': cards(); break;
   case 'medals': medals(); break;
-  case 'rank': rank(); break;
-  case 'rk': rank(!!w); document.querySelector('.tv-bx .on').focus({ preventScroll: true }); break;
   case 'first': S.first = w; save(); menu(); document.querySelector('.tv-wd .on').focus({ preventScroll: true }); break;
   case 'cw': cards(w); document.querySelector('.tv-wd .on').focus({ preventScroll: true }); break;
   }

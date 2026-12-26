@@ -20,10 +20,13 @@ const today = async () => (await one('select _game_day()::text d')).d;
 const right = async t => (await one('select d.ord from caso_days d where day = _game_day() and track = $1', [t])).ord.indexOf(0); // nos exemplos a certa é sempre a 0
 const wrong = async (t, n) => { const r = await right(t); return [0, 1, 2, 3, 4, 5, 6, 7].filter(x => x !== r)[n]; };
 const guess = async (u, t, s, o) => as(u, 'caso_guess', t, await today(), s, o);
+// O teste não depende do dia em que roda: aqui se diz se hoje é domingo.
+const sunday = on => db.query(`create or replace function public._caso_sunday(p_day date) returns boolean language sql immutable as $$ select ${on} $$`);
 test.before(async () => {
   const a = new Client({ connectionString: base }); await a.connect(); await a.query(`drop database if exists "${name}"`); await a.query(`create database "${name}"`); await a.end();
   db = new Client({ connectionString: url }); await db.connect(); c2 = new Client({ connectionString: url }); await c2.connect();
   for (const f of ['test/stubs.sql', 'schema.sql', 'caso.sql', 'caso.sql']) await db.query(read(f));
+  await sunday(false);
   ana = await signup('Ana'); bia = await signup('Bia');
 });
 test.after(async () => { await db.end(); await c2.end(); });
@@ -76,4 +79,27 @@ test('virada do dia: caso novo, sem repetir, dias seguidos e tela antiga avisada
   for (let i = 0; i < 2; i++) { seen.add((await one("select case_id c from caso_days where track = 'base' and day = _game_day()")).c); await back(1); await as(ana, 'caso_home'); }
   assert.strictEqual(seen.size, 3, 'os 3 saem antes de repetir'); assert.strictEqual((await as(ana, 'caso_home')).streak, 0, 'faltou um dia');
   const old = await one("select (select case_id from caso_days where track = 'base' and day = _game_day()) a, (select case_id from caso_days where track = 'base' order by day limit 1) b"); assert.strictEqual(old.a, old.b, 'acabaram: volta o mais antigo');
+});
+
+test('Caso da Semana: só no domingo, vale o dobro e aparece no link sem conta', async () => {
+  let h = await as(ana, 'caso_home'); assert.strictEqual(h.cases.sem, null); assert.ok(h.week >= 0 && h.week < 7); await rejects(guess(ana, 'sem', 0, 1), /abre no domingo/);
+  assert.strictEqual((await on(db, 'anon', null, 'caso_preview')).cases.sem, null);
+  await sunday(true); h = await as(ana, 'caso_home'); const c = h.cases.sem, before = h.points; assert.strictEqual(c.n, 1); assert.strictEqual(c.clues.length, 1); assert.ok(!('right' in c) && !('pts' in c));
+  assert.strictEqual((await on(db, 'anon', null, 'caso_preview')).cases.sem.clues.length, 1);
+  await guess(ana, 'sem', 0, await wrong('sem', 0)); h = await guess(ana, 'sem', 1, await right('sem'));
+  assert.strictEqual(h.cases.sem.pts, 800); assert.strictEqual(h.points, before + 800); assert.deepStrictEqual(h.new.filter(k => /semana|ouro/.test(k)).sort(), ['ouro', 'semana']); assert.deepStrictEqual(h.medals.semana4, [1, 4]);
+  await sunday(false); assert.strictEqual((await as(ana, 'caso_home')).cases.sem, null, 'na segunda some');
+  await db.query("update caso_bank set active = false where track = 'sem'"); assert.strictEqual((await as(ana, 'caso_home')).week, null, 'sem caso pronto não promete');
+});
+
+test('medalhas e pontos', async () => {
+  const u = await signup('Caio'), t = await today(); let h = await as(u, 'caso_home'); assert.strictEqual(h.points, 0); assert.deepStrictEqual(h.medals.estreia, [0, 1]);
+  h = await guess(u, 'base', 0, await right('base')); assert.strictEqual(h.cases.base.pts, 500); assert.deepStrictEqual(h.new.sort(), ['estreia', 'primeira']); assert.ok(!('new' in await as(u, 'caso_home')));
+  for (let i = 0; i < 4; i++) { h = await guess(u, 'clin', i, i ? -1 : await wrong('clin', 0)); assert.deepStrictEqual(h.new, []); }
+  h = await guess(u, 'clin', 4, await right('clin')); assert.strictEqual(h.cases.clin.pts, 100); assert.strictEqual(h.points, 600); assert.deepStrictEqual(h.new.sort(), ['dobrado', 'fio']);
+  assert.deepStrictEqual((await guess(u, 'clin', 5, 0)).new ?? [], [], 'repetir o envio não dá medalha de novo');
+  // Sequência antiga de 7 dias continua valendo depois de parar
+  await db.query("insert into caso_days(day, track, n, case_id, ord) select $1::date - g, 'clin', 100 + g, 'clin1', '[0,1,2,3,4,5,6,7]' from generate_series(20, 26) g", [t]);
+  await db.query("insert into caso_plays(day, track, user_id, picks, won, done_at) select $1::date - g, 'clin', $2, '[1,2,3,4,5]', false, 1 from generate_series(20, 26) g", [t, u]);
+  h = await as(u, 'caso_home'); assert.deepStrictEqual([h.medals.dias3, h.medals.dias7, h.medals.dias30], [[3, 3], [7, 7], [7, 30]]); assert.strictEqual(h.streak, 1); assert.strictEqual(h.points, 600, 'derrota não dá ponto');
 });

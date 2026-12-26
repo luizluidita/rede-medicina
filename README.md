@@ -52,6 +52,8 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 ## Caso do Dia
 - Estudar > Praticar > cartão **Caso do Dia**. Um paciente por dia em duas trilhas (início do curso e clínico), igual para todos, com até 5 pistas e 8 respostas para tocar. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.
+- **Caso da Semana** (trilha `sem`): só aos domingos, um para todos os semestres, vale o dobro. Abre sozinho se houver caso `sem` ativo; nos outros dias o app só avisa quando é o próximo.
+- Pontos: 500 na 1ª pista, 100 a menos a cada tentativa. As 12 medalhas são calculadas das partidas guardadas (`_caso_medals`). Pontos e medalhas são só do Caso do Dia, fora da liga e dos prêmios.
 - Quem abre `#caso` sem ter conta vê a primeira pista e volta para o caso depois de entrar.
 - Regras no banco (`supabase/caso.sql`), telas em `caso.js` e `caso.css`. Não gasta rodada do jogo de quiz nem dá pontos na liga.
 - **Para ligar:** rode `supabase/caso.sql` depois do `schema.sql` (e de novo sempre que rodar o `schema.sql`). Sem isso, ou sem caso ativo, o cartão não aparece.

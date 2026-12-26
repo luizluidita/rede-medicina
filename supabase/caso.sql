@@ -1,4 +1,5 @@
 -- Caso do Dia: um paciente por dia em cada trilha, igual para todos, com até 5 pistas.
+-- Caso da Semana: mais um, a trilha 'sem', só aos domingos, para todos os semestres e valendo o dobro.
 -- Rodar depois do schema.sql (usa _me, _now, _fail, _need_terms e _game_day). Pode rodar de novo sem perder dados.
 -- Se o schema.sql for rodado outra vez, rode este arquivo em seguida: o schema.sql tira a permissão de quem não tem conta.
 --  * Os casos NÃO ficam neste repositório, que é público. Entram direto na tabela caso_bank.
@@ -7,7 +8,7 @@
 --  * A pista seguinte só sai do banco depois de um palpite ou de "ver mais uma pista". Os dois gastam uma tentativa.
 create table if not exists public.caso_bank (
   id text primary key,
-  track text not null check (track in ('base','clin')), -- base = 1º ao 5º semestre; clin = 6º em diante
+  track text not null check (track in ('base','clin','sem')), -- base = 1º ao 5º semestre; clin = 6º em diante; sem = Caso da Semana
   subject text not null default '',
   q text not null,
   clues jsonb not null check (jsonb_array_length(clues) = 5),
@@ -18,7 +19,7 @@ create table if not exists public.caso_bank (
 );
 create table if not exists public.caso_days (
   day date not null,
-  track text not null check (track in ('base','clin')),
+  track text not null check (track in ('base','clin','sem')),
   n int not null,                    -- número do caso, para o resultado compartilhado
   case_id text not null references public.caso_bank(id),
   ord jsonb not null,                -- ordem das alternativas, igual para todos
@@ -34,6 +35,9 @@ create table if not exists public.caso_plays (
   primary key (day, track, user_id),
   foreign key (day, track) references public.caso_days(day, track) on delete cascade
 );
+-- Banco criado antes do Caso da Semana: as tabelas só aceitavam as duas trilhas do dia.
+alter table public.caso_bank drop constraint if exists caso_bank_track_check, add constraint caso_bank_track_check check (track in ('base','clin','sem'));
+alter table public.caso_days drop constraint if exists caso_days_track_check, add constraint caso_days_track_check check (track in ('base','clin','sem'));
 create index if not exists caso_plays_user on public.caso_plays(user_id, day desc);
 do $$
 declare t text;
@@ -44,11 +48,15 @@ begin
   end loop;
 end $$;
 
+-- Dia de Caso da Semana: domingo.
+create or replace function public._caso_sunday(p_day date) returns boolean language sql immutable as $$ select extract(dow from p_day) = 0 $$;
+
 -- Caso de hoje. Sorteia um que nunca saiu; se todos já saíram, volta o que saiu há mais tempo.
 create or replace function public._caso_today(p_track text) returns public.caso_days language plpgsql security definer set search_path = public as $$
 declare d caso_days; dt date := _game_day(); c text;
 begin
-  if p_track is null or p_track not in ('base','clin') then perform _fail('Trilha inválida.'); end if;
+  if p_track is null or p_track not in ('base','clin','sem') then perform _fail('Trilha inválida.'); end if;
+  if p_track = 'sem' and not _caso_sunday(dt) then return null; end if;
   select * into d from caso_days where day = dt and track = p_track;
   if found then return d; end if;
   perform pg_advisory_xact_lock(7313);
@@ -61,6 +69,11 @@ begin
     (select jsonb_agg(i order by random()) from generate_series(0, 7) i) returning * into d;
   return d;
 end $$;
+
+-- Pontos de um caso: 500 na 1ª pista, 100 a menos a cada tentativa gasta. O da semana vale o dobro.
+create or replace function public._caso_pts(p_track text, p_won boolean, p_k int) returns int language sql immutable as $$
+  select case when p_won then (6 - p_k) * 100 * case when p_track = 'sem' then 2 else 1 end else 0 end
+$$;
 
 create or replace function public._caso_left() returns bigint language sql volatile as $$
   select ((extract(epoch from ((_game_day() + 1)::timestamp at time zone 'America/Sao_Paulo')) * 1000)::bigint - _now())
@@ -81,7 +94,7 @@ begin
   -- Quem ficou abaixo: usou mais pistas ou não acertou.
   select count(*) filter (where user_id <> p_user), count(*) filter (where user_id <> p_user and p.won and (not won or jsonb_array_length(picks) > k)) into tot, worse
     from caso_plays where day = d.day and track = d.track and done_at is not null;
-  return o || jsonb_build_object('subject', b.subject, 'explain', b.explain,
+  return o || jsonb_build_object('pts', _caso_pts(d.track, p.won, k), 'subject', b.subject, 'explain', b.explain,
     'right', (select i - 1 from jsonb_array_elements_text(d.ord) with ordinality x(e, i) where e::int = b.answer),
     'players', tot + 1, 'better', case when tot >= 4 then round(100.0 * worse / tot) end,
     'dist', (select jsonb_agg((select count(*) from caso_plays y where y.day = d.day and y.track = d.track and y.done_at is not null and case when g = 6 then not y.won else y.won and jsonb_array_length(y.picks) = g end) order by g) from generate_series(1, 6) g));
@@ -94,12 +107,28 @@ create or replace function public._caso_streak(p_user uuid) returns int language
   select coalesce((select count(*)::int from g where k = (select k from g order by day desc limit 1) and (select max(day) from d) >= _game_day() - 1), 0)
 $$;
 
+-- Medalhas: [quanto já fez, quanto precisa]. Saem das partidas guardadas, então valem também para quem jogou antes de elas existirem.
+create or replace function public._caso_medals(p_user uuid) returns jsonb language sql volatile security definer set search_path = public as $$
+  with p as (select day, track, won, jsonb_array_length(picks) as k from caso_plays where user_id = p_user and done_at is not null),
+  g as (select day - (row_number() over (order by day))::int as g from (select distinct day from p) d),
+  s as (select coalesce(max(c), 0) as best from (select count(*) as c from g group by g) x),
+  c as (select count(*) as n, count(*) filter (where won) as won, count(*) filter (where won and k = 1) as k1, count(*) filter (where won and k <= 2) as k2, count(*) filter (where won and k = 5) as k5,
+    count(*) filter (where won and track = 'sem') as sem, count(*) filter (where won and track = 'sem' and k <= 2) as sem2 from p),
+  b as (select count(*) as n from (select day from p where won and track in ('base','clin') group by day having count(*) = 2) x)
+  select jsonb_object_agg(m.k, jsonb_build_array(least(m.v, m.n), m.n)) from c, s, b, lateral (values
+    ('estreia', c.n, 1), ('primeira', c.k1, 1), ('faro', c.k2, 5), ('fio', c.k5, 1), ('dobrado', b.n, 1), ('dias3', s.best, 3), ('dias7', s.best, 7), ('dias30', s.best, 30),
+    ('dez', c.won, 10), ('semana', c.sem, 1), ('semana4', c.sem, 4), ('ouro', c.sem2, 1)) m(k, v, n)
+$$;
+
 create or replace function public._caso_home(p_user uuid) returns jsonb language sql volatile security definer set search_path = public as $$
   select jsonb_build_object('left', _caso_left(), 'streak', _caso_streak(p_user),
     'today', exists(select 1 from caso_plays where user_id = p_user and day = _game_day() and done_at is not null),
     'played', (select count(*) from caso_plays where user_id = p_user and done_at is not null),
     'won', (select count(*) from caso_plays where user_id = p_user and won),
-    'cases', jsonb_build_object('base', _caso_view(_caso_today('base'), p_user), 'clin', _caso_view(_caso_today('clin'), p_user)))
+    'points', (select coalesce(sum(_caso_pts(track, won, jsonb_array_length(picks))), 0) from caso_plays where user_id = p_user and done_at is not null),
+    'medals', _caso_medals(p_user),
+    'week', case when exists(select 1 from caso_bank where track = 'sem' and active) then (7 - extract(dow from _game_day())::int) % 7 end, -- dias até o próximo Caso da Semana; nulo = não há
+    'cases', jsonb_build_object('base', _caso_view(_caso_today('base'), p_user), 'clin', _caso_view(_caso_today('clin'), p_user), 'sem', _caso_view(_caso_today('sem'), p_user)))
 $$;
 
 create or replace function public.caso_home() returns jsonb language plpgsql security definer set search_path = public as $$
@@ -108,11 +137,12 @@ begin return _caso_home(me.id); end $$;
 
 -- Palpite (0 a 7) ou mais uma pista (-1). p_step é quantas tentativas a tela já conhece: repetir o envio não gasta outra.
 create or replace function public.caso_guess(p_track text, p_day date, p_step int, p_opt int) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _me(); d caso_days; p caso_plays; k int; ok boolean;
+declare me profiles := _me(); d caso_days; p caso_plays; k int; ok boolean; m0 jsonb; h jsonb;
 begin
   perform _need_terms(me);
   if p_day is distinct from _game_day() then perform _fail('Este caso terminou à meia-noite. Já tem um caso novo.'); end if;
   d := _caso_today(p_track);
+  if d.day is null and p_track = 'sem' then perform _fail('O Caso da Semana abre no domingo.'); end if;
   if d.day is null then perform _fail('Ainda não há caso hoje. Volte mais tarde.'); end if;
   insert into caso_plays(day, track, user_id) values (d.day, d.track, me.id) on conflict do nothing;
   select * into p from caso_plays where day = d.day and track = d.track and user_id = me.id for update;
@@ -122,20 +152,22 @@ begin
   if p_opt = -1 and k >= 4 then perform _fail('Você já viu todas as pistas. Escolha uma resposta.'); end if;
   if p_opt >= 0 and p.picks @> to_jsonb(p_opt) then perform _fail('Você já tentou essa resposta.'); end if;
   ok := p_opt >= 0 and (d.ord->>p_opt)::int = (select answer from caso_bank where id = d.case_id);
+  m0 := _caso_medals(me.id);
   update caso_plays set picks = picks || to_jsonb(p_opt), won = ok, done_at = case when ok or k = 4 then _now() end
     where day = d.day and track = d.track and user_id = me.id;
-  return _caso_home(me.id);
+  h := _caso_home(me.id); -- new = medalhas ganhas com este palpite
+  return h || jsonb_build_object('new', (select coalesce(jsonb_agg(key), '[]') from jsonb_each(h->'medals') where (value->>0)::int >= (value->>1)::int and (m0->key->>0)::int < (value->>1)::int));
 end $$;
 
 -- Para quem abriu o link sem ter conta: só a primeira pista e as alternativas.
 create or replace function public.caso_preview() returns jsonb language sql volatile security definer set search_path = public as $$
-  select jsonb_build_object('left', _caso_left(), 'cases', jsonb_build_object('base', _caso_view(_caso_today('base'), null), 'clin', _caso_view(_caso_today('clin'), null)))
+  select jsonb_build_object('left', _caso_left(), 'cases', jsonb_build_object('base', _caso_view(_caso_today('base'), null), 'clin', _caso_view(_caso_today('clin'), null), 'sem', _caso_view(_caso_today('sem'), null)))
 $$;
 
 do $$
 declare f record;
 begin
-  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('_caso_today','_caso_left','_caso_view','_caso_streak','_caso_home','caso_home','caso_guess','caso_preview') loop
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('_caso_sunday','_caso_pts','_caso_medals','_caso_today','_caso_left','_caso_view','_caso_streak','_caso_home','caso_home','caso_guess','caso_preview') loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
   end loop;
 end $$;

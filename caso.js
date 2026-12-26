@@ -84,7 +84,7 @@ function draw(fresh) {
   const last = used === 4;
   // A pista trancada é o próprio botão de abrir. "Responder" só aparece depois de escolher.
   el.innerHTML = `${tabs}${head}<div class="cs-k"><h3 id="csQ">${esc(c.q)}</h3>${clues}${last ? '' : `<button class="cs-op" data-c="tip">${ic('lock', 18)}<b>Abrir pista ${used + 2}</b><small>−1 vida e −${cost} pontos</small></button>`}</div>
-    <p class="cs-n">${guest() ? 'Crie sua conta grátis para responder e ver as outras pistas.' : last ? 'Última vida! Não dá mais para errar.' : 'Toque na resposta. Errar custa o mesmo que abrir uma pista.'}</p>
+    <p class="cs-n">${guest() ? 'Crie sua conta grátis para responder e ver as outras pistas.' : last ? 'Última vida! Não dá mais para errar.' : 'Toque na resposta. Errar também custa 1 vida.'}</p>
     <div class="cs-os" role="group" aria-labelledby="csQ">${c.options.map((o, i) => { const no = c.picks.includes(i); return `<button data-c="op" data-o="${i}" class="cs-o ${no ? 'no' : ''} ${i === sel ? 'on' : ''}" aria-pressed="${i === sel}" ${no ? 'disabled' : ''}>${no ? ic('x', 17) + '<span class="sr">Errada: </span>' : ''}<span>${esc(o)}</span></button>`; }).join('')}</div>
     <div class="cs-a" ${sel < 0 ? 'hidden' : ''}><button class="btn" data-c="ok">Responder<span id="csP">${sel < 0 ? '' : esc(c.options[sel])}</span></button></div>`;
 }

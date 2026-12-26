@@ -47,8 +47,11 @@ const hub = async pg => { await pg.evaluate(() => { location.hash = 'jogo'; }); 
   await db.query("insert into game_stats(user_id, xp) select id, 700 from profiles on conflict (user_id) do update set xp = 700"); await db.query("update game_seen set at = 0");
   for (const [pg, n, miss] of [[a, 'claro', [2, 6, 17]], [d, 'escuro', [0, 1, 2]]]) {
     await pg.evaluate(() => { location.hash = 'feed'; }); await hub(pg); await pg.waitForSelector('.jg-ms:has-text("Restam 3 tentativas hoje")'); await shot(pg, 'm1-inicio-' + n, 450, true); await pg.click('.jg-ms'); await pg.waitForSelector('[data-j="masterGo"]'); await shot(pg, 'm2-folha-' + n); await pg.click('[data-j="masterGo"]'); await pg.waitForSelector('#jgN'); await shot(pg, 'm3-contagem-' + n, 700); await quick(rid(pg)); await pg.reload(); await ready(pg);
-    for (let i = 0, m = 0; m < 3; i++) {
-      await ready(pg); assert.ok(await over(pg) <= 0, 'cabe'); if (!i) await shot(pg, 'm4-pergunta-' + n); const bad = miss.includes(i); await reply(pg, !bad); if (bad) m++; assert.strictEqual(await pg.locator('#jgHs .off').count(), m); assert.strictEqual(await pg.locator('#jgHs .now').count(), bad ? 1 : 0); if (bad && m < 3) await shot(pg, `m5-erro${m}-` + n, 250); await cont(pg);
+    for (let i = 0, m = 0, run = 0; m < 3; i++) {
+      await ready(pg); assert.ok(await over(pg) <= 0, 'cabe'); if (!i) await shot(pg, 'm4-pergunta-' + n); const bad = miss.includes(i); await reply(pg, !bad); if (bad) m++; assert.strictEqual(await pg.locator('#jgHs .off').count(), m); assert.strictEqual(await pg.locator('#jgHs .now').count(), bad ? 1 : 0); if (bad && m < 3) await shot(pg, `m5-erro${m}-` + n, 250);
+      // sequência: o fogo e o multiplicador crescem até x3 e apagam no erro
+      run = bad ? 0 : run + 1; assert.strictEqual(await pg.getAttribute('#s-partida', 'data-h'), String(m < 3 && run > 1 ? Math.min(run, 5) : 0)); assert.strictEqual((await pg.textContent('#jgCb b')).trim(), ['', '', 'x1,5', 'x2', 'x2,5', 'x3'][Math.min(run, 5)]);
+      if (n === 'claro' && i > 6 && i < 12) { await shot(pg, `f${run}-acerto`, 150); await cont(pg); await ready(pg); await shot(pg, `f${run}-pergunta`, 700); } else await cont(pg);
     }
     await pg.waitForSelector('.jg-end h2'); await shot(pg, 'm6-fim-' + n, 1500); assert.ok(await pg.evaluate(() => document.querySelector('#s-partida').scrollWidth <= innerWidth));
     if (miss[2] === 17) { assert.match(await pg.textContent('.jg-end'), /Você é Mestre!.*15 acertos.*melhor marca/s); assert.ok(await pg.locator('.jg-nm:has-text("Mestre")').count()); } else assert.match(await pg.textContent('.jg-end h2'), /Acabaram as vidas/);

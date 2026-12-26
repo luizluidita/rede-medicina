@@ -38,6 +38,14 @@ const SND = {
   go: () => { hiss(0, .3, { v: .3, f: 500, to: 7000 }); [523, 659, 784, 1047].forEach(f => note(f, .24, .5, { v: .2, w: 'sawtooth', lp: 3800 })); kick(.24); hiss(.24, .4, { v: .16, f: 7000, k: 'highpass' }); },
   // Acerto: cada acerto seguido toca um pouco mais agudo
   ok: (c = 1) => { const b = up(523, Math.min(c - 1, 5) * 2); [0, 4, 7, 12].forEach((k, i) => { note(up(b, k), i * .065, .3, { v: .34 }); note(up(b, k + 12), i * .065, .22, { v: .13, w: 'sine' }); }); note(up(b, 19), .26, .5, { v: .2, w: 'sine' }); hiss(.2, .35, { v: .1, f: 8000, k: 'highpass' }); if (c > 2) { kick(0, .6); kick(.26, .6); } },
+  // Sequência no Desafio Mestre (n = 2 a 5): sopro de fogo, acorde que sobe de tom e mais batidas a cada degrau; no x3, fanfarra
+  fire: n => {
+    const k = n - 2, b = up(392, k * 3), v = .2 + k * .03; hiss(0, .32, { v: .2 + k * .05, f: 300, to: 3000 + k * 1500 });
+    for (let i = 0; i < n; i++) kick(.3 + i * .09, .55 + k * .08);
+    [0, 4, 7, 12, 16].slice(0, 3 + Math.min(k, 2)).forEach((x, i) => note(up(b, x), .3 + i * .055, .45 + k * .1, { v, w: 'sawtooth', lp: 2600 + k * 700 })); note(up(b, 24), .5, .5, { v: .14, w: 'sine' });
+    if (n > 4) { [0, 4, 7, 12].forEach(x => note(up(b, x + 5), .78, .8, { v: .18, w: 'sawtooth', lp: 4600 })); note(b / 4, .78, .8, { v: .5, w: 'sine' }); kick(.78, .9); hiss(.78, .9, { v: .2, f: 6500, k: 'highpass' }); }
+  },
+  cold: () => hiss(.1, .7, { v: .26, f: 5000, to: 300 }), // errou com a sequência acesa: o fogo apaga
   no: () => { kick(0, .6); note(233, 0, .22, { v: .42, w: 'sawtooth', to: 208, lp: 1500 }); note(175, .2, .5, { v: .46, w: 'sawtooth', to: 104, lp: 1300 }); note(88, .2, .45, { v: .3, w: 'square', to: 55, lp: 500 }); },
   time: () => { [0, .13, .26].forEach(t => note(880, t, .11, { v: .36, w: 'square', lp: 3000 })); note(440, .4, .6, { v: .42, w: 'sawtooth', to: 82, lp: 1500 }); kick(.4); },
   // Últimos segundos: coração batendo e alarme cada vez mais agudo e mais rápido (n = segundos que faltam)
@@ -239,7 +247,7 @@ function masterH(s) {
 }
 async function masterSheet() {
   await getHome(); const m = H.master, b = H.me.master, w = wal(), l = mLives(); if (m.left && noLeft()) return doneSheet();
-  sheet(`<div class="jg-mt">${shp(3, 40)}<h3>Desafio Mestre</h3>${hearts(l, false, l)}</div><p>Todas as matérias: 5 perguntas médias e depois só difíceis. Vale até 300 XP, o dobro de uma rodada normal. Com 15 acertos, você ganha a coroa de Mestre no ranking da semana. No ${l > 3 ? 'quarto' : 'terceiro'} erro, acaba.${l > 3 ? ' Sua vida extra entra agora.' : ''}</p>${b ? `<p class="mut">Sua melhor marca: ${b} ${b === 1 ? 'acerto' : 'acertos'}.</p>` : ''}<p class="mut">${m.left ? `${tries(mLeft())}. Cada uma gasta 1 rodada${w && !w.free ? ' extra' : ''}.` : 'Você já fez as 3 tentativas de hoje. Amanhã tem mais.'}</p>${m.left ? '<button class="btn w jg-gd" data-j="masterGo">Começar</button>' : '<button class="btn gh w" data-j="stay">Entendi</button>'}`, '.btn');
+  sheet(`<div class="jg-mt">${shp(3, 40)}<h3>Desafio Mestre</h3>${hearts(l, false, l)}</div><p>Todas as matérias: 5 perguntas médias e depois só difíceis. Cada acerto seguido aumenta o multiplicador, até x3. Vale até 500 XP. Com 15 acertos, você ganha a coroa de Mestre no ranking da semana. No ${l > 3 ? 'quarto' : 'terceiro'} erro, acaba.${l > 3 ? ' Sua vida extra entra agora.' : ''}</p>${b ? `<p class="mut">Sua melhor marca: ${b} ${b === 1 ? 'acerto' : 'acertos'}.</p>` : ''}<p class="mut">${m.left ? `${tries(mLeft())}. Cada uma gasta 1 rodada${w && !w.free ? ' extra' : ''}.` : 'Você já fez as 3 tentativas de hoje. Amanhã tem mais.'}</p>${m.left ? '<button class="btn w jg-gd" data-j="masterGo">Começar</button>' : '<button class="btn gh w" data-j="stay">Entendi</button>'}`, '.btn');
 }
 const HOW = [['timer', 'Pontos e níveis', 'Rapidez e acertos seguidos valem mais. Os pontos viram XP, e no nível 4 abre o Desafio Mestre.'],
   ['play', 'Rodadas', 'São 3 grátis por dia, 2 no nível 4 e 1 do 5 em diante. Baús dão extras.'], ['swords', 'Fichas', 'Desafiar gasta 1. Terminar uma rodada ou duelo dá 1, e vencer dá mais 1.'],
@@ -302,7 +310,7 @@ window.M_PLAYING = () => !!P && P.ph !== 'end' && P.ph !== 'off'; // atualizar.j
 // Avisa o banco que a pessoa saiu da tela: sem isso o duelo poderia começar sem ela, e o aviso do resultado não viria.
 const gone = () => { if (P && P.s && P.s.kind === 'duel' && P.ph !== 'off') api('POST', `/game/${P.id}/leave`).catch(() => {}); };
 function stop(keep) {
-  if (!P) return; if (!keep) gone(); clearInterval(P.tick); calmDown(); clearTimeout(P.pk); clearTimeout(P.auto); clearInterval(P.autoI); P = null; tok++; H = null; $('#s-partida').classList.remove('mst'); $('#jgFx').innerHTML = ''; say(''); box().innerHTML = '';
+  if (!P) return; if (!keep) gone(); clearInterval(P.tick); calmDown(); clearTimeout(P.pk); clearTimeout(P.auto); clearInterval(P.autoI); P = null; tok++; H = null; $('#s-partida').classList.remove('mst'); $('#s-partida').dataset.h = 0; $('#jgFx').innerHTML = ''; say(''); box().innerHTML = '';
 }
 // Pressionou voltar (ou mudou o endereço) no meio da partida: true = app.js devolve o endereço da partida e ela continua na tela.
 function hold(h, prev) {
@@ -323,9 +331,11 @@ async function play(id) {
   stop(); const t = ++tok; P = { id, t, ph: 'load', s: null, rv: null, ghost: 0 }; box().innerHTML = '<span class="ldr" aria-label="Carregando"></span>';
   try { const s = await api('GET', '/game/' + id); if (alive(t)) step(s); } catch (e) { if (alive(t)) { P.ph = 'off'; box().innerHTML = topH() + `<div class="jg-card c">${errH(e).replace('data-a="retry"', 'data-j="reload"')}</div>`; } }
 }
+const heat = s => (s.level === 'mestre' && !s.done && s.combo > 1 ? Math.min(s.combo, 5) : 0), xf = x => 'x' + String(x).replace('.', ','); // chama da sequência: 0 apagada, 2 a 5
+const cbT = s => (s.combo < 2 ? '' : s.streak ? xf(s.streak) : s.combo + ' seguidas');
 const topH = (mid = '') => `<div class="jg-top"><button class="ib" data-j="leave" aria-label="Sair">${ic('x')}</button>${mid || '<span></span>'}<button class="ib" data-j="som"></button></div>`;
 function put(h, keep) { if (!keep) box().className = 'jg-in'; box().innerHTML = h; somB(); $('#s-partida').scrollTop = 0; }
-function merge(s) { P.s = s; const sc = $('#s-partida'), mst = s.level === 'mestre'; sc.classList.toggle('mst', mst); SK.forEach(([k]) => k && sc.classList.toggle('sk-' + k, !mst && s.skin === k)); if (s.rival) P.rv = s.rival; if (s.imgs) s.imgs.forEach(x => { if (!P['i' + x]) { P['i' + x] = new Image(); P['i' + x].src = x; } }); }
+function merge(s) { P.s = s; const sc = $('#s-partida'), mst = s.level === 'mestre'; sc.classList.toggle('mst', mst); SK.forEach(([k]) => k && sc.classList.toggle('sk-' + k, !mst && s.skin === k)); sc.dataset.h = heat(s); if (s.rival) P.rv = s.rival; if (s.imgs) s.imgs.forEach(x => { if (!P['i' + x]) { P['i' + x] = new Image(); P['i' + x].src = x; } }); }
 function step(s) {
   merge(s); clearInterval(P.tick); clearTimeout(P.auto); clearInterval(P.autoI);
   if (s.kind === 'duel') peekOn();
@@ -434,7 +444,7 @@ async function ask(pos) {
   if (s.pos !== pos) return ask(s.pos);
   await wait(400); if (alive(t)) ask(s.pos);
 }
-const hud = () => { const s = P.s; return `${topH(`<span class="jg-pr"><small id="jgPos">Pergunta ${Math.min(s.pos + (P.ph === 'res' ? 0 : 1), s.n)}${s.level === 'mestre' ? '' : ` de ${s.n}`}</small>${barH(s.pos, s.n)}</span>`)}<div class="jg-sc"><span><small>Seus pontos</small><b id="jgPts">${num(P.show ?? s.points)}</b></span>${s.level === 'mestre' ? `<span id="jgHs">${hearts(s.lives, false, s.lives_max || 3)}</span>` : ''}<span class="jg-cb ${s.combo > 1 ? 'on' : ''}" id="jgCb">${ic('flame', 18)}<b>${s.combo > 1 ? s.combo + ' seguidas' : ''}</b></span></div>${P.rv ? `<div class="jg-rv" id="jgRv">${rivalH()}</div>` : ''}`; };
+const hud = () => { const s = P.s; return `${topH(`<span class="jg-pr"><small id="jgPos">Pergunta ${Math.min(s.pos + (P.ph === 'res' ? 0 : 1), s.n)}${s.level === 'mestre' ? '' : ` de ${s.n}`}</small>${barH(s.pos, s.n)}</span>`)}<div class="jg-sc"><span><small>Seus pontos</small><b id="jgPts">${num(P.show ?? s.points)}</b></span>${s.level === 'mestre' ? `<span id="jgHs">${hearts(s.lives, false, s.lives_max || 3)}</span>` : ''}<span class="jg-cb ${s.combo > 1 ? 'on' : ''}" id="jgCb">${ic('flame', 18)}<b>${cbT(s)}</b></span></div>${P.rv ? `<div class="jg-rv" id="jgRv">${rivalH()}</div>` : ''}`; };
 const lost = r => r.started && !r.done && !r.here && P.ph !== 'count'; // caiu a internet ou saiu da tela
 const rivalH = () => { const r = P.rv, n = P.s.n; return `${av(r.user, 34)}<div><span><b>${esc(first(r.user.name))}</b><small>${r.done && !r.ghost ? (r.quit ? 'saiu da partida' : 'terminou') : r.ghost ? `${r.answered} de ${n} · já jogou` : r.started ? `${r.answered} de ${n}${lost(r) ? ' · sem sinal' : ''}` : 'joga depois'}</small></span>${barH(r.answered, n, 'rv')}</div><em>${num(r.points)}</em>`; };
 function paintRival() { const e = $('#jgRv'); if (!e) return; const b = e.querySelector('.jg-b i'), h = rivalH(); if (e.dataset.h === h) return; const old = b && b.style.transform; e.dataset.h = h; e.innerHTML = h; const nb = e.querySelector('.jg-b i'), to = nb.style.transform; if (old && old !== to) { nb.style.transform = old; void nb.offsetWidth; nb.style.transform = to; e.classList.remove('hop'); void e.offsetWidth; e.classList.add('hop'); } }
@@ -469,20 +479,20 @@ async function answer(o) {
   result(s);
 }
 function result(s) {
-  const r = s.res, from = P.s.points; close(); merge(s); P.ph = 'res'; veil(false); const t = P.t, last = s.done, gain = r.points;
+  const r = s.res, from = P.s.points, was = heat(P.s); close(); merge(s); P.ph = 'res'; veil(false); const t = P.t, last = s.done, gain = r.points;
   document.querySelectorAll('.jg-o').forEach((b, i) => { b.classList.remove('sel', 'dim'); b.classList.add(i === r.right ? 'ok' : i === r.opt ? 'no' : 'out'); if (i === r.right || i === r.opt) b.insertAdjacentHTML('beforeend', `<em>${ic(i === r.right ? 'check' : 'x', 24)}<span class="sr">${i === r.right ? 'Resposta certa' : 'Sua resposta'}</span></em>`); b.setAttribute('aria-disabled', 'true'); });
   document.querySelectorAll('.jg-cl .hid').forEach(x => x.classList.remove('hid'));
   const net = $('#jgNet'); if (net) net.remove(); const tm = $('#jgT'); if (tm) tm.classList.add('off');
   const pr = document.querySelector('.jg-pr .jg-b i'); if (pr) pr.style.transform = `scaleX(${s.pos / s.n})`;
-  const cb = $('#jgCb'); cb.classList.toggle('on', s.combo > 1); cb.querySelector('b').textContent = s.combo > 1 ? s.combo + ' seguidas' : ''; cb.classList.toggle('jg-hot', s.combo > 1);
+  const cb = $('#jgCb'); cb.classList.toggle('on', s.combo > 1); cb.querySelector('b').textContent = cbT(s); cb.classList.toggle('jg-hot', s.combo > 1);
   paintRival();
   const late = r.opt === null && P.pick >= 0; // escolheu, mas a internet só entregou depois do prazo
   const fora = P.fora; P.fora = false; const title = fora ? 'Você saiu do jogo e perdeu esta' : late ? 'Sua resposta não chegou a tempo' : r.ok ? ['Boa!', 'Certíssimo!', 'Mandou bem!', 'É isso!'][s.pos % 4] : r.opt === null ? 'O tempo acabou' : 'Não foi dessa vez';
-  const extra = r.combo > 1 ? Math.round(Math.min(r.combo - 1, 5) * 100 * (r.x || 1)) : 0, hs = $('#jgHs');
+  const hot = s.streak && r.ok && r.combo > 1 ? Math.min(r.combo, 5) : 0, extra = !hot && r.combo > 1 ? Math.round(Math.min(r.combo - 1, 5) * 100 * (r.x || 1)) : 0, hs = $('#jgHs');
   if (hs) hs.innerHTML = hearts(s.lives, !r.ok, s.lives_max || 3);
-  box().querySelector('.jg-q').insertAdjacentHTML('beforeend', `<div class="jg-ex ${r.ok ? 'ok' : 'no'}" id="jgEx"><b>${ic(r.ok ? 'check' : 'x', 22)}${title}${r.ok ? `<em>+${num(gain)}</em>` : ''}</b>${r.ok ? (extra ? `<small>Inclui ${extra} de bônus por ${r.combo} seguidas</small>` : '') : `<small>Resposta certa: <strong>${esc(r.options[r.right])}</strong></small>`}<p>${esc(r.explain)}</p><button class="btn w" data-j="next">${s.kind === 'duel' ? '<i></i>' : ''}<span>${last ? 'Ver resultado' : 'Continuar'}</span></button></div>`);
-  if (r.ok) { beep('ok', r.combo); shake(40); confetti(r.combo >= 3 ? 46 : 26); flash('ok'); fly('+' + num(gain)); } else { beep(r.opt === null && !late ? 'time' : 'no'); shake([60, 50, 60]); flash('no'); const q = $('#jgQ'); q.classList.add('jg-shk'); }
-  P.rdy = Date.now() + 500; roll($('#jgPts'), from, s.points); say(`${title}. ${r.ok ? `Mais ${gain} pontos.` : `Resposta certa: ${r.options[r.right]}.`} ${r.explain}${hs ? ` ${s.lives} de ${s.lives_max || 3} vidas.` : ''}`);
+  box().querySelector('.jg-q').insertAdjacentHTML('beforeend', `<div class="jg-ex ${r.ok ? 'ok' : 'no'}" id="jgEx"><b>${ic(r.ok ? 'check' : 'x', 22)}${title}${r.ok ? `<em>+${num(gain)}</em>` : ''}</b>${r.ok ? (hot ? `<small>${r.combo} seguidas: pontos ${xf(s.streak)}</small>` : extra ? `<small>Inclui ${extra} de bônus por ${r.combo} seguidas</small>` : '') : `<small>Resposta certa: <strong>${esc(r.options[r.right])}</strong></small>`}<p>${esc(r.explain)}</p><button class="btn w" data-j="next">${s.kind === 'duel' ? '<i></i>' : ''}<span>${last ? 'Ver resultado' : 'Continuar'}</span></button></div>`);
+  if (r.ok) { beep('ok', r.combo); shake(40); confetti(r.combo >= 3 ? 46 : 26); flash('ok'); if (hot) { beep('fire', hot); burst(hot, xf(s.streak), '+' + num(gain)); } else fly('+' + num(gain)); } else { if (was) beep('cold'); beep(r.opt === null && !late ? 'time' : 'no'); shake([60, 50, 60]); flash('no'); const q = $('#jgQ'); q.classList.add('jg-shk'); }
+  P.rdy = Date.now() + 500; roll($('#jgPts'), from, s.points); say(`${title}. ${r.ok ? `Mais ${gain} pontos.${hot ? ` ${r.combo} seguidas, pontos vezes ${String(s.streak).replace('.', ',')}.` : ''}` : `Resposta certa: ${r.options[r.right]}.`} ${r.explain}${hs ? ` ${s.lives} de ${s.lives_max || 3} vidas.` : ''}`);
   const nb = $('#jgEx .btn'); nb.focus({ preventScroll: true });
   if (box().offsetHeight > $('#s-partida').clientHeight) box().querySelector('.jg-q').classList.add('jg-tight'); // não coube: some com as alternativas que não importam mais
   requestAnimationFrame(() => { const sc = $('#s-partida'), ex = $('#jgEx'); if (ex && sc && alive(t)) sc.scrollTo({ top: sc.scrollHeight, behavior: calm() ? 'auto' : 'smooth' }); });
@@ -502,6 +512,12 @@ function confetti(n, f = $('#jgFx')) {
 }
 const flash = k => { const d = document.createElement('div'); d.className = 'jg-fsh ' + k; $('#jgFx').append(d); setTimeout(() => d.remove(), 600); };
 const fly = t => { if (calm()) return; const d = document.createElement('b'); d.className = 'jg-fly'; d.textContent = t; $('#jgFx').append(d); setTimeout(() => d.remove(), 1100); };
+// O multiplicador da sequência explode no meio da tela, maior e com mais faíscas a cada degrau.
+function burst(n, x, pts) {
+  if (calm()) return; const d = document.createElement('div'); d.className = 'jg-bu h' + n;
+  d.innerHTML = `<u></u>${n > 3 ? '<u class="b"></u>' : ''}${Array.from({ length: n * 5 }, (_, i) => `<s style="--a:${Math.round(360 / (n * 5) * i + Math.random() * 10)}deg;--l:${-Math.round(80 + Math.random() * 26 * n)}px"></s>`).join('')}<b>${x}</b><em>${pts}</em>`;
+  $('#jgFx').append(d); setTimeout(() => d.remove(), 1400);
+}
 function roll(el, a, b) { if (!el) return; if (calm() || a === b) { el.textContent = num(b); return; } const t0 = performance.now(), f = t => { const k = Math.min(1, (t - t0) / 600); el.textContent = num(a + (b - a) * (1 - (1 - k) ** 3)); if (k < 1 && el.isConnected) requestAnimationFrame(f); }; requestAnimationFrame(f); }
 
 // ---------- Fim ----------

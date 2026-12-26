@@ -24,7 +24,7 @@ const me = "(select id from profiles where email = 'ana@exemplo.com')";
   // cada som, tocado fora do alto-falante: tem volume e não estoura
   const src = fs.readFileSync(path.join(__dirname, '../../../jogo.js'), 'utf8'), code = src.slice(src.indexOf('let som = true'), src.indexOf('function beep('));
   const lab2 = await (await b.newContext()).newPage(), vol = await lab2.evaluate(async c => {
-    const r = {}; for (const [k, a] of [['tap'], ['tick'], ['go'], ['ok', 1], ['ok', 6], ['no'], ['time'], ['hurry', 5], ['hurry', 3], ['hurry', 1], ['win'], ['end'], ['shake'], ['open'], ['spin'], ['call']]) {
+    const r = {}; for (const [k, a] of [['tap'], ['tick'], ['go'], ['ok', 1], ['ok', 6], ['no'], ['time'], ['hurry', 5], ['hurry', 3], ['hurry', 1], ['win'], ['end'], ['shake'], ['open'], ['spin'], ['fire', 2], ['fire', 3], ['fire', 4], ['fire', 5], ['cold'], ['call']]) {
       const x = new OfflineAudioContext(1, 44100 * 3.2, 44100); new Function('ctx', 'k', 'a', c + '; audio(ctx); SND[k](a);')(x, k, a); const d = (await x.startRendering()).getChannelData(0); let p = 0, m = 0; for (let i = 0; i < d.length; i++) p = Math.max(p, Math.abs(d[i])); for (let i = 0; i + 4410 < d.length; i += 2205) { let s = 0; for (let j = 0; j < 4410; j++) s += d[i + j] ** 2; m = Math.max(m, Math.sqrt(s / 4410)); } r[k + (a || '')] = [+p.toFixed(2), +m.toFixed(3)];
     } return r;
   }, code);

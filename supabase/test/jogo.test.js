@@ -527,6 +527,14 @@ test('material sugerido no fim: só da matéria com mais erros, só anúncio abe
   s = await solo(u, 9, 'Farmacologia', 'facil'); assert.deepStrictEqual(s.mats, [], 'um erro só não sugere nada');
 });
 
+test('Desafio Mestre: sair com a pergunta na tela custa a pergunta e uma vida já na primeira vez', async () => {
+  const u = await signup('Pesquisa'); await as(u, 'game_home'); await db.query('insert into game_stats(user_id, xp) values ($1, 600) on conflict (user_id) do update set xp = 600', [u]);
+  const id = (await as(u, 'game_master')).id; await begin(id); await play(u, id, 2, 2); const q = (await as(u, 'game_next', id, 2)); assert.strictEqual(q.lives, 3);
+  let s = await as(u, 'game_away', id, 2, 0); assert.deepStrictEqual([s.away, s.pos, s.lives, s.combo, s.res.ok, s.done], [1, 3, 2, 0, false, false]); s = await as(u, 'game_away', id, 2, 0); assert.deepStrictEqual([s.pos, s.lives], [3, 2], 'reenvio não tira outra vida');
+  assert.strictEqual((await db.query('select 1 from game_qstats where qid = $1', [(await R(id)).qs[2].id])).rowCount, 0, 'pergunta largada não conta na estatística dela');
+  for (const i of [3, 4]) { await as(u, 'game_next', id, i); s = await as(u, 'game_away', id, i, s.away); } assert.deepStrictEqual([s.done, s.lives, s.hits], [true, 0, 2]);
+});
+
 test('sair do app com a pergunta na tela: avisa na primeira vez, perde a pergunta na segunda, reenvio não conta de novo', async () => {
   const u = await signup('Saiu'), [s] = await rnd(u, 'Farmacologia'), away = (...a) => as(u, 'game_away', s.id, ...a), raw = async () => one('select away, pos, combo, hits, points from game_players where round_id = $1', [s.id]);
   await as(u, 'game_next', s.id, 0); let a = await away(0, 0); assert.deepStrictEqual([a.away, a.pos, a.res, !!a.q], [1, 0, null, true]); clean(a);

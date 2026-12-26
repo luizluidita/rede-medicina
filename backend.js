@@ -301,6 +301,9 @@ const routes = [
   ['GET', /^\/caso$/, () => rpc('caso_home')],
   ['GET', /^\/caso\/preview$/, () => rpc('caso_preview')], // link aberto sem conta
   ['POST', /^\/caso$/, (m, b) => rpc('caso_guess', { p_track: b.track, p_day: b.day, p_step: b.step, p_opt: b.opt })],
+  // Trinca Vital: a pergunta que devolve a pessoa ao jogo
+  ['POST', /^\/trinca$/, (m, b) => rpc('trinca_ask', { p_theme: b.theme, p_step: b.step })],
+  ['POST', /^\/trinca\/answer$/, (m, b) => rpc('trinca_answer', { p_opt: b.opt })],
   // Jogo de quiz: rodada sozinho e duelo
   ['GET', /^\/game$/, () => rpc('game_home')],
   ['GET', /^\/game\/calls$/, () => rpc('game_calls')],

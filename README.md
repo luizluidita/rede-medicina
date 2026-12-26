@@ -44,6 +44,12 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - **Mais perguntas:** num arquivo JSON fora do repositório (campos `id`, `kind`, `level`, `subject`, `topic`, `sem`, `q`, `options`, `answer`, `explain`, `img`), rode `node supabase/gera-jogo.js perguntas /caminho/perguntas.json > /tmp/perguntas.sql` e execute o SQL no Supabase. Só acrescenta ou corrige; para tirar uma, `active = false`. Um tema aparece com 5 perguntas ou mais.
 - Testes: `npm test` e, com o servidor local no ar, `e2e-jogo.js`, `e2e-jogo-falhas.js`, `e2e-jogo-niveis.js` e `e2e-jogo-premios.js` em `supabase/test/local/` (podem rodar juntos, cada um com seu banco e porta). Usam perguntas inventadas: `node supabase/test/banco.js | psql ...` carrega no banco local. Com `BANCO=/caminho/perguntas.json` usam as verdadeiras, e `npm test` confere que nenhuma aparece nos arquivos do repositório.
 
+## Trinca Vital
+- Estudar > Praticar > cartão **Trinca Vital**. Juntar 3 peças do corpo humano, livre: toda peça conta, e cada fase traz outro tema (Corpo, Digestório, Esqueleto, Sangue). 4 iguais criam uma peça que limpa a linha e a coluna; 5 ou mais, uma que limpa todas daquele tipo.
+- Fase vencida abre uma carta com a curiosidade da peça mais juntada. Acabaram as jogadas: uma pergunta do banco do quiz. Acertou, volta com mais 6 jogadas; errou, é game over. Sem internet ou no máximo de perguntas do dia, a pergunta sai das curiosidades do próprio jogo.
+- Regras e telas em `trinca.js` e `trinca.css`; temas, textos e desenhos em `trinca-dados.js`; a pergunta em `supabase/trinca.sql` (rode depois do `schema.sql`), que só mostra a certa depois da resposta. Pontos e recorde ficam no aparelho e não valem para liga nem prêmio.
+- Testes: `node --test supabase/test/trinca.test.js` e, com `trinca.sql` e `test/banco.js` no banco local e o servidor no ar, `node supabase/test/local/e2e-trinca.js`.
+
 ## Caso do Dia
 - Estudar > Praticar > cartão **Caso do Dia**. Um paciente por dia em duas trilhas (início do curso e clínico), igual para todos, com até 5 pistas e 8 respostas para tocar. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.
 - Quem abre `#caso` sem ter conta vê a primeira pista e volta para o caso depois de entrar.

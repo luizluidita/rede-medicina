@@ -2445,7 +2445,7 @@ create or replace function public._game_cfg() returns jsonb language sql immutab
   "wpm": 180, "think": {"facil": 15, "media": 12, "dificil": 10}, "secs_min": 12, "secs_max": 45, "secs_pic": 20,
   "mult": {"facil": 1, "media": 1.5, "dificil": 2},
   "size": {"": 10, "facil": 10, "media": 15, "dificil": 20}, "size_one": 10, "size_min": 5, "hard_in_all": 3,
-  "master": {"media": 10, "dificil": 20, "min": 15, "miss": 3, "day": 3, "level": 4},
+  "master": {"media": 5, "dificil": 25, "min": 15, "miss": 3, "day": 3, "level": 4, "xp_max": 500, "crown": 15, "streak": [1, 1.5, 2, 2.5, 3]},
   "rest_days": 30, "club_days": 7, "pair_day": 3, "day_max": 100,
   "rounds": [[5, 1], [4, 2], [1, 3]], "shop": 10, "xp_max": 150,
   "fichas": {"max": 5, "open": 3},
@@ -2604,6 +2604,9 @@ create or replace function public._game_secs(q public.game_questions) returns in
 $$;
 create or replace function public._game_mult(p_level text) returns numeric language sql immutable as
 $$ select coalesce(_game_n('mult', p_level), 1) $$;
+-- Desafio Mestre: cada acerto seguido aumenta o multiplicador (x1 a x3). Nos outros modos fica vazio, e vale o bônus de até 500.
+create or replace function public._game_streak(p_level text, p_combo int) returns numeric language sql immutable as
+$$ select case when p_level = 'mestre' then (_game_cfg()->'master'->'streak'->>(least(greatest(p_combo, 1), 5) - 1))::numeric end $$;
 create or replace function public._game_mark(p_user uuid, p_qid text) returns void language sql security definer set search_path = public as
 $$ insert into game_seen values (p_user, p_qid, _now()) on conflict (user_id, qid) do update set at = excluded.at $$;
 -- Quantas perguntas diferentes do banco a pessoa já viu hoje, por qualquer caminho, e se chegou ao máximo.
@@ -2663,7 +2666,7 @@ begin
   select jsonb_agg(jsonb_build_object('id', t.id, 'ord', _game_ord(t.kind, t.options)) order by t.other, case t.level when 'facil' then 0 when 'dificil' then 2 else 1 end, t.rnd) into out from t;
   return out;
 end $$;
--- Desafio Mestre: todas as matérias, 10 médias e depois 20 difíceis (um nível completa o outro), só descansadas.
+-- Desafio Mestre: todas as matérias, 5 médias e depois 25 difíceis (um nível completa o outro), só descansadas.
 -- Com menos de 15 descansadas, completa até 15 com as vistas há mais tempo.
 create or replace function public._game_pick_master(p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare out jsonb;
@@ -2696,7 +2699,7 @@ begin
   if s.best >= 5 then k := k || 'combo5'::text; end if;
   if s.best >= 10 then k := k || 'combo10'::text; end if;
   if p.pos = r.n and p.hits = r.n and r.n >= 8 then k := k || 'perfeita'::text; end if;
-  if r.level = 'mestre' and p.hits >= 15 then k := k || 'mestre'::text; end if;
+  if r.level = 'mestre' and p.hits >= _game_n('master', 'crown') then k := k || 'mestre'::text; end if;
   if (select count(*) from game_answers a where a.round_id = r.id and a.user_id = p.user_id and a.ok and a.ms < 4000) >= 5 then k := k || 'raio'::text; end if;
   if s.streak >= 3 then k := k || 'dias3'::text; end if;
   if s.streak >= 7 then k := k || 'dias7'::text; end if;
@@ -2753,7 +2756,7 @@ begin
   wl := _game_wallet(p_user); -- antes do XP: as rodadas de hoje seguem o nível do começo do dia
   full_ := p.pos >= r.n or _game_out(r, p.pos - p.hits);
   if not p_quit and p.hits > 0 then v := round(p.points / 100.0) + case when full_ then 10 else 0 end + case when p.hits = r.n then 20 else 0 end; end if;
-  v := least(v, _game_n('xp_max')); -- uma rodada difícil não pula vários níveis
+  v := least(v, case when r.level = 'mestre' then _game_n('master', 'xp_max') else _game_n('xp_max') end); -- uma rodada difícil não pula vários níveis; o Mestre, mais difícil, vale mais
   if full_ then
     if s.last_day is distinct from d then
       s.streak := case when s.last_day = d - 1 then s.streak + 1 else 1 end; s.day_rounds := 0; s.last_day := d;
@@ -2934,7 +2937,7 @@ begin
     'repeats', r.repeats, 'lives', case when r.level = 'mestre' then greatest(coalesce(r.lives, _game_n('master', 'miss')) - (p.pos - p.hits), 0) end, 'lives_max', case when r.level = 'mestre' then coalesce(r.lives, _game_n('master', 'miss')) end,
     'paid', r.paid, 'goal', case when p.done_at is null and r.paid in ('bonus','bought') and r.level <> 'mestre' and _game_goal_left(me.id) then ceil(r.n * _game_n('chest', 'goal')) end, 'skin', coalesce((select skin from game_wallets where user_id = me.id), ''),
     'mixed', r.level not in ('', 'mestre') and exists (select 1 from jsonb_array_elements(r.qs) x join game_questions q on q.id = x->>'id' where q.level <> r.level), 'status', r.status, 'owner', r.owner_id = me.id, 'again', r.rematch_of is not null, 'left', greatest(r.expires_at - t, 0),
-    'pos', p.pos, 'points', p.points, 'combo', p.combo, 'best', p.best, 'hits', p.hits, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'quit', p.quit, 'away', p.away,
+    'pos', p.pos, 'points', p.points, 'combo', p.combo, 'streak', _game_streak(r.level, p.combo), 'best', p.best, 'hits', p.hits, 'started', p.starts_at is not null, 'starts_in', greatest(p.starts_at - t, 0), 'done', p.done_at is not null, 'quit', p.quit, 'away', p.away,
     'rival', _game_rival(r, me));
   if p.done_at is null and p.asked_at is not null then
     out := out || jsonb_build_object('q', _game_q(r, p.pos, false) || jsonb_build_object('left', greatest(coalesce(p.total_ms, 20000) - (t - p.asked_at), 0), 'total', coalesce(p.total_ms, 20000)));
@@ -2986,10 +2989,15 @@ begin
     'week_left', (extract(epoch from ((wk + 7)::timestamp at time zone 'America/Sao_Paulo')) * 1000)::bigint - _now(),
     'rank', _game_rank(me, wk, null), 'rank_lg', _game_rank(me, wk, lg));
 end $$;
+-- Coroa de Mestre: 15 acertos ou mais num Desafio Mestre terminado naquela semana. Rodada comprada não vale, como no ranking.
+create or replace function public._game_crown(p_user uuid, wk date) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from game_players p join game_rounds g on g.id = p.round_id where p.user_id = p_user and g.level = 'mestre' and g.paid <> 'bought' and not p.quit and p.hits >= _game_n('master', 'crown')
+    and p.done_at >= extract(epoch from (wk::timestamp at time zone 'America/Sao_Paulo')) * 1000 and p.done_at < extract(epoch from ((wk + 7)::timestamp at time zone 'America/Sao_Paulo')) * 1000)
+$$;
 create or replace function public._game_rank(me public.profiles, wk date, lg int) returns jsonb language sql stable security definer set search_path = public as $$
   with r as (select w.user_id, w.xp, coalesce(s.league, 0) league, _game_level(s.xp) lv, row_number() over (order by w.xp desc, w.at, w.user_id) k, count(*) over () c
     from game_weeks w join profiles p on p.id = w.user_id and not p.banned left join game_stats s on s.user_id = w.user_id where w.week = wk and w.xp > 0 and not coalesce(s.hidden, false) and (lg is null or coalesce(s.league, 0) = lg))
-  select coalesce(jsonb_agg(jsonb_build_object('pos', r.k, 'of', r.c, 'xp', r.xp, 'league', r.league, 'level', r.lv, 'me', r.user_id = me.id, 'user', jsonb_build_object('id', p.id, 'name', p.name, 'avatar', p.avatar_url, 'faculty', p.faculty)) order by r.k), '[]')
+  select coalesce(jsonb_agg(jsonb_build_object('pos', r.k, 'of', r.c, 'xp', r.xp, 'league', r.league, 'level', r.lv, 'me', r.user_id = me.id, 'crown', _game_crown(r.user_id, wk), 'user', jsonb_build_object('id', p.id, 'name', p.name, 'avatar', p.avatar_url, 'faculty', p.faculty)) order by r.k), '[]')
   from r join profiles p on p.id = r.user_id where r.k <= 20 or r.user_id = me.id
 $$;
 
@@ -3141,7 +3149,7 @@ begin
     if p_opt not between 0 and jsonb_array_length(v_q->'ord') - 1 then perform _fail('Alternativa inválida.'); end if;
     v_ok := (v_q->'ord'->>p_opt)::int = q.answer;
   end if;
-  if v_ok then v_c := p.combo + 1; v_pts := round((1000 - 500.0 * greatest(v_ms - 500, 0) / (v_tot - 500) + least(v_c - 1, 5) * 100) * _game_mult(q.level)); end if; -- meio segundo de folga para a internet
+  if v_ok then v_c := p.combo + 1; v_pts := round((1000 - 500.0 * greatest(v_ms - 500, 0) / (v_tot - 500) + case when r.level = 'mestre' then 0 else least(v_c - 1, 5) * 100 end) * _game_mult(q.level) * coalesce(_game_streak(r.level, v_c), 1)); end if; -- meio segundo de folga para a internet
   -- Conta só a primeira vez da pessoa com esta pergunta (nem no jogo, nem votando na Comunidade), sem alunos de teste nem quem largou a tela.
   if not (p_opt is null and (p.away > 1 or _now() - p.asked_at > v_tot + 10000)) and not exists (select 1 from game_answers where user_id = p.user_id and qid = q.id)
     and not exists (select 1 from poll_votes v join posts x on x.id = v.post_id where v.user_id = p.user_id and x.quiz_ref = q.id)

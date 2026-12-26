@@ -325,15 +325,32 @@ test('relógio de cada nível: o banco recusa depois do tempo dela, e o prazo do
 test('Desafio Mestre: abre no nível 4, sem fáceis, acaba no 3º erro, 3 por dia, marca e medalha', async () => {
   const u = await signup('Mestra'); await rejects(as(u, 'game_master'), /nível 4/); await as(u, 'game_home'); await db.query('insert into game_stats(user_id, xp) values ($1, 599) on conflict (user_id) do update set xp = 599', [u]); await rejects(as(u, 'game_master'), /nível 4/); await db.query('update game_stats set xp = 600 where user_id = $1', [u]);
   let s = await as(u, 'game_master'); assert.strictEqual((await as(u, 'game_master')).id, s.id, 'dois toques, uma tentativa'); await begin(s.id);
-  const l = (await R(s.id)).qs.map(q => byId.get(q.id).level); assert.deepStrictEqual([s.n, l.filter(x => x === 'facil').length, s.lives, s.mixed, s.theme_name], [30, 0, 3, false, 'Desafio Mestre']); assert.deepStrictEqual(l, [...l].sort().reverse(), 'médias antes das difíceis');
+  const l = (await R(s.id)).qs.map(q => byId.get(q.id).level); assert.deepStrictEqual([s.n, l.filter(x => x === 'facil').length, s.lives, s.mixed, s.theme_name], [30, 0, 3, false, 'Desafio Mestre']); assert.deepStrictEqual(l, [...l].sort().reverse(), 'médias antes das difíceis'); assert.strictEqual(l.filter(x => x === 'media').length, 5);
   s = await play(u, s.id, 15, 17); assert.deepStrictEqual([s.done, s.lives, s.hits], [false, 1, 15]); s = await play(u, s.id, 0, 18);
-  assert.deepStrictEqual([s.done, s.status, s.lives, s.pos, s.stats.master], [true, 'done', 0, 18, 15]); assert.ok(s.medals.includes('mestre')); assert.strictEqual(s.xp, Math.min(150, Math.round(s.points / 100) + 10)); assert.strictEqual((await seen(u)).length, 18, 'só as entregues'); 
+  assert.deepStrictEqual([s.done, s.status, s.lives, s.pos, s.stats.master], [true, 'done', 0, 18, 15]); assert.ok(s.medals.includes('mestre')); assert.strictEqual(s.xp, Math.min(500, Math.round(s.points / 100) + 10)); assert.ok(s.xp > 150, 'passa do limite da rodada normal'); assert.strictEqual((await seen(u)).length, 18, 'só as entregues'); 
   const old = () => db.query('update game_rounds set created_at = created_at - 4000 where owner_id = $1', [u]);
   await old(); s = await as(u, 'game_master'); await begin(s.id); s = await play(u, s.id, 2, 5); assert.deepStrictEqual([s.done, s.stats.master], [true, 15], 'a marca não baixa'); assert.strictEqual((await as(u, 'game_home')).master.left, 1);
   await old(); s = await as(u, 'game_master'); await as(u, 'game_quit', s.id); await old(); await rejects(as(u, 'game_master'), /3 tentativas/); assert.strictEqual((await as(u, 'game_home')).master.left, 0);
   await db.query('update game_rounds set created_at = created_at - 86400000 where owner_id = $1', [u]); await as(u, 'game_master'); assert.strictEqual((await as(u, 'game_solo', '', 'mestre')).level, '', 'não entra pela porta dos fundos');
   // com quase tudo visto, completa até 15 e avisa
   await db.query("insert into game_seen select $1, id, _now() - 86400000 from game_questions on conflict do nothing", [u]); await old(); s = await as(u, 'game_master'); assert.deepStrictEqual([s.n, s.repeats], [15, true]);
+});
+
+test('sequência no Mestre: x1, x1,5, x2, x2,5, x3 e volta ao x1 no erro; outros modos seguem com o bônus', async () => {
+  const u = await signup('Sequente'); await as(u, 'game_home'); await db.query('insert into game_stats(user_id, xp) values ($1, 600) on conflict (user_id) do update set xp = 600', [u]);
+  const id = (await as(u, 'game_master')).id; await begin(id); let s = await play(u, id, 6, 7); assert.strictEqual(s.streak, 1); s = await play(u, id, 99, 9); assert.strictEqual(s.streak, 1.5);
+  const rows = (await db.query('select a.*, q.level, p.total_ms from game_answers a join game_questions q on q.id = a.qid join game_players p using (round_id, user_id) where a.round_id = $1 order by a.pos', [id])).rows, by = [1, 1.5, 2, 2.5, 3, 3, 0, 1, 1.5];
+  rows.forEach((a, i) => { const lv = { media: 1.5, dificil: 2 }[a.level]; if (!by[i]) return assert.strictEqual(a.points, 0); assert.ok(a.points <= 1000 * lv * by[i] && a.points > 900 * lv * by[i], `${i}: ${a.points}`); });
+  const n = await as(u, 'game_solo', ''); await begin(n.id); s = await play(u, n.id, 3, 3); assert.strictEqual(s.streak, null);
+});
+
+test('coroa de Mestre: 15 acertos, só na semana, sem rodada comprada', async () => {
+  const u = await signup('Coroada'), wk = (await one('select _game_week()::text w')).w; await as(u, 'game_home'); await db.query('insert into game_stats(user_id, xp) values ($1, 600) on conflict (user_id) do update set xp = 600', [u]);
+  const mine = async () => (await as(u, 'game_home')).rank.find(x => x.me).crown, go = async n => { await db.query('update game_rounds set created_at = created_at - 86400000 where owner_id = $1', [u]); const s = await as(u, 'game_master'); await begin(s.id); return play(u, s.id, n, n + 3); };
+  await go(14); assert.strictEqual(await mine(), false); const s = await go(15); assert.strictEqual(await mine(), true); assert.ok(s.xp > 150 && s.xp <= 500);
+  await db.query("update game_rounds set paid = 'bought' where id = $1", [s.id]); assert.strictEqual(await mine(), false, 'comprada não vale'); await db.query("update game_rounds set paid = 'bonus' where id = $1", [s.id]);
+  assert.strictEqual((await one('select _game_crown($1, $2::date + 7) c', [u, wk])).c, false, 'na semana seguinte some');
+  const v = await signup('Semcoroa'), n = await as(v, 'game_solo', ''); await begin(n.id); await play(v, n.id, 10); assert.strictEqual((await as(v, 'game_home')).rank.find(x => x.me).crown, false);
 });
 
 test('atualizar o banco com partidas em andamento', async () => {

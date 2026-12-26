@@ -6,7 +6,7 @@ const { chromium } = require('playwright'), { Client } = require('pg');
 const db = new Client({ connectionString: process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mdev' });
 const URL_ = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[2] || '/tmp/shots-marcar', errors = [];
 (async () => {
-  fs.mkdirSync(OUT, { recursive: true }); await db.connect();
+  fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query('delete from notices'); // os exemplos já trazem avisos
   const uid = async e => (await db.query('select id from auth.users where email = $1', [e])).rows[0].id, sofia = await uid('sofia@exemplo.com'), diego = await uid('diego@exemplo.com');
   const post = async (u, t, anon) => (await db.query("insert into posts(user_id, type, text, anon, comments_open, created_at) values ($1, 'text', $2, $3, true, _now()) returning id", [u, t, anon])).rows[0].id;
   const id = await post(sofia, 'Alguém tem resumo de Fisiologia renal para a prova de sexta?', false), an = await post(sofia, 'Estou com medo da prova oral. Alguém mais?', true);

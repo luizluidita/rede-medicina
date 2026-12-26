@@ -247,7 +247,7 @@ function masterH(s) {
 }
 async function masterSheet() {
   await getHome(); const m = H.master, b = H.me.master, w = wal(), l = mLives(); if (m.left && noLeft()) return doneSheet();
-  sheet(`<div class="jg-mt">${shp(3, 40)}<h3>Desafio Mestre</h3>${hearts(l, false, l)}</div><p>Todas as matérias: 5 perguntas médias e depois só difíceis. Cada acerto seguido aumenta o multiplicador, até x3. Vale até 500 XP. Com 15 acertos, você ganha a coroa de Mestre no ranking da semana. No ${l > 3 ? 'quarto' : 'terceiro'} erro, acaba.${l > 3 ? ' Sua vida extra entra agora.' : ''}</p>${b ? `<p class="mut">Sua melhor marca: ${b} ${b === 1 ? 'acerto' : 'acertos'}.</p>` : ''}<p class="mut">${m.left ? `${tries(mLeft())}. Cada uma gasta 1 rodada${w && !w.free ? ' extra' : ''}.` : 'Você já fez as 3 tentativas de hoje. Amanhã tem mais.'}</p>${m.left ? '<button class="btn w jg-gd" data-j="masterGo">Começar</button>' : '<button class="btn gh w" data-j="stay">Entendi</button>'}`, '.btn');
+  sheet(`<div class="jg-mt">${shp(3, 40)}<h3>Desafio Mestre</h3>${hearts(l, false, l)}</div><p>Todas as matérias: 5 perguntas médias e depois só difíceis. Cada acerto seguido aumenta o multiplicador, até x3. Vale até 500 XP. Com 15 acertos, você ganha a coroa de Mestre no ranking da semana. No ${l > 3 ? 'quarto' : 'terceiro'} erro, acaba.${l > 3 ? ' Sua vida extra entra agora.' : ''}</p><p><b>Sem pesquisar:</b> sair do jogo ou abrir a busca do Google com a pergunta na tela custa a pergunta e 1 vida. Atender uma ligação também conta.</p>${b ? `<p class="mut">Sua melhor marca: ${b} ${b === 1 ? 'acerto' : 'acertos'}.</p>` : ''}<p class="mut">${m.left ? `${tries(mLeft())}. Cada uma gasta 1 rodada${w && !w.free ? ' extra' : ''}.` : 'Você já fez as 3 tentativas de hoje. Amanhã tem mais.'}</p>${m.left ? '<button class="btn w jg-gd" data-j="masterGo">Começar</button>' : '<button class="btn gh w" data-j="stay">Entendi</button>'}`, '.btn');
 }
 const HOW = [['timer', 'Pontos e níveis', 'Rapidez e acertos seguidos valem mais. Os pontos viram XP, e no nível 4 abre o Desafio Mestre.'],
   ['play', 'Rodadas', 'São 3 grátis por dia, 2 no nível 4 e 1 do 5 em diante. Baús dão extras.'], ['swords', 'Fichas', 'Desafiar gasta 1. Terminar uma rodada ou duelo dá 1, e vencer dá mais 1.'],
@@ -366,18 +366,20 @@ document.addEventListener('visibilitychange', () => veil(document.hidden));
 for (const n of ['contextmenu', 'copy', 'cut', 'dragstart', 'selectstart']) document.addEventListener(n, e => { if (P && P.ph === 'q' && e.target.nodeType && $('#s-partida').contains(e.target)) e.preventDefault(); });
 addEventListener('keyup', e => { if (e.key === 'PrintScreen' && P && P.ph === 'q') { veil(true); setTimeout(() => veil(!document.hasFocus()), 1500); } });
 // Sair do app (ou trocar de aba) por 2 segundos ou mais com a pergunta na tela: na 1ª vez avisa, na 2ª a pergunta é perdida.
+// No Desafio Mestre perde já na 1ª (e com ela uma vida), e conta também o app sem foco com algo por cima, como a busca do Google na tela.
 // Guardado também no aparelho, para fechar e abrir o app não escapar. Outro aparelho ao lado não dá para perceber.
 const AWAY = 2000, outK = v => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem('m_fora') || 'null'); if (v) sessionStorage.setItem('m_fora', JSON.stringify(v)); else sessionStorage.removeItem('m_fora'); } catch { /* sem armazenamento */ } return null; };
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { const o = outK(); if (P && P.ph === 'q' && P.pick === null && !(o && o.id === P.id && o.pos === P.s.q.pos)) outK({ id: P.id, pos: P.s.q.pos, at: Date.now() }); } else backIn();
-});
+const isM = () => !!P && !!P.s && P.s.level === 'mestre';
+const outOf = () => { const o = outK(); if (P && P.ph === 'q' && P.pick === null && !(o && o.id === P.id && o.pos === P.s.q.pos)) outK({ id: P.id, pos: P.s.q.pos, at: Date.now() }); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) outOf(); else backIn(); });
+addEventListener('blur', () => { if (isM()) outOf(); }); addEventListener('focus', () => { if (isM()) backIn(); });
 async function backIn() {
   const o = outK(); if (!o || !P || P.id !== o.id || !P.s || document.hidden) return; outK(null); if (Date.now() - o.at < AWAY) return;
-  const t = P.t, seen = P.s.away || 0, lose = seen > 0 && P.ph === 'q' && P.pick === null && P.s.q.pos === o.pos;
+  const t = P.t, seen = P.s.away || 0, lose = (seen > 0 || isM()) && P.ph === 'q' && P.pick === null && P.s.q.pos === o.pos;
   if (lose) { P.pick = -1; clearInterval(P.tick); calmDown(); document.querySelectorAll('.jg-o').forEach(b => { b.setAttribute('aria-disabled', 'true'); b.classList.add('dim'); }); }
   const s = await sure(t, () => api('POST', `/game/${P.id}/away`, { pos: o.pos, seen })); if (!s || !alive(t)) return; P.s.away = s.away;
   if (lose) { if (!s.res) return step(s); P.fora = true; result(s); return; }
-  if (s.away === 1) { toast('Você saiu do jogo. Se sair de novo, perde a pergunta.'); say('Você saiu do jogo. Se sair de novo, perde a pergunta.'); }
+  if (s.away === 1 && !isM()) { toast('Você saiu do jogo. Se sair de novo, perde a pergunta.'); say('Você saiu do jogo. Se sair de novo, perde a pergunta.'); }
 }
 document.addEventListener('visibilitychange', () => { if (!P || !P.pk) return; if (document.hidden) gone(); else peek(); });
 function onPeek(d) {
@@ -414,7 +416,7 @@ function lobby() {
 
 function count(ms) {
   P.ph = 'count'; const t = P.t, at = Date.now() + ms; let last = '';
-  put(`${topH()}<div class="jg-mid"><p class="jg-tg w">${esc(P.s.theme_name)}</p><div class="jg-n" id="jgN" aria-hidden="true"></div>${P.rv ? `<p class="jg-tg w">Você x ${esc(first(P.rv.user.name))}</p>` : P.s.level === 'mestre' ? `<p class="jg-tg w">${hearts(P.s.lives, false, P.s.lives_max || 3)}</p>` : `<p class="jg-tg w">${P.s.n} perguntas</p>`}${P.s.repeats ? '<p class="jg-tg w">Você já viu quase tudo deste tema: algumas vão repetir.</p>' : ''}${P.s.goal ? `<p class="jg-tg w">Meta: acerte ${P.s.goal} de ${P.s.n} e ganhe ${META}.</p>` : ''}<p class="jg-tg w jg-st">Fique no app: na 2ª vez que sair com a pergunta na tela, você perde ela.</p></div>`); say('Prepare-se. A partida vai começar. Fique no app: quem sai durante a pergunta recebe um aviso e, na segunda vez, perde a pergunta.');
+  put(`${topH()}<div class="jg-mid"><p class="jg-tg w">${esc(P.s.theme_name)}</p><div class="jg-n" id="jgN" aria-hidden="true"></div>${P.rv ? `<p class="jg-tg w">Você x ${esc(first(P.rv.user.name))}</p>` : P.s.level === 'mestre' ? `<p class="jg-tg w">${hearts(P.s.lives, false, P.s.lives_max || 3)}</p>` : `<p class="jg-tg w">${P.s.n} perguntas</p>`}${P.s.repeats ? '<p class="jg-tg w">Você já viu quase tudo deste tema: algumas vão repetir.</p>' : ''}${P.s.goal ? `<p class="jg-tg w">Meta: acerte ${P.s.goal} de ${P.s.n} e ganhe ${META}.</p>` : ''}<p class="jg-tg w jg-st">${isM() ? 'Fique no jogo: se sair ou abrir a busca do Google com a pergunta na tela, você perde a pergunta e 1 vida.' : 'Fique no app: na 2ª vez que sair com a pergunta na tela, você perde ela.'}</p></div>`); say(`Prepare-se. A partida vai começar. ${isM() ? 'Fique no jogo: quem sai ou abre outra coisa durante a pergunta perde a pergunta e uma vida.' : 'Fique no app: quem sai durante a pergunta recebe um aviso e, na segunda vez, perde a pergunta.'}`);
   const f = () => {
     if (!alive(t)) return; const l = at - Date.now(), v = l > 3000 ? 'Prepare-se' : l > 0 ? String(Math.ceil(l / 1000)) : 'Já!';
     if (v !== last) { last = v; const e = $('#jgN'); e.innerHTML = `<b class="${v.length > 3 ? 'sm' : ''}">${v}</b>`; if (v.length < 2) { beep('tick'); shake(15); } }
@@ -487,7 +489,7 @@ function result(s) {
   const cb = $('#jgCb'); cb.classList.toggle('on', s.combo > 1); cb.querySelector('b').textContent = cbT(s); cb.classList.toggle('jg-hot', s.combo > 1);
   paintRival();
   const late = r.opt === null && P.pick >= 0; // escolheu, mas a internet só entregou depois do prazo
-  const fora = P.fora; P.fora = false; const title = fora ? 'Você saiu do jogo e perdeu esta' : late ? 'Sua resposta não chegou a tempo' : r.ok ? ['Boa!', 'Certíssimo!', 'Mandou bem!', 'É isso!'][s.pos % 4] : r.opt === null ? 'O tempo acabou' : 'Não foi dessa vez';
+  const isMst = s.level === 'mestre', fora = P.fora; P.fora = false; const title = fora ? (isMst ? 'Você saiu: perdeu a pergunta e 1 vida' : 'Você saiu do jogo e perdeu esta') : late ? 'Sua resposta não chegou a tempo' : r.ok ? ['Boa!', 'Certíssimo!', 'Mandou bem!', 'É isso!'][s.pos % 4] : r.opt === null ? 'O tempo acabou' : 'Não foi dessa vez';
   const hot = s.streak && r.ok && r.combo > 1 ? Math.min(r.combo, 5) : 0, extra = !hot && r.combo > 1 ? Math.round(Math.min(r.combo - 1, 5) * 100 * (r.x || 1)) : 0, hs = $('#jgHs');
   if (hs) hs.innerHTML = hearts(s.lives, !r.ok, s.lives_max || 3);
   box().querySelector('.jg-q').insertAdjacentHTML('beforeend', `<div class="jg-ex ${r.ok ? 'ok' : 'no'}" id="jgEx"><b>${ic(r.ok ? 'check' : 'x', 22)}${title}${r.ok ? `<em>+${num(gain)}</em>` : ''}</b>${r.ok ? (hot ? `<small>${r.combo} seguidas: pontos ${xf(s.streak)}</small>` : extra ? `<small>Inclui ${extra} de bônus por ${r.combo} seguidas</small>` : '') : `<small>Resposta certa: <strong>${esc(r.options[r.right])}</strong></small>`}<p>${esc(r.explain)}</p><button class="btn w" data-j="next">${s.kind === 'duel' ? '<i></i>' : ''}<span>${last ? 'Ver resultado' : 'Continuar'}</span></button></div>`);

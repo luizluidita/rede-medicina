@@ -3151,7 +3151,7 @@ begin
   end if;
   if v_ok then v_c := p.combo + 1; v_pts := round((1000 - 500.0 * greatest(v_ms - 500, 0) / (v_tot - 500) + case when r.level = 'mestre' then 0 else least(v_c - 1, 5) * 100 end) * _game_mult(q.level) * coalesce(_game_streak(r.level, v_c), 1)); end if; -- meio segundo de folga para a internet
   -- Conta só a primeira vez da pessoa com esta pergunta (nem no jogo, nem votando na Comunidade), sem alunos de teste nem quem largou a tela.
-  if not (p_opt is null and (p.away > 1 or _now() - p.asked_at > v_tot + 10000)) and not exists (select 1 from game_answers where user_id = p.user_id and qid = q.id)
+  if not (p_opt is null and (p.away > case when r.level = 'mestre' then 0 else 1 end or _now() - p.asked_at > v_tot + 10000)) and not exists (select 1 from game_answers where user_id = p.user_id and qid = q.id)
     and not exists (select 1 from poll_votes v join posts x on x.id = v.post_id where v.user_id = p.user_id and x.quiz_ref = q.id)
     and not exists (select 1 from auth.users where id = p.user_id and raw_app_meta_data ? 'demo') then
     insert into game_qstats values (q.id, 1, v_ok::int, v_ms) on conflict (qid) do update set tries = game_qstats.tries + 1, hits = game_qstats.hits + excluded.hits, ms = game_qstats.ms + excluded.ms;
@@ -3201,6 +3201,7 @@ begin
     'rematch', (select x.id from game_rounds x where x.rematch_of = r.id and x.status in ('wait','live') and x.owner_id <> me.id));
 end $$;
 -- Saiu do app com a pergunta na tela: a primeira vez só avisa (pode ser uma ligação); da segunda em diante perde a pergunta.
+-- No Desafio Mestre perde já na primeira, e a pergunta perdida custa uma vida.
 -- p_seen é quantas saídas o app já conhecia: repetir o mesmo envio, por internet ruim, não conta duas vezes.
 create or replace function public.game_away(p_round bigint, p_pos int, p_seen int default 0) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); r game_rounds; p game_players;
@@ -3209,7 +3210,7 @@ begin
   select * into p from game_players where round_id = r.id and user_id = me.id;
   if p.away = p_seen and p.done_at is null and (p.pos = p_pos and p.asked_at is not null or p.pos = p_pos + 1) then
     update game_players set away = away + 1 where round_id = r.id and user_id = me.id returning * into p;
-    if p.away > 1 and p.pos = p_pos then perform _game_put(r, p, null); end if;
+    if (p.away > 1 or r.level = 'mestre') and p.pos = p_pos then perform _game_put(r, p, null); end if;
   end if;
   return _game_state(r.id, me) || jsonb_build_object('res', _game_res(r, me.id, p_pos));
 end $$;

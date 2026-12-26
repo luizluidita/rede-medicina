@@ -115,6 +115,8 @@ create table if not exists public.comments (
   created_at bigint not null
 );
 create index if not exists comments_post on public.comments(post_id);
+-- Pessoas marcadas com @: {"nome.de.usuario": "id"} do momento do comentário (quem troca de nome de usuário continua marcado).
+alter table public.comments add column if not exists mentions jsonb not null default '{}';
 create table if not exists public.reports (
   id bigint generated always as identity primary key,
   post_id bigint not null references public.posts(id),
@@ -791,23 +793,47 @@ declare me profiles := _me(); p posts := _get_post(p_id);
 begin
   if p.hidden then perform _fail('Publicação ocultada.'); end if;
   if p.user_id = me.id then update notices set seen = true where user_id = me.id and kind = 'comment' and ref = p.id and not seen; end if;
+  update notices set seen = true where user_id = me.id and kind = 'mention' and ref = p.id and not seen;
   if p.ask and p.user_id = me.id then -- quem perguntou abriu as respostas: deixam de ser novas
     update posts set ask_seen = greatest(ask_seen, coalesce((select max(id) from comments where post_id = p.id), 0)) where id = p.id;
   end if;
   return coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'text', c.text, 'created_at', c.created_at,
       'mine', c.user_id = me.id, 'anon_author', p.anon and c.user_id = p.user_id,
-      'author', case when p.anon and c.user_id = p.user_id then null else _user(u, me) end) order by c.id)
+      'author', case when p.anon and c.user_id = p.user_id then null else _user(u, me) end,
+      'mentions', coalesce((select jsonb_agg(jsonb_build_object('at', m.key, 'id', x.id, 'username', x.username))
+        from jsonb_each_text(c.mentions) m join profiles x on x.id::text = m.value and not x.banned), '[]')) order by c.id)
     from comments c join profiles u on u.id = c.user_id where c.post_id = p.id and not c.removed), '[]');
 end $$;
 
+-- Quem foi marcado num texto. Vale "@ana.souza" (com ponto final depois também); e-mail não conta.
+-- Marcar a si mesmo também vira link: se não virasse, revelaria o autor de um post anônimo.
+create or replace function public._mentions(t text) returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(u.username, u.id), '{}')
+  from (select distinct lower(m[1]) w from regexp_matches(t, '(?:^|[^[:alnum:]_.@])@([A-Za-z0-9._]+)', 'g') m) x
+  cross join lateral (select username, id from profiles where username in (x.w, rtrim(x.w, '.')) and not banned order by length(username) desc limit 1) u
+$$;
+
+-- Lista que aparece ao digitar @: primeiro quem já está na conversa (nunca o autor anônimo), depois os outros por nome.
+create or replace function public.mention_list(p_id bigint, p_q text default '') returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id); q text := left(_plain(btrim(coalesce(p_q, ''))), 24);
+begin
+  if p.hidden then return '[]'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', y.id, 'name', y.name, 'username', y.username, 'faculty', y.faculty, 'verified', y.verified, 'avatar', y.avatar_url) order by y.here desc, y.name, y.id)
+    from (select u.*, not (p.anon and u.id = p.user_id) and (u.id = p.user_id or exists (select 1 from comments c where c.post_id = p.id and c.user_id = u.id and not c.removed)) as here
+      from profiles u where not u.banned and u.id <> me.id and (starts_with(u.username, q) or strpos(' ' || _plain(u.name), ' ' || q) > 0)
+      order by here desc, u.name, u.id limit 8) y), '[]');
+end $$;
+
 create or replace function public.add_comment(p_id bigint, p_text text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare me profiles := _me(); p posts := _get_post(p_id); t text := _clip(p_text, 1000, 'O comentário');
+declare me profiles := _me(); p posts := _get_post(p_id); t text := _clip(p_text, 1000, 'O comentário'); mt jsonb;
 begin
   perform _need_terms(me);
   if _quiz_running(p) then perform _fail('Os comentários abrem quando o quiz terminar.'); end if;
   if not p.comments_open or p.hidden then perform _fail('Os comentários desta publicação estão travados.'); end if;
   if t !~ '[^[:space:]\u200b-\u200f\ufeff]' then perform _fail('Escreva o comentário.'); end if;
-  insert into comments(post_id, user_id, text, created_at) values (p.id, me.id, t, _now());
+  mt := _mentions(t);
+  if (select count(*) from jsonb_object_keys(mt)) > 10 then perform _fail('Marque no máximo 10 pessoas por comentário.'); end if;
+  insert into comments(post_id, user_id, text, mentions, created_at) values (p.id, me.id, t, mt, _now());
   return jsonb_build_object('ok', true);
 end $$;
 
@@ -2064,6 +2090,23 @@ exception when others then raise warning 'aviso: %', sqlerrm; return null;
 end $$;
 create or replace trigger m_notice after insert on public.comments for each row execute function public._on_comment();
 
+-- Marcação com @. O dono da publicação já recebe o aviso de comentário, então não recebe outro.
+-- Autor de post anônimo que marca alguém aparece como "Autor (anônimo)".
+create or replace function public._on_mention() returns trigger language plpgsql security definer set search_path = public as $$
+declare p posts; who text; uid uuid;
+begin
+  select * into p from posts where id = new.post_id;
+  if p.removed or p.hidden then return null; end if;
+  if p.anon and new.user_id = p.user_id then who := 'Autor (anônimo)'; else select name into who from profiles where id = new.user_id; end if;
+  for uid in select distinct value::uuid from jsonb_each_text(new.mentions) loop
+    continue when uid in (new.user_id, p.user_id);
+    if _notify(uid, 'mention', p.id, new.created_at) then perform _push(uid, who || ' marcou você em um comentário', new.text, 'post/' || p.id, 'm' || p.id); end if;
+  end loop;
+  return null;
+exception when others then raise warning 'aviso: %', sqlerrm; return null;
+end $$;
+create or replace trigger m_mention after insert on public.comments for each row when (new.mentions <> '{}') execute function public._on_mention();
+
 create or replace function public._on_like() returns trigger language plpgsql security definer set search_path = public as $$
 declare p posts;
 begin
@@ -2092,7 +2135,19 @@ create or replace function public._notice(n public.notices) returns jsonb langua
 declare p posts; o orders; l listings; po payouts; u profiles; c int; who text; txt text; sub text := ''; url text; pic text; ic text;
 begin
   if n.kind = 'duel' then return _notice_duel(n); end if;
-  if n.kind in ('comment','like') then
+  if n.kind = 'mention' then
+    select * into p from posts where id = n.ref and not removed and not hidden;
+    select count(distinct k.user_id) into c from comments k where k.post_id = p.id and not k.removed and k.user_id <> n.user_id and k.created_at >= n.since
+      and exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text);
+    if p.id is null or c = 0 then return null; end if;
+    select x.* into u from comments k join profiles x on x.id = k.user_id where k.post_id = p.id and not k.removed and k.user_id <> n.user_id and k.created_at >= n.since
+      and exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text) order by k.id desc limit 1;
+    who := u.name;
+    if p.anon and u.id = p.user_id then who := 'Autor (anônimo)'; u := null; end if; -- nem o nome, nem a foto
+    who := who || case when c = 2 then ' e mais 1 pessoa' when c > 2 then ' e mais ' || (c - 1) || ' pessoas' else '' end;
+    ic := 'chat'; url := 'post/' || p.id; sub := left(regexp_replace(p.text, '\s+', ' ', 'g'), 90);
+    txt := case when c = 1 then 'marcou você em um comentário' else 'marcaram você nos comentários' end;
+  elsif n.kind in ('comment','like') then
     select * into p from posts where id = n.ref and not removed and not hidden;
     if p.id is null then return null; end if;
     url := 'post/' || p.id; sub := left(regexp_replace(p.text, '\s+', ' ', 'g'), 90);
@@ -2438,7 +2493,7 @@ begin
   end loop;
 end $$;
 alter table public.notices drop constraint if exists notices_kind_check;
-alter table public.notices add constraint notices_kind_check check (kind in ('comment','like','order','payout','seal','duel'));
+alter table public.notices add constraint notices_kind_check check (kind in ('comment','like','order','payout','seal','duel','mention'));
 
 -- Números do jogo, todos aqui. Para ajustar, mude e rode de novo (as telas falam em "cerca de" 20, 19 e 17 segundos: jogo.js).
 create or replace function public._game_cfg() returns jsonb language sql immutable as $$ select '{

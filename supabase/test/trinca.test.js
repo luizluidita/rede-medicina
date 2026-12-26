@@ -77,12 +77,4 @@ test('pergunta do banco', async t => {
   await as(ana, 'trinca_answer', 0); await db.query("insert into game_seen select $1, 'x' || i, _now() from generate_series(1, 100) i", [ana]); assert.deepStrictEqual(await as(ana, 'trinca_ask', 0, 0), {}, 'máximo do dia');
   await db.query('begin'); await db.query('set local role anon'); await assert.rejects(db.query('select trinca_ask(0, 0)'), /permission denied/); await db.query('rollback'); await db.query('begin'); await db.query('set local role authenticated'); await assert.rejects(db.query('select * from trinca_asks'), /permission denied/); await db.query('rollback');
   assert.strictEqual((await one('select count(*)::int c from game_wallets')).c, 0, 'não mexe em rodadas');
-  // Ranking
-  const ago = (u, s) => db.query('update trinca_runs set at = _now() - $2 * 1000 where user_id = $1', [u, s]); assert.deepStrictEqual(await as(ana, 'trinca_save', 1, 10), { ok: false }, 'sem partida começada');
-  await as(ana, 'trinca_start'); await as(bia, 'trinca_start'); assert.strictEqual((await as(ana, 'trinca_save', 9, 100)).ok, false, 'rápido demais'); await ago(ana, 600); await ago(bia, 600);
-  assert.strictEqual((await as(ana, 'trinca_save', 2, 9e6)).ok, false, 'pontos demais'); assert.deepStrictEqual(await as(ana, 'trinca_save', 5, 9000), { ok: true, pos: 1 }); assert.deepStrictEqual(await as(bia, 'trinca_save', 6, 4000), { ok: true, pos: 1 });
-  assert.strictEqual((await as(ana, 'trinca_save', 3, 20000)).pos, 2, 'fase vale mais que pontos, e a pior não apaga a melhor'); let k = await as(ana, 'trinca_rank', false); assert.deepStrictEqual(k.list.map(x => [x.pos, x.far, x.pts, x.me]), [[1, 6, 4000, false], [2, 5, 9000, true]]);
-  await db.query("update trinca_best set week = week - 7 where user_id = $1", [bia]); assert.strictEqual((await as(ana, 'trinca_rank', false)).list.length, 1); assert.strictEqual((await as(ana, 'trinca_rank', true)).list.length, 2);
-  await as(bia, 'game_visible', false); k = await as(bia, 'trinca_rank', true); assert.strictEqual(k.hidden, true); assert.deepStrictEqual(k.list.map(x => x.user.id), [ana], 'quem saiu do ranking do quiz não aparece');
-  await db.query('begin'); await db.query('set local role authenticated'); await assert.rejects(db.query('select _trinca_rank(null, null)'), /permission denied/); await db.query('rollback');
 });

@@ -6,6 +6,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 ## O que já funciona
 - Conta: cadastro com e-mail e senha (18+ e aceite dos Termos), login, sair, **esqueci minha senha**, trocar senha, login com Google (opcional).
 - Feed único: texto, foto, arquivo (PDF, Word, PowerPoint, Excel), enquete e quiz; publicar anônimo (escolhendo mostrar ou não a faculdade); Gostei / Não gostei; comentários abertos ou travados (anônimo começa travado; o autor anônimo comenta como "Autor (anônimo)"); salvar; copiar link; apagar; denunciar.
+- Marcar pessoas: ao digitar @ num comentário aparece a lista de alunos; o @ vira link para o perfil e a pessoa recebe aviso no sino e no celular (até 10 por comentário). O autor de um post anônimo marca como "Autor (anônimo)".
 - Comunidade > Estudantes: online agora, vistos recentemente, busca. Quem esconde o status não vê o dos outros.
 - Comunidade > Destaques: publicações mais úteis (semana, mês, sempre) e estudantes com mais Gostei na semana.
 - Estudar: Praticar (jogos e provas), Materiais, Compras e Vendas. Praticar é o que se responde no app; Materiais é o que os alunos vendem.

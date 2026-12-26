@@ -1030,6 +1030,43 @@ test('notificações: sino, agrupamento, privacidade e limpeza', async () => {
   await rejects(as(eu, '_push_take'), /permission denied/); await rejects(as(eu, '_push_config', 'http://x'), /permission denied/);
 });
 
+test('marcar com @: link, aviso, lista e autor anônimo protegido', async () => {
+  const dono = await signup('mk0@t.com', 'Dora Marca'), a = await signup('mk1@t.com', 'Zeca Prado'), b = await signup('mk2@t.com', 'Zélia Prado'), c = await signup('mk3@t.com', 'Zuleica Reis');
+  const list = u => as(u, 'notices_list'), n = async u => (await as(u, 'ping', null, null)).notices;
+  const p = await as(dono, 'create_post', { type: 'text', text: 'Quem estuda hoje?', comments_open: true });
+  await as(a, 'add_comment', p.id, 'Oi @Zelia.Prado. e @zelia.prado, @ninguem.aqui, x@zuleica.reis e @dora.marca');
+  let m = (await as(c, 'list_comments', p.id))[0].mentions;
+  assert.deepStrictEqual(m.map(x => x.at).sort(), ['dora.marca', 'zelia.prado']); assert.strictEqual(m.find(x => x.at === 'zelia.prado').id, b);
+  assert.strictEqual(await n(b), 1); assert.strictEqual(await n(c), 0, 'e-mail não marca'); assert.strictEqual(await n(dono), 1, 'dono da publicação recebe um aviso só');
+  let l = await list(b); assert.strictEqual(l[0].who + ' ' + l[0].text, 'Zeca Prado marcou você em um comentário'); assert.strictEqual(l[0].url, 'post/' + p.id); assert.strictEqual(l[0].user.id, a);
+  await as(b, 'update_me', { username: 'zelia.nova' }); m = (await as(c, 'list_comments', p.id))[0].mentions.find(x => x.id === b); assert.deepStrictEqual([m.at, m.username], ['zelia.prado', 'zelia.nova'], 'trocar o nome de usuário não quebra');
+  await new Promise(r => setTimeout(r, 5));
+  await as(a, 'add_comment', p.id, '@zelia.nova vem'); assert.strictEqual(await n(b), 1); await as(b, 'list_comments', p.id); assert.strictEqual(await n(b), 0, 'abrir os comentários conta como visto');
+  await new Promise(r => setTimeout(r, 5));
+  await as(a, 'add_comment', p.id, '@zelia.nova e aí'); const cs = await as(a, 'list_comments', p.id); await as(a, 'delete_comment', cs[cs.length - 1].id); assert.strictEqual(await n(b), 0, 'comentário apagado não avisa');
+  await as(a, 'add_comment', p.id, 'eu, @zeca.prado'); assert.strictEqual(await n(a), 0, 'marcar a si mesmo não avisa');
+  await rejects(as(a, 'add_comment', p.id, (await db.query('select string_agg($1 || username, $2) t from (select username from profiles where not banned limit 11) x', ['@', ' '])).rows[0].t), /no máximo 10/);
+
+  // Lista ao digitar
+  let q = await as(c, 'mention_list', p.id, 'z'); assert.strictEqual(q[0].name, 'Zeca Prado', 'quem comentou vem primeiro'); assert.ok(q.some(x => x.id === b) && !q.some(x => x.id === c), 'sem mim'); assert.ok(!JSON.stringify(q).includes('@t.com'));
+  assert.deepStrictEqual((await as(c, 'mention_list', p.id, 'zél')).map(x => x.name), ['Zélia Prado'], 'acento não atrapalha'); assert.strictEqual((await as(c, 'mention_list', p.id, '%')).length, 0);
+  assert.deepStrictEqual((await as(c, 'mention_list', p.id, '')).slice(0, 2).map(x => x.name), ['Dora Marca', 'Zeca Prado'], 'quem está na conversa vem primeiro');
+
+  // Publicação anônima: nem o aviso, nem a lista, nem o celular entregam o autor
+  const an = await as(dono, 'create_post', { type: 'text', text: 'Desabafo', anon: true }); await as(dono, 'set_comments_open', an.id, true);
+  await db.query("insert into settings(key, value) values ('push_url', 'http://x') on conflict (key) do update set value = excluded.value");
+  await db.query('delete from push_queue');
+  await as(c, 'push_on', 'https://fcm.googleapis.com/fcm/send/mk', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg');
+  await as(dono, 'add_comment', an.id, 'Fala, @zuleica.reis e @dora.marca'); await as(dono, 'add_comment', an.id, '@zuleica.reis de novo');
+  const pq = (await db.query('select title, body, url, tag from push_queue')).rows; assert.strictEqual(pq.length, 1, 'marcações seguidas tocam uma vez'); assert.strictEqual(pq[0].title, 'Autor (anônimo) marcou você em um comentário');
+  const raw = JSON.stringify([await list(c), pq[0].title, pq[0].url, pq[0].tag, (await as(c, 'list_comments', an.id)).map(x => x.author)]); assert.match(raw, /Autor \(anônimo\)/); assert.ok(!raw.includes('Dora') && !raw.includes(dono));
+  assert.strictEqual((await as(c, 'list_comments', an.id))[0].mentions.length, 2, 'marcar a si mesmo vira link igual aos outros');
+  q = await as(c, 'mention_list', an.id, ''); assert.deepStrictEqual(q.map(x => x.id), (await db.query('select id from profiles where not banned and id <> $1 order by name, id limit 8', [c])).rows.map(x => x.id), 'só o autor anônimo comentou: ordem comum, sem ele na frente');
+  assert.ok((await as(a, 'mention_list', an.id, 'dora')).some(x => x.id === dono), 'mas continua na lista, como qualquer aluno');
+  await as(admin, 'admin_ban', b, true); assert.strictEqual((await as(c, 'mention_list', p.id, 'zel')).length, 0); assert.ok(!(await as(c, 'list_comments', p.id))[0].mentions.some(x => x.id === b)); await as(admin, 'admin_ban', b, false);
+  await as(c, 'push_off', 'https://fcm.googleapis.com/fcm/send/mk'); await db.query("delete from settings where key = 'push_url'; delete from push_queue");
+});
+
 test('notificações da loja: vendedor anônimo nunca aparece para quem compra', async () => {
   const v = await signup('sv@t.com', 'Vera Vende'), c = await signup('sc@t.com', 'Caio Compra');
   const l = await as(v, 'shop_save', { category: 'monitoria', title: 'Aula de Fisio', description: 'Aula particular de fisiologia, uma hora', price: 20000, anon: true, declared: true });

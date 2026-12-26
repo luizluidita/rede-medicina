@@ -30,12 +30,12 @@ const pick = async (p, o) => { await p.click(`.cs-o[data-o="${o}"]`); await p.cl
 
   // Cartão em Quizzes; nada no Início
   await ana.goto(URL + '#feed'); await ana.waitForSelector('#feedL .post:not(.sk)'); assert.strictEqual(await ana.locator('#s-feed .cs-e').count(), 0); await quizzes(ana); await shot(ana, '02-quizzes'); await ana.click('.cs-e'); await clues(ana, 1);
-  await ana.click('.cs-t [data-k="base"]'); await clues(ana, 1); assert.ok(await ana.locator('[data-c="ok"]').isDisabled()); await shot(ana, '03-primeira-pista');
+  await ana.click('.cs-t [data-k="base"]'); await clues(ana, 1); assert.ok(await ana.locator('[data-c="ok"]').isHidden(), 'Responder só aparece depois de escolher'); await shot(ana, '03-primeira-pista');
 
   // Erra, pede pista, recarrega no meio, internet cai e acerta
   const r = await right('base'), w = [0, 1, 2, 3, 4, 5, 6, 7].filter(x => x !== r);
   await pick(ana, w[0]); await clues(ana, 2); assert.ok(await ana.locator(`.cs-o[data-o="${w[0]}"]`).isDisabled()); await ana.click('[data-c="tip"]'); await clues(ana, 3); await ana.waitForTimeout(3000); await shot(ana, '04-terceira-pista');
-  await ana.reload(); await clues(ana, 3); assert.strictEqual(await ana.locator('.cs-hd .no').count(), 1); assert.strictEqual(await ana.locator('.cs-hd .tip').count(), 1);
+  await ana.reload(); await clues(ana, 3); assert.strictEqual(await ana.locator('.cs-hd .on').count(), 3, 'vidas que sobram');
   await ana.route(/__rpc\/caso_guess/, x => x.abort()); await pick(ana, r); await ana.waitForSelector('[data-c="ok"]:not([disabled])'); assert.strictEqual(await ana.locator('.cs-o.on').count(), 1, 'a escolha não se perde'); assert.strictEqual(await ana.locator('.cs-mon.chk').count(), 0); await ana.unroute(/__rpc\/caso_guess/);
   await ana.dblclick('[data-c="ok"]'); await ana.waitForSelector('.cs-r.ok'); await ana.waitForTimeout(350); await ana.screenshot({ path: path.join(OUT, '05a-festa.png') }); assert.strictEqual(await ana.locator('.cs-r .jg-md.on').count(), 1, 'medalha de estreia'); await ana.waitForFunction(() => document.querySelector('#csV').textContent === '300'); assert.match(await ana.textContent('#csR'), /3ª pista/); assert.strictEqual((await one('select jsonb_array_length(picks) n from caso_plays')).n, 3); await fits(ana, 'resultado'); await ana.waitForTimeout(3000); await shot(ana, '05-acertou', true);
   const wa = decodeURIComponent((await ana.getAttribute('.cs-w', 'href')).split('text=')[1]), ok = await ana.textContent('.cs-rt b');

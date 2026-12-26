@@ -43,9 +43,11 @@ const medsH = () => { if (!H.medals) return ''; const l = Object.keys(MED).filte
 // Monitor do paciente. lv = tentativas gastas (0 a 4), ou ok / no no fim.
 function monH(c, lv, m) {
   const end = typeof lv === 'string', t = end ? (c.won ? 'Paciente salvo!' : 'Desta vez não deu') : ST[lv];
-  return `<div class="cs-mon s${lv}" id="csM"><div class="cs-mt"><span><small>${tr === 'sem' ? 'Caso da Semana' : 'Caso'} nº ${c.n}</small><b>${HEART}${t}</b></span><span class="cs-v"><small>${end ? 'Pontos' : 'Vale'}</small><b id="csV">${num(end ? c.pts : val(tr, lv))}</b></span></div>
+  const lives = 5 - c.picks.length + (c.won ? 1 : 0);
+  return `<div class="cs-mon s${lv}" id="csM"><div class="cs-mt"><b class="cs-s">${HEART}${t}</b>
     <div class="cs-ln" aria-hidden="true"><svg viewBox="0 0 600 60" preserveAspectRatio="none"><path d="${ECG}${beat(300)}${beat(450)}"/></svg></div>
-    <div class="cs-hd"><span class="cs-m" role="img" aria-label="${c.picks.length} de 5 tentativas usadas">${m.map(x => `<i class="${x}">${HEART}</i>`).join('')}</span>${H.streak ? `<span class="cs-fl ${H.today ? 'on' : ''}">${ic('flame', 18)}${H.streak} ${H.streak === 1 ? 'dia' : 'dias'}</span>` : ''}</div></div>`;
+    <span class="cs-v"><small>${end ? 'Pontos' : 'Vale'}</small> <b id="csV">${num(end ? c.pts : val(tr, lv))}</b></span></div>
+    <div class="cs-hd"><span class="cs-m" role="img" aria-label="${lives} de 5 vidas">${m.map((_, i) => `<i class="${i < lives ? 'on' : ''}">${HEART}</i>`).join('')}</span><span class="cs-nr">Caso nº ${c.n}${H.streak ? `<span class="cs-fl ${H.today ? 'on' : ''}">${ic('flame', 16)}${H.streak} ${H.streak === 1 ? 'dia' : 'dias'}</span>` : ''}</span></div></div>`;
 }
 
 async function get() {
@@ -76,14 +78,15 @@ function draw(fresh) {
   const tabs = `${wk ? `<button class="cs-wk ${tr === 'sem' ? 'on' : ''}" data-c="tr" data-k="sem" aria-pressed="${tr === 'sem'}">${ic(wk.done ? 'check' : 'star', 26)}<span><b>Caso da Semana</b><small>${wk.done ? 'Feito. Domingo que vem tem outro' : `Só hoje · até ${num(val('sem', 0))} pontos`}</small></span></button>` : ''}<div class="cs-t" role="group" aria-label="Tipo de caso">${DAY.map(k => [k, TR[k]]).map(([k, [n, s]]) => `<button data-c="tr" data-k="${k}" class="${k === tr ? 'on' : ''}" aria-pressed="${k === tr}"><b>${n}${H.cases[k] && H.cases[k].done ? ic('check', 15) : ''}</b><small>${s}</small></button>`).join('')}</div>`;
   if (!c) { el.innerHTML = tabs + (tr === 'sem' ? empty('O Caso da Semana abre no domingo', 'Enquanto isso, jogue o caso de hoje.', 'star', `<button class="btn sm" data-c="tr" data-k="${mineT()}">Jogar o caso de hoje</button>`) : empty('Sem caso hoje', 'Volte amanhã.', 'pulse')); return; }
   const used = c.picks.length, m = mark(c);
-  const clues = `<ol class="cs-cl">${c.clues.map((x, i) => `<li class="${fresh && i === c.clues.length - 1 && !c.done ? 'new' : ''}"><i aria-hidden="true">${i + 1}</i><span>${esc(x)}</span></li>`).join('')}</ol>`;
-  const shut = 5 - c.clues.length, head = monH(c, used, m);
-  if (!guest() && c.done) { el.innerHTML = tabs + doneH(c, m) + `<h3>O caso</h3>${clues}`; return; }
+  const clues = `<ol class="cs-cl ${c.done ? 'all' : ''}">${c.clues.map((x, i) => `<li class="${fresh && i === c.clues.length - 1 && !c.done ? 'new' : ''}"><i aria-hidden="true">${i + 1}</i><span>${esc(x)}</span></li>`).join('')}</ol>`;
+  const head = monH(c, used, m), cost = val(tr, 0) / 5;
+  if (!guest() && c.done) { el.innerHTML = tabs + doneH(c, m) + `<h3>O caso</h3><div class="cs-k">${clues}</div>`; return; }
   const last = used === 4;
-  el.innerHTML = `${tabs}${head}${clues}${shut ? `<p class="cs-lk">${ic('lock', 17)}${shut === 1 ? '1 pista trancada' : `${shut} pistas trancadas`}</p>` : ''}<h3 id="csQ">${esc(c.q)}</h3>
+  // A pista trancada é o próprio botão de abrir. "Responder" só aparece depois de escolher.
+  el.innerHTML = `${tabs}${head}<div class="cs-k"><h3 id="csQ">${esc(c.q)}</h3>${clues}${last ? '' : `<button class="cs-op" data-c="tip">${ic('lock', 18)}<b>Abrir pista ${used + 2}</b><small>−1 vida e −${cost} pontos</small></button>`}</div>
+    <p class="cs-n">${guest() ? 'Crie sua conta grátis para responder e ver as outras pistas.' : last ? 'Última vida! Não dá mais para errar.' : 'Toque na resposta. Errar também custa 1 vida.'}</p>
     <div class="cs-os" role="group" aria-labelledby="csQ">${c.options.map((o, i) => { const no = c.picks.includes(i); return `<button data-c="op" data-o="${i}" class="cs-o ${no ? 'no' : ''} ${i === sel ? 'on' : ''}" aria-pressed="${i === sel}" ${no ? 'disabled' : ''}>${no ? ic('x', 17) + '<span class="sr">Errada: </span>' : ''}<span>${esc(o)}</span></button>`; }).join('')}</div>
-    <p class="cs-n">${guest() ? 'Crie sua conta grátis para responder e ver as outras pistas.' : last ? 'Última vida! Não dá mais para errar.' : `Errar ou abrir outra pista gasta 1 vida e ${val(tr, 0) / 5} pontos.`}</p>
-    <div class="cs-a">${last ? '' : `<button class="btn gh" data-c="tip">Abrir pista ${used + 2}</button>`}<button class="btn" data-c="ok" ${sel < 0 ? 'disabled' : ''}>Responder</button></div>`;
+    <div class="cs-a" ${sel < 0 ? 'hidden' : ''}><button class="btn" data-c="ok">Responder<span id="csP">${sel < 0 ? '' : esc(c.options[sel])}</span></button></div>`;
 }
 function doneH(c, m) {
   const mx = Math.max(1, ...c.dist), mineI = c.won ? c.picks.length - 1 : 5, oth = ['sem', ...DAY].find(k => k !== tr && H.cases[k] && !H.cases[k].done), nw = (H.new || []).filter(k => MED[k]);
@@ -105,7 +108,7 @@ const shareT = c => `${tr === 'sem' ? `Caso da Semana nº ${c.n}` : `Caso do Dia
 
 async function send(opt) {
   const c = C(); if (busy || !c || c.done) return; busy = true;
-  const t = tr, step = c.picks.length; document.querySelectorAll('.cs-a .btn').forEach(b => { b.disabled = true; }); req++;
+  const t = tr, step = c.picks.length; document.querySelectorAll('.cs-a .btn,.cs-op').forEach(b => { b.disabled = true; }); req++;
   const mon = $('#csM'); if (opt >= 0) { mon.classList.add('chk'); fx('beep', 'beat', 2); } // suspense: o coração acelera enquanto confere
   try {
     const [d] = await Promise.all([api('POST', '/caso', { track: t, day: c.day, step, opt }), new Promise(ok => setTimeout(ok, opt < 0 || calm() ? 0 : 750))]); if (!K.me()) return;
@@ -136,7 +139,8 @@ document.addEventListener('click', e => {
   case 'op': {
     if (busy) break; sel = +b.dataset.o === sel ? -1 : +b.dataset.o; fx('beep', 'tap');
     document.querySelectorAll('.cs-o').forEach(x => { const on = +x.dataset.o === sel; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
-    document.querySelector('[data-c="ok"]').disabled = sel < 0; break;
+    $('#csP').textContent = sel < 0 ? '' : C().options[sel]; document.querySelector('.cs-a').hidden = sel < 0;
+    if (sel >= 0) b.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); break; // a barra não pode cobrir a escolhida
   }
   case 'tip': case 'ok':
     if (guest()) { K.want('caso/' + tr); toast('Crie sua conta grátis para responder.'); go('entrar'); break; }

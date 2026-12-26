@@ -555,7 +555,7 @@ const RV = window.M_REVAL ? window.M_REVAL({ $, esc, ic, brl, api, go, back, she
 const TV = window.M_TRINCA ? window.M_TRINCA({ $, esc, ic, api, me: () => ME, cur: () => CUR }) : null;
 
 // ---------- Caso do Dia (caso.js) ----------
-const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
+const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, fx: () => JG && JG.fx, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
 
 // ---------- Estudar > Praticar ----------
 function rQuizzes() { paintEst(); if (JG) JG.entry(); if (TV) TV.entry(); if (CS) CS.entry(); if (RV) RV.entry(); }

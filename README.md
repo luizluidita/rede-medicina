@@ -44,10 +44,13 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - **Mais perguntas:** num arquivo JSON fora do repositório (campos `id`, `kind`, `level`, `subject`, `topic`, `sem`, `q`, `options`, `answer`, `explain`, `img`), rode `node supabase/gera-jogo.js perguntas /caminho/perguntas.json > /tmp/perguntas.sql` e execute o SQL no Supabase. Só acrescenta ou corrige; para tirar uma, `active = false`. Um tema aparece com 5 perguntas ou mais.
 - Testes: `npm test` e, com o servidor local no ar, `e2e-jogo.js`, `e2e-jogo-falhas.js`, `e2e-jogo-niveis.js` e `e2e-jogo-premios.js` em `supabase/test/local/` (podem rodar juntos, cada um com seu banco e porta). Usam perguntas inventadas: `node supabase/test/banco.js | psql ...` carrega no banco local. Com `BANCO=/caminho/perguntas.json` usam as verdadeiras, e `npm test` confere que nenhuma aparece nos arquivos do repositório.
 
-## Trinca Vital
-- Estudar > Praticar > cartão **Trinca Vital**. Juntar 3 peças do corpo humano, livre: toda peça conta, e cada fase traz outro tema (Corpo, Digestório, Esqueleto, Sangue). 4 iguais criam uma peça que limpa a linha e a coluna; 5 ou mais, uma que limpa todas daquele tipo.
+## Plantão de Três
+- Estudar > Praticar > cartão **Plantão de Três**. Juntar 3 peças do corpo humano, livre: toda peça conta, e cada fase traz outro tema (Corpo, Digestório, Esqueleto, Sangue). 4 iguais criam uma peça que limpa a linha e a coluna; 5 ou mais, uma que limpa todas daquele tipo.
 - Fase vencida abre uma carta com a curiosidade da peça mais juntada. Acabaram as jogadas: uma pergunta do banco do quiz. Acertou, volta com mais 6 jogadas; errou, é game over. Sem internet ou no máximo de perguntas do dia, a pergunta sai das curiosidades do próprio jogo.
-- Regras e telas em `trinca.js` e `trinca.css`; temas, textos e desenhos em `trinca-dados.js`; a pergunta em `supabase/trinca.sql` (rode depois do `schema.sql`), que só mostra a certa depois da resposta. Pontos e recorde ficam no aparelho e não valem para liga nem prêmio.
+- Peças especiais trocadas entre si dão uma explosão maior. Jogadas que sobram viram choques no fim da fase, e fases vencidas em seguida sem pergunta fazem a próxima começar com peças de choque.
+- 10 medalhas (bronze, prata e ouro) e 3 missões por dia, iguais para todos; cada missão dá uma peça de choque. Ficam no aparelho, como o recorde.
+- Ranking só deste jogo, na semana e no geral: fase mais longe, depois pontos. Quem saiu do ranking do quiz não aparece. A pontuação vem do aparelho; o banco só recusa o impossível (tempo mínimo por fase, pontos demais), então não vale prêmio.
+- Regras e telas em `trinca.js` e `trinca.css`; temas, textos e desenhos em `trinca-dados.js`; a pergunta em `supabase/trinca.sql` (rode depois do `schema.sql`), que só mostra a certa depois da resposta. Não vale para a liga do quiz nem para prêmio.
 - Testes: `node --test supabase/test/trinca.test.js` e, com `trinca.sql` e `test/banco.js` no banco local e o servidor no ar, `node supabase/test/local/e2e-trinca.js`.
 
 ## Caso do Dia

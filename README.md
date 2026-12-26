@@ -50,7 +50,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Fase vencida abre uma carta com a curiosidade da peça mais juntada. Acabaram as jogadas: uma pergunta do banco do quiz. Acertou, volta com mais 6 jogadas; errou, é game over. Sem internet ou no máximo de perguntas do dia, a pergunta sai das curiosidades do próprio jogo.
 - Peças especiais trocadas entre si dão uma explosão maior. Jogadas que sobram viram choques no fim da fase, e fases vencidas em seguida sem pergunta fazem a próxima começar com peças de choque.
 - 10 medalhas (bronze, prata e ouro) e 3 missões por dia, iguais para todos; cada missão dá uma peça de choque. Ficam no aparelho, como o recorde.
-- Ranking só deste jogo, na semana e no geral: fase mais longe, depois pontos. Quem saiu do ranking do quiz não aparece. A pontuação vem do aparelho; o banco só recusa o impossível (tempo mínimo por fase, pontos demais), então não vale prêmio.
+- Sem ranking: ranking é só do jogo de quiz.
 - Regras e telas em `trinca.js` e `trinca.css`; temas, textos e desenhos em `trinca-dados.js`; a pergunta em `supabase/trinca.sql` (rode depois do `schema.sql`), que só mostra a certa depois da resposta. Não vale para a liga do quiz nem para prêmio.
 - Testes: `node --test supabase/test/trinca.test.js` e, com `trinca.sql` e `test/banco.js` no banco local e o servidor no ar, `node supabase/test/local/e2e-trinca.js`.
 

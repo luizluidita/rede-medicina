@@ -303,9 +303,6 @@ const routes = [
   ['POST', /^\/caso$/, (m, b) => rpc('caso_guess', { p_track: b.track, p_day: b.day, p_step: b.step, p_opt: b.opt })],
   // Plantão de Três: a pergunta que devolve a pessoa ao jogo
   ['POST', /^\/trinca$/, (m, b) => rpc('trinca_ask', { p_theme: b.theme, p_step: b.step })],
-  ['POST', /^\/trinca\/start$/, () => rpc('trinca_start')],
-  ['POST', /^\/trinca\/save$/, (m, b) => rpc('trinca_save', { p_far: b.far, p_pts: b.pts })],
-  ['GET', /^\/trinca\/rank$/, (m, b, q) => rpc('trinca_rank', { p_all: q.get('all') === '1' })],
   ['POST', /^\/trinca\/answer$/, (m, b) => rpc('trinca_answer', { p_opt: b.opt })],
   // Jogo de quiz: rodada sozinho e duelo
   ['GET', /^\/game$/, () => rpc('game_home')],

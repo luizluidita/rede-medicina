@@ -196,7 +196,7 @@ create or replace function public._game_cfg() returns jsonb language sql immutab
   "wpm": 180, "think": {"facil": 15, "media": 12, "dificil": 10}, "secs_min": 12, "secs_max": 45, "secs_pic": 20,
   "mult": {"facil": 1, "media": 1.5, "dificil": 2},
   "size": {"": 10, "facil": 10, "media": 15, "dificil": 20}, "size_one": 10, "size_min": 5, "hard_in_all": 3,
-  "master": {"media": 10, "dificil": 20, "min": 15, "miss": 3, "day": 3, "level": 4},
+  "master": {"media": 5, "dificil": 25, "min": 15, "miss": 3, "day": 3, "level": 4, "xp_max": 300},
   "rest_days": 30, "club_days": 7, "pair_day": 3, "day_max": 100,
   "rounds": [[5, 1], [4, 2], [1, 3]], "shop": 10, "xp_max": 150,
   "fichas": {"max": 5, "open": 3},
@@ -414,7 +414,7 @@ begin
   select jsonb_agg(jsonb_build_object('id', t.id, 'ord', _game_ord(t.kind, t.options)) order by t.other, case t.level when 'facil' then 0 when 'dificil' then 2 else 1 end, t.rnd) into out from t;
   return out;
 end $$;
--- Desafio Mestre: todas as matérias, 10 médias e depois 20 difíceis (um nível completa o outro), só descansadas.
+-- Desafio Mestre: todas as matérias, 5 médias e depois 25 difíceis (um nível completa o outro), só descansadas.
 -- Com menos de 15 descansadas, completa até 15 com as vistas há mais tempo.
 create or replace function public._game_pick_master(p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare out jsonb;
@@ -504,7 +504,7 @@ begin
   wl := _game_wallet(p_user); -- antes do XP: as rodadas de hoje seguem o nível do começo do dia
   full_ := p.pos >= r.n or _game_out(r, p.pos - p.hits);
   if not p_quit and p.hits > 0 then v := round(p.points / 100.0) + case when full_ then 10 else 0 end + case when p.hits = r.n then 20 else 0 end; end if;
-  v := least(v, _game_n('xp_max')); -- uma rodada difícil não pula vários níveis
+  v := least(v, case when r.level = 'mestre' then _game_n('master', 'xp_max') else _game_n('xp_max') end); -- uma rodada difícil não pula vários níveis; o Mestre, mais difícil, vale até o dobro
   if full_ then
     if s.last_day is distinct from d then
       s.streak := case when s.last_day = d - 1 then s.streak + 1 else 1 end; s.day_rounds := 0; s.last_day := d;

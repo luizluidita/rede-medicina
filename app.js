@@ -551,8 +551,8 @@ const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, brl, ic, av, api, go, ba
 // ---------- Provas do Revalida (revalida.js) ----------
 const RV = window.M_REVAL ? window.M_REVAL({ $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act: (f, b) => act(f, b) }) : null;
 
-// ---------- Trinca Vital (trinca.js) ----------
-const TV = window.M_TRINCA ? window.M_TRINCA({ $, esc, ic, api, me: () => ME, cur: () => CUR }) : null;
+// ---------- Plantão de Três (trinca.js) ----------
+const TV = window.M_TRINCA ? window.M_TRINCA({ $, esc, ic, av, api, me: () => ME, cur: () => CUR }) : null;
 
 // ---------- Caso do Dia (caso.js) ----------
 const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;

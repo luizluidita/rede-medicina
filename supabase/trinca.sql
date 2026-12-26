@@ -1,4 +1,4 @@
--- Trinca Vital: a pergunta que decide se a pessoa volta ao jogo quando acabam as jogadas.
+-- Plantão de Três: a pergunta que decide se a pessoa volta ao jogo quando acabam as jogadas.
 -- Rodar depois do schema.sql ou do jogo.sql (usa game_questions, _game_rested, _game_mark e _game_full). Pode rodar de novo sem perder dados.
 --  * As perguntas são as do jogo de quiz. A certa e a explicação só saem depois da resposta.
 --  * Uma pergunta por vez: pedir de novo sem responder devolve a mesma, para ninguém ficar trocando.
@@ -49,3 +49,49 @@ begin
 end $$;
 revoke all on function public.trinca_ask(int, int), public.trinca_answer(int) from public, anon, authenticated;
 grant execute on function public.trinca_ask(int, int), public.trinca_answer(int) to authenticated;
+
+-- ---------- Ranking só do Plantão de Três: quem chegou à fase mais longe, na semana e no geral ----------
+-- O jogo roda no aparelho, então a pontuação poderia ser inventada. O banco só confere o que dá: partida começada aqui, tempo mínimo
+-- por fase e pontos possíveis para a fase. Por isso este ranking não vale prêmio, baú nem liga.
+-- Quem saiu do ranking do quiz (game_stats.hidden) também não aparece aqui.
+create table if not exists public.trinca_runs (user_id uuid primary key references public.profiles(id) on delete cascade, at bigint not null);
+create table if not exists public.trinca_best (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  week date not null, far int not null, pts int not null, at bigint not null, primary key (user_id, week)
+);
+create index if not exists trinca_best_week on public.trinca_best(week, far desc, pts desc);
+alter table public.trinca_runs enable row level security;
+alter table public.trinca_best enable row level security;
+revoke all on public.trinca_runs, public.trinca_best from anon, authenticated;
+
+create or replace function public.trinca_start() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  perform _need_terms(me);
+  insert into trinca_runs values (me.id, _now()) on conflict (user_id) do update set at = excluded.at;
+  return '{"ok": true}';
+end $$;
+-- p_far = fase em que está, p_pts = pontos. Guarda a melhor partida da semana: fase, depois pontos; no empate, quem chegou antes.
+create or replace function public.trinca_save(p_far int, p_pts int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); t bigint := _now(); v_at bigint; wk date := _game_week();
+begin
+  select at into v_at from trinca_runs where user_id = me.id;
+  if v_at is null or p_far is null or p_pts is null or p_far not between 1 and 500 or p_pts not between 0 and p_far * 20000 or t - v_at < (p_far - 1) * 4000::bigint then return '{"ok": false}'; end if;
+  insert into trinca_best values (me.id, wk, p_far, p_pts, t) on conflict (user_id, week) do update set far = excluded.far, pts = excluded.pts, at = excluded.at
+    where (excluded.far, excluded.pts) > (trinca_best.far, trinca_best.pts);
+  return jsonb_build_object('ok', true, 'pos', (select (x->>'pos')::int from jsonb_array_elements(_trinca_rank(me.id, wk)) x where (x->>'me')::boolean));
+end $$;
+-- wk vazio = geral (a melhor semana de cada pessoa). Os 20 primeiros e a própria pessoa.
+create or replace function public._trinca_rank(p_me uuid, wk date) returns jsonb language sql stable security definer set search_path = public as $$
+  with b as (select distinct on (user_id) * from trinca_best where wk is null or week = wk order by user_id, far desc, pts desc, at),
+    r as (select b.*, row_number() over (order by b.far desc, b.pts desc, b.at, b.user_id) k from b join profiles p on p.id = b.user_id and not p.banned left join game_stats s on s.user_id = b.user_id where not coalesce(s.hidden, false))
+  select coalesce(jsonb_agg(jsonb_build_object('pos', r.k, 'far', r.far, 'pts', r.pts, 'me', r.user_id = p_me, 'user', jsonb_build_object('id', p.id, 'name', p.name, 'avatar', p.avatar_url, 'faculty', p.faculty)) order by r.k), '[]')
+  from r join profiles p on p.id = r.user_id where r.k <= 20 or r.user_id = p_me
+$$;
+create or replace function public.trinca_rank(p_all boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  return jsonb_build_object('list', _trinca_rank(me.id, case when not coalesce(p_all, false) then _game_week() end), 'hidden', exists (select 1 from game_stats where user_id = me.id and hidden));
+end $$;
+revoke all on function public.trinca_start(), public.trinca_save(int, int), public._trinca_rank(uuid, date), public.trinca_rank(boolean) from public, anon, authenticated;
+grant execute on function public.trinca_start(), public.trinca_save(int, int), public.trinca_rank(boolean) to authenticated;

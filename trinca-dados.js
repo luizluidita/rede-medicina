@@ -1,5 +1,5 @@
 'use strict';
-// Conteúdo da Trinca Vital: temas, peças, curiosidades e desenhos. As regras e a tela ficam em trinca.js.
+// Conteúdo do Plantão de Três: temas, peças, curiosidades e desenhos. As regras e a tela ficam em trinca.js.
 // Curiosidade: [nível de 1 a 4, pergunta, manchete, explicação]. A manchete e a explicação saem na carta da fase vencida e têm de fazer sentido
 // sozinhas. A pergunta é usada quando não dá para buscar uma no banco: só pode ter UMA resposta entre as seis peças do tema.
 // Só ACRESCENTAR no fim de cada lista: a posição identifica a carta no aparelho da pessoa. Conferir com fonte antes de incluir.

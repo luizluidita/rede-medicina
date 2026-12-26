@@ -19,12 +19,20 @@ const me = "(select id from profiles where email = 'ana@exemplo.com')";
   await next(); await out(2300); await pg.waitForSelector('.jg-ex:has-text("Você saiu do jogo e perdeu esta")'); await pg.waitForTimeout(500); await shot('3-perdeu'); assert.deepStrictEqual([(await pos()).pos, (await pos()).away], [2, 2]);
   // o app foi fechado e abriu de novo na volta: conta igual
   await next(); await hide(true); await pg.waitForTimeout(2300); await pg.reload(); await pg.waitForSelector('.jg-ex:has-text("Você saiu do jogo e perdeu esta")'); assert.strictEqual((await pos()).pos, 3);
+  // rodada normal: perder só o foco não pune
+  const blur = async ms => { await pg.evaluate(() => dispatchEvent(new Event('blur'))); await pg.waitForTimeout(ms); await pg.evaluate(() => dispatchEvent(new Event('focus'))); };
+  await next(); await blur(2300); await pg.waitForTimeout(400); assert.strictEqual((await pos()).away, 3, 'na rodada normal o foco não conta'); await pg.click('.jg-top [data-j="leave"]'); await pg.click('[data-j="quit"]'); await pg.waitForSelector('.jg-2');
+  // Desafio Mestre: algo por cima do jogo (sem sair dele) custa a pergunta e uma vida já na primeira vez; foco perdido por um instante, não
+  await db.query('delete from game_players; delete from game_rounds'); await db.query(`update game_wallets set bonus = 5; insert into game_stats(user_id, xp) values (${me}, 700) on conflict (user_id) do update set xp = 700`); await pg.reload(); await pg.click('.jg-ms'); await pg.waitForSelector('#sheet:has-text("Sem pesquisar")'); await pg.waitForTimeout(500); await shot('4-mestre-regra');
+  await pg.click('[data-j="masterGo"]'); await pg.waitForSelector('.jg-st:has-text("abrir a busca do Google")'); await pg.waitForTimeout(600); await shot('5-mestre-contagem'); await ready(); await blur(700); await pg.waitForTimeout(400); assert.deepStrictEqual(await pos(), { pos: 0, away: 0, hits: 0 }, 'um instante não conta');
+  await blur(2300); await pg.waitForSelector('.jg-ex:has-text("Você saiu: perdeu a pergunta e 1 vida")'); await pg.waitForTimeout(500); await shot('6-mestre-perdeu'); assert.strictEqual(await pg.locator('#jgHs .off').count(), 1); assert.deepStrictEqual(await pos(), { pos: 1, away: 1, hits: 0 });
+  await blur(2300); await pg.waitForTimeout(400); assert.strictEqual((await pos()).away, 1, 'na explicação pode sair'); await next(); await out(2300); await pg.waitForSelector('.jg-ex:has-text("Você saiu: perdeu")'); assert.strictEqual((await pos()).pos, 2);
   // som: liga, desliga e a escolha fica
   const lab = () => pg.getAttribute('.jg-top [data-j="som"]', 'aria-label'); assert.match(await lab(), /Desligar/); await pg.click('.jg-top [data-j="som"]'); assert.match(await lab(), /^Ligar/); await pg.reload(); await pg.waitForSelector('.jg-top'); assert.match(await lab(), /^Ligar/);
   // cada som, tocado fora do alto-falante: tem volume e não estoura
   const src = fs.readFileSync(path.join(__dirname, '../../../jogo.js'), 'utf8'), code = src.slice(src.indexOf('let som = true'), src.indexOf('function beep('));
   const lab2 = await (await b.newContext()).newPage(), vol = await lab2.evaluate(async c => {
-    const r = {}; for (const [k, a] of [['tap'], ['tick'], ['go'], ['ok', 1], ['ok', 6], ['no'], ['time'], ['hurry', 5], ['hurry', 3], ['hurry', 1], ['win'], ['end'], ['shake'], ['open'], ['spin'], ['call']]) {
+    const r = {}; for (const [k, a] of [['tap'], ['tick'], ['go'], ['ok', 1], ['ok', 6], ['no'], ['time'], ['hurry', 5], ['hurry', 3], ['hurry', 1], ['win'], ['end'], ['shake'], ['open'], ['spin'], ['fire', 2], ['fire', 3], ['fire', 4], ['fire', 5], ['cold'], ['call']]) {
       const x = new OfflineAudioContext(1, 44100 * 3.2, 44100); new Function('ctx', 'k', 'a', c + '; audio(ctx); SND[k](a);')(x, k, a); const d = (await x.startRendering()).getChannelData(0); let p = 0, m = 0; for (let i = 0; i < d.length; i++) p = Math.max(p, Math.abs(d[i])); for (let i = 0; i + 4410 < d.length; i += 2205) { let s = 0; for (let j = 0; j < 4410; j++) s += d[i + j] ** 2; m = Math.max(m, Math.sqrt(s / 4410)); } r[k + (a || '')] = [+p.toFixed(2), +m.toFixed(3)];
     } return r;
   }, code);

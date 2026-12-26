@@ -62,6 +62,7 @@
 .jg-rk>span:not(.jg-lg){flex:1;display:grid}.jg-rk span b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.jg-rk small{font-size:13px;color:var(--mut);white-space:nowrap}
 /* faculdade e nível numa linha só: se não couber, o nível desce e some, e a faculdade fica inteira */
 .jg-rk small{display:flex;flex-wrap:wrap;column-gap:4px;line-height:18px;height:18px;overflow:hidden}.jg-rk small .fx{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.jg-cw{fill:#e0a418;margin-left:4px;vertical-align:-3px}
 .jg-rk em{font-style:normal;font-weight:700;font-size:14px;white-space:nowrap}
 .jg-lg{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:700;padding:3px 8px 3px 5px;border-radius:999px;background:#f7dcc6;color:#7a3d0c}
 .jg-lg.l1{background:#e3e8f2;color:#3d4a63}.jg-lg.l2{background:#ffe9a8;color:#624600}.jg-lg.l3{background:#c9ecff;color:#064a70}

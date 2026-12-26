@@ -336,6 +336,15 @@ test('Desafio Mestre: abre no nível 4, sem fáceis, acaba no 3º erro, 3 por di
   await db.query("insert into game_seen select $1, id, _now() - 86400000 from game_questions on conflict do nothing", [u]); await old(); s = await as(u, 'game_master'); assert.deepStrictEqual([s.n, s.repeats], [15, true]);
 });
 
+test('coroa de Mestre: 15 acertos, só na semana, sem rodada comprada', async () => {
+  const u = await signup('Coroada'), wk = (await one('select _game_week()::text w')).w; await as(u, 'game_home'); await db.query('insert into game_stats(user_id, xp) values ($1, 600) on conflict (user_id) do update set xp = 600', [u]);
+  const mine = async () => (await as(u, 'game_home')).rank.find(x => x.me).crown, go = async n => { await db.query('update game_rounds set created_at = created_at - 86400000 where owner_id = $1', [u]); const s = await as(u, 'game_master'); await begin(s.id); return play(u, s.id, n, n + 3); };
+  await go(14); assert.strictEqual(await mine(), false); const s = await go(15); assert.strictEqual(await mine(), true); assert.ok(s.xp > 150 && s.xp <= 300);
+  await db.query("update game_rounds set paid = 'bought' where id = $1", [s.id]); assert.strictEqual(await mine(), false, 'comprada não vale'); await db.query("update game_rounds set paid = 'bonus' where id = $1", [s.id]);
+  assert.strictEqual((await one('select _game_crown($1, $2::date + 7) c', [u, wk])).c, false, 'na semana seguinte some');
+  const v = await signup('Semcoroa'), n = await as(v, 'game_solo', ''); await begin(n.id); await play(v, n.id, 10); assert.strictEqual((await as(v, 'game_home')).rank.find(x => x.me).crown, false);
+});
+
 test('atualizar o banco com partidas em andamento', async () => {
   const old = path.join(S, '..'); let main; try { main = execSync('git show origin/main:supabase/schema.sql', { cwd: old, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return; }
   const n = name + '_v1', a = new Client({ connectionString: base }); await a.connect(); await a.query(`drop database if exists "${n}"`); await a.query(`create database "${n}"`);

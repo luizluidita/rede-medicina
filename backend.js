@@ -329,6 +329,7 @@ const routes = [
   ['POST', /^\/posts\/(\d+)\/comments-open$/, async ([, id], b) => fixPost(await rpc('set_comments_open', { p_id: +id, p_open: !!b.open }))],
   ['GET', /^\/posts\/(\d+)\/comments$/, ([, id]) => rpc('list_comments', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/comments$/, ([, id], b) => sendOnce('comment', id, b, () => ({ id: +id, text: b.text }), p => rpc('add_comment', { p_id: p.id, p_text: p.text }))],
+  ['GET', /^\/posts\/(\d+)\/mention$/, ([, id], b, q) => rpc('mention_list', { p_id: +id, p_q: q.get('q') || '' })],
   ['DELETE', /^\/comments\/(\d+)$/, ([, id]) => rpc('delete_comment', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/report$/, ([, id], b) => rpc('report_post', { p_id: +id, p_reason: b.reason })],
   ['GET', /^\/ranking$/, async (m, b, q) => fixPosts(await rpc('ranking', { p_period: q.get('period') || 'week' }))],

@@ -433,9 +433,48 @@ async function rPost(id) {
 }
 
 // ---------- Comentários ----------
+// Texto do comentário, com as pessoas marcadas virando link para o perfil.
+const cmText = c => { const by = new Map((c.mentions || []).map(m => [m.at, m]));
+  return esc(c.text).replace(/(^|[^\p{L}\p{N}_.@])@([A-Za-z0-9._]+)/gu, (all, pre, w) => { const k = w.toLowerCase(), m = by.get(k) || by.get(k.replace(/\.+$/, '')); return m ? `${pre}<a class="at-u" href="#perfil/${m.id}">@${esc(m.username)}</a>${w.slice(m.at.length)}` : all; }); };
 // del: mostra "apagar" a quem pode (na folha; na tela da publicação a lista é só para ler)
-const cmItems = (q, list, del) => list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : `<a href="#perfil/${c.author.id}">${esc(c.author.name)}</a>`}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${c.author && c.author.semester ? `<span class="sem">${esc(c.author.semester)}</span> · ` : ''}${rel(c.created_at)}</small>${del && (c.mine || q.mine || ME.role !== 'user') ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${esc(c.text)}</p></div></div>`).join('');
+const cmItems = (q, list, del) => list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : `<a href="#perfil/${c.author.id}">${esc(c.author.name)}</a>`}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${c.author && c.author.semester ? `<span class="sem">${esc(c.author.semester)}</span> · ` : ''}${rel(c.created_at)}</small>${del && (c.mine || q.mine || ME.role !== 'user') ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${cmText(c)}</p></div></div>`).join('');
 let cmKeep = null; // comentário que estava sendo escrito quando a pessoa tocou em "apagar" outro
+// Lista de alunos ao digitar @. Tocar põe o nome de usuário no texto; setas e Enter no computador.
+function atBox(inp, box, pid) {
+  let n = 0, t, at = -1, sel = -1;
+  const hide = () => { n++; clearTimeout(t); at = sel = -1; box.hidden = true; box.innerHTML = ''; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); };
+  const tok = () => { const m = inp.selectionStart === inp.selectionEnd && inp.value.slice(0, inp.selectionStart).match(/(?:^|[^\p{L}\p{N}_.@])@([\p{L}\p{N}._]{0,24})$/u); return m ? m[1] : null; };
+  const pick = b => {
+    const end = at + 1 + inp.value.slice(at + 1).match(/^[\p{L}\p{N}._]*/u)[0].length, a = inp.value.slice(0, at) + '@' + b.dataset.u + ' ', v = a + inp.value.slice(end).replace(/^ /, '');
+    hide(); if (v.length > inp.maxLength) { toast('O comentário ficou longo demais para marcar mais alguém'); return; }
+    inp.value = v; inp.focus(); inp.setSelectionRange(a.length, a.length); window.M_FORGET('comment');
+  };
+  const look = () => {
+    const w = tok(); if (w === null) return hide();
+    const k = ++n; clearTimeout(t);
+    t = setTimeout(async () => {
+      let l = []; try { l = await api('GET', `/posts/${pid}/mention?q=${encodeURIComponent(w)}`); } catch { /* sem a lista, o comentário continua normal */ }
+      if (k !== n || !inp.isConnected) return;
+      if (!l.length) return hide();
+      at = inp.selectionStart - w.length - 1; sel = -1; inp.removeAttribute('aria-activedescendant');
+      box.innerHTML = l.map((u, i) => `<button type="button" role="option" id="atO${i}" aria-selected="false" tabindex="-1" data-u="${esc(u.username)}">${av(u, 36)}<span><b>${esc(u.name)}${u.verified ? badge(14) : ''}</b><small>@${esc(u.username)}${u.faculty ? ' · ' + esc(u.faculty) : ''}</small></span></button>`).join('');
+      box.hidden = false; box.scrollTop = 0; inp.setAttribute('aria-expanded', 'true'); sh.scrollTop = sh.scrollHeight;
+    }, w ? 180 : 0);
+  };
+  inp.addEventListener('input', look); inp.addEventListener('click', look); inp.addEventListener('blur', hide);
+  box.addEventListener('mousedown', e => e.preventDefault()); // o teclado do celular continua aberto
+  box.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b); });
+  inp.addEventListener('keydown', e => {
+    if (box.hidden) return;
+    const bs = [...box.children];
+    if (e.key === 'Escape') { e.stopPropagation(); hide(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : sel < 0 ? 0 : -1) + bs.length) % bs.length;
+      bs.forEach((b, i) => b.setAttribute('aria-selected', i === sel)); bs[sel].scrollIntoView({ block: 'nearest' }); inp.setAttribute('aria-activedescendant', bs[sel].id);
+    } else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); pick(bs[sel]); }
+  });
+  return hide;
+}
 async function cmSheet(q) {
   if (!sh.querySelector('#cmF')) sheet(`<h3>Comentários</h3><span class="ldr"></span>`);
   const n = ++cmReq; let list = [];
@@ -444,16 +483,16 @@ async function cmSheet(q) {
   const po = $('#poCm'); if (po && +po.dataset.id === q.id) po.innerHTML = cmItems(q, list); // a tela da publicação acompanha
   const lh = list.length ? `<div class="cms" id="cmsL">${cmItems(q, list, true)}</div>` : `<p class="mut">${q.comments_open ? 'Nenhum comentário ainda. Comece a conversa.' : 'Nenhum comentário.'}</p>`;
   const lockMsg = q.quiz && !q.quiz.ended ? (q.quiz.will_open ? `Para ninguém dar spoiler, os comentários abrem quando o quiz terminar, em <span class="qz-left">${leftT(q.quiz)}</span>.` : 'O autor travou os comentários desta publicação.') : q.anon && !q.comments_open ? 'Publicação anônima: comentários desativados.' : 'O autor travou os comentários desta publicação.';
-  const ph = 'Escreva um comentário';
-  sheet(`<h3>Comentários</h3>${!q.comments_open ? `<div class="lockd"${q.quiz && !q.quiz.ended ? ` data-cm="${q.id}"` : ''}>${ic('lockc', 20)}<span>${lockMsg}</span></div>` : ''}${lh}${q.comments_open ? `<form class="cmf" id="cmF"><input type="text" id="cmI" placeholder="${ph}" aria-label="${ph}" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>` : ''}`, '#cmI');
+  const ph = 'Comente ou marque com @';
+  sheet(`<h3>Comentários</h3>${!q.comments_open ? `<div class="lockd"${q.quiz && !q.quiz.ended ? ` data-cm="${q.id}"` : ''}>${ic('lockc', 20)}<span>${lockMsg}</span></div>` : ''}${lh}${q.comments_open ? `<div class="atl" id="cmAt" role="listbox" aria-label="Alunos para marcar" hidden></div><form class="cmf" id="cmF"><input type="text" id="cmI" role="combobox" aria-expanded="false" aria-controls="cmAt" aria-autocomplete="list" placeholder="${ph}" aria-label="Escreva um comentário. Use @ para marcar alguém" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>` : ''}`, '#cmI');
   const f = $('#cmF'), cl = $('#cmsL');
   if (f && old) $('#cmI').value = old;
   if (cl) sh.scrollTop = sh.scrollHeight; // últimas respostas e o campo de escrever à vista
   if (f) {
-    let busy = false;
+    let busy = false; const atHide = atBox($('#cmI'), $('#cmAt'), q.id);
     f.addEventListener('submit', async e => {
       e.preventDefault(); const v = $('#cmI').value.trim(); if (!v || busy) return;
-      busy = true; f.classList.add('busy');
+      busy = true; f.classList.add('busy'); atHide();
       const n = cmReq, free = () => { busy = false; f.classList.remove('busy'); };
       try { await api('POST', `/posts/${q.id}/comments`, { text: v }); } catch (er) { fail(er); free(); return; }
       if (f.isConnected) $('#cmI').value = ''; // já foi salvo: se a atualização falhar, tocar de novo não repete o comentário
@@ -1074,7 +1113,7 @@ const pushSync = () => { if (pushIs()) pushReg(false).catch(() => { /* tenta de 
 const pushIos = () => !pushCan() && /^ios/.test(device()) && !inApp();
 function pushCfg() {
   const no = pushCan() && Notification.permission === 'denied', dis = no || !pushCan();
-  const t = no ? 'Bloqueadas neste aparelho. Libere nas permissões do site, no navegador, ou do app M, no celular.' : pushIos() ? 'No iPhone, instale o app primeiro e ative por ele.' : dis ? 'Este navegador não tem notificações.' : 'Mensagens, comentários nas suas publicações e pedidos, mesmo com o app fechado.';
+  const t = no ? 'Bloqueadas neste aparelho. Libere nas permissões do site, no navegador, ou do app M, no celular.' : pushIos() ? 'No iPhone, instale o app primeiro e ative por ele.' : dis ? 'Este navegador não tem notificações.' : 'Mensagens, comentários, marcações com @ e pedidos, mesmo com o app fechado.';
   return `<label class="cfgsw">${ic('bell')}<span>Notificações neste aparelho<small>${t}</small></span><span class="sw" style="flex:none"><input type="checkbox" id="puSw" ${pushIs() ? 'checked' : ''} ${dis ? 'disabled' : ''} aria-label="Notificações neste aparelho"><span></span></span></label>`;
 }
 function pushPaint() {
@@ -1093,7 +1132,7 @@ async function rAvisos() {
   if (!L.querySelector('.nt')) L.innerHTML = skel('row', 4);
   try {
     const l = await api('GET', '/notices'); if (n !== avReq || !ME) return;
-    L.innerHTML = l.length ? `<div class="mqs">${l.map(noticeH).join('')}</div>` : empty('Nenhuma notificação ainda', 'Quando alguém comentar, gostar de algo seu ou fizer um pedido, aparece aqui.', 'bell');
+    L.innerHTML = l.length ? `<div class="mqs">${l.map(noticeH).join('')}</div>` : empty('Nenhuma notificação ainda', 'Quando alguém comentar, marcar você, gostar de algo seu ou fizer um pedido, aparece aqui.', 'bell');
     NEWS.notices = 0; paintNews(); trayClear(t => !/^c\d/.test(t));
   } catch (e) { if (n === avReq && ME) L.innerHTML = errH(e); }
 }

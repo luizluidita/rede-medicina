@@ -708,6 +708,15 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 @media (max-width:359px){.sg4 button{font-size:12.5px;padding:0 1px}}
 .cm b a{color:inherit;text-decoration:none}
 .cm .sem{color:var(--pur);font-weight:600}
+.cm .at-u{color:var(--pur);font-weight:600;text-decoration:none}
+/* Lista de alunos ao digitar @ */
+.atl{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:4px;max-height:248px;overflow:auto;overscroll-behavior:contain}
+.atl button{display:flex;gap:10px;align-items:center;width:100%;min-height:52px;padding:6px 10px;border:0;border-radius:14px;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.atl :is(button:hover,button:active,[aria-selected=true]){background:var(--lil)}
+.atl .av{flex:none;border-radius:50%;object-fit:cover}
+.atl span{min-width:0;display:grid}
+.atl b{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.atl small{font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Notificações */
 .bell{position:relative;text-decoration:none}

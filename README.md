@@ -51,6 +51,8 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Peças especiais trocadas entre si dão uma explosão maior. Jogadas que sobram viram choques no fim da fase, e fases vencidas em seguida sem pergunta fazem a próxima começar com peças de choque.
 - 10 medalhas (bronze, prata e ouro) e 3 missões por dia, iguais para todos; cada missão dá uma peça de choque. Ficam no aparelho, como o recorde.
 - Sem ranking: ranking é só do jogo de quiz.
+- Visual em 3D fingido: peças e cenários já vêm prontos em imagem (`trinca-pecas.webp`, `trinca-cena*.webp`), feitos em `arte/plantao`. O palco (queda, raios, explosões) é um canvas só, que para de desenhar com o tabuleiro parado e baixa a nitidez em celular lento.
+- Cada tema tem cenário e dois formatos de tabuleiro (`MAPS`). Placas de gordura aparecem no Corpo e no Sangue da fase 3 em diante e quebram com explosão ao lado.
 - Regras e telas em `trinca.js` e `trinca.css`; temas, textos e desenhos em `trinca-dados.js`; a pergunta em `supabase/trinca.sql` (rode depois do `schema.sql`), que só mostra a certa depois da resposta. Não vale para a liga do quiz nem para prêmio.
 - Testes: `node --test supabase/test/trinca.test.js` e, com `trinca.sql` e `test/banco.js` no banco local e o servidor no ar, `node supabase/test/local/e2e-trinca.js`.
 

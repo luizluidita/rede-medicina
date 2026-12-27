@@ -269,7 +269,7 @@ function tips() {
 // O navegador só desenha enquanto algo se mexe; com o tabuleiro parado, para, para poupar a bateria.
 let DPR = 1, OX = 0, OY = 0, V = new Map(), parts = [], raf = 0, last = 0, hint = null, cuts = null, waits = [], landAt = 0, slow = 0, lvl = 0, lite = false;
 // Começa na nitidez total da tela; se o celular engasgar, desce um degrau por vez. lite = último degrau, com menos gotas
-const SHARP = [4, 3, 2, 1.25], GM = 16; // GM = sobra lateral para a sombra da moldura não ser cortada
+const SHARP = [4, 3, 2, 1.25], GM = 8; // GM = sobra lateral para a sombra da moldura não ser cortada
 const row = i => Math.floor(i / W), dist = (a, b) => Math.hypot(a % W - b % W, row(a) - row(b));
 const FRAME = [['#ffe3ea', '#ff7fa3', '#b01f52'], ['#ffedb0', '#ffa63d', '#b3491a'], ['#ffffff', '#9fc4f5', '#3a5fae'], ['#ffd6cf', '#ff6b6b', '#74102b']]; // moldura: luz, cor, sombra
 for (const C of [window.CanvasRenderingContext2D, window.Path2D]) if (C && !C.prototype.roundRect) C.prototype.roundRect = function (x, y, w, h) { this.rect(x, y, w, h); }; // aparelhos antigos: canto reto

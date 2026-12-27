@@ -42,6 +42,7 @@ const msk = (d, w = 4.5) => `<path d="${d}" fill="none" stroke="${BK}" stroke-wi
 const BM = {
   ok: msk('M150 172V177M134 176Q141 186 150 177 159 186 166 176'), flat: msk('M150 172V180M139 183H161'), sad: msk('M150 172V178M136 190Q150 175 164 190'), oh: `<ellipse cx="150" cy="187" rx="8" ry="10" fill="#8c1838" ${BL}/>${msk('M150 172V176', 4)}`,
   open: `<path d="M129 176Q150 184 171 176C171 198 162 206 150 206S129 198 129 176Z" fill="#8c1838" ${BL}/><path d="M138 196C142 187 158 187 162 196 159 204 155 204.500 150 204.500S141 204 138 196Z" fill="#ff8fa8"/>`,
+  talk: `${msk('M150 171V178', 4)}<path class="bo-m1" d="M133 177Q150 184 167 177 150 190 133 177Z" fill="#8c1838" ${BL}/><path class="bo-m2" d="" fill="#ff8fa8"/>`, // o boneca.js move a boca
   wave: msk('M130 188Q137 178 143 187T156 187 170 184', 5)
 };
 const bow = `<g transform="translate(84 62) rotate(-28) scale(1.15)"><path d="M0 0C-12-17-29-15-27 0-29 15-12 17 0 0ZM0 0C12-17 29-15 27 0 29 15 12 17 0 0Z" fill="url(#gb-b)" ${BL}/><path d="M-20-6L-10-1M20-6L10-1" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".6"/><circle r="7.500" fill="#ff86bd" ${BL}/></g>`;

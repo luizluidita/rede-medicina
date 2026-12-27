@@ -1,0 +1,6 @@
+out/
+*.png
+*.json
+mask2.js
+__pycache__/
+*.webp

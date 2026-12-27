@@ -558,7 +558,7 @@ const GI = window.M_GIRO ? window.M_GIRO({ $, esc, ic, me: () => ME, cur: () => 
 // ---------- Plantão de Três (trinca.js) ----------
 const TV = window.M_TRINCA ? window.M_TRINCA({ $, esc, ic, api, me: () => ME, cur: () => CUR }) : null;
 
-// ---------- Caso do Dia (caso.js) ----------
+// ---------- Caso da Semana (caso.js) ----------
 const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, fx: () => JG && JG.fx, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
 
 // ---------- Estudar > Praticar ----------

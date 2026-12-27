@@ -297,7 +297,7 @@ const routes = [
       comments_open: bool('comments_open'), options: JSON.parse(fd.get('options') || '[]'), quiz: JSON.parse(fd.get('quiz') || '{}'), file: f };
   }, p => rpc('create_post', { p })))],
   ['GET', /^\/quizzes\/(open|ended|mine)$/, async ([, k], b, q) => { const d = await rpc('quiz_list', { p_which: k, p_before: num(q.get('before')) }); d.posts = fixPosts(d.posts); return d; }],
-  // Caso do Dia
+  // Caso da Semana
   ['GET', /^\/caso$/, () => rpc('caso_home')],
   ['GET', /^\/caso\/preview$/, () => rpc('caso_preview')], // link aberto sem conta
   ['POST', /^\/caso$/, (m, b) => rpc('caso_guess', { p_track: b.track, p_day: b.day, p_step: b.step, p_opt: b.opt })],

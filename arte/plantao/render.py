@@ -5,6 +5,7 @@ from PIL import Image
 from scipy import ndimage as nd, sparse as sp
 from scipy.sparse.linalg import spsolve
 from spec import S
+from celulas import ALL,draw
 N=384
 def load(k,ch=3): return np.asarray(Image.open(f'out/{k}.png').convert('RGBA'),float)/255
 def face(d):
@@ -70,5 +71,6 @@ if __name__=='__main__':
     sh=Image.new('RGBA',(288*6,288*6))
     with Pool(4) as p:
         for k,a in p.imap_unordered(piece,S): sh.paste(Image.fromarray(a),(int(k[1])*288,int(k[0])*288))
+        for k,i in enumerate(p.map(draw,ALL)): sh.paste(i,(k*288,3*288)) # Sangue: células de verdade (celulas.py) no lugar das de spec.py
     sh.save('pecas.png'); sh.save('pecas.webp',quality=88,method=6)
     bg=Image.new('RGBA',sh.size,'#2c2350'); bg.alpha_composite(sh); bg.convert('RGB').save('ver.png')

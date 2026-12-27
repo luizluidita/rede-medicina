@@ -63,6 +63,7 @@
 .gi-sr{width:15px;height:15px;fill:#c9bfdc}.gi-sr.on{fill:#ffae12;stroke:#a35c00;stroke-width:1.500}
 .gi-3s{display:flex;justify-content:center;gap:8px}.gi-3s i{animation:giStar .6s cubic-bezier(.2,1.6,.4,1) backwards}.gi-3s .gi-sr{width:64px;height:64px}.gi-3s i:nth-child(2) .gi-sr{width:80px;height:80px;margin-top:-10px}@keyframes giStar{from{transform:perspective(400px) rotateY(220deg) scale(0);opacity:0}}
 .gi-big svg{width:132px;height:132px;animation:giPrize 1s cubic-bezier(.2,1.500,.4,1)}@keyframes giPrize{from{transform:perspective(500px) rotateY(400deg) scale(.1)}}
+.gi-fb{flex:none;display:flex;align-items:center;gap:5px;min-height:34px;padding:3px 9px;position:relative;border:0;border-radius:99px;background:#fff;color:#24163c;font:600 13px/1 var(--gf);box-shadow:0 3px 0 rgba(20,4,40,.3)}.gi-fb[hidden]{display:none}.gi-fb::before{content:"";position:absolute;inset:-5px 0}#giT{white-space:nowrap}@media(max-width:380px){#s-giro .top{gap:4px}#s-giro #giT{font-size:18px}}.gi-fb:active{transform:translateY(2px);box-shadow:none}
 .gi-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.gi-2 .btn{display:grid;justify-items:center;gap:0;line-height:1.2;padding:6px 8px}.gi-2 small{font-size:13px;font-weight:500;color:var(--mut)}
 
 .gi-wp{position:relative;width:min(100%,292px,46vh);margin:26px auto 14px;aspect-ratio:1}

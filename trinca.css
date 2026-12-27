@@ -5,7 +5,7 @@
 .tv-e em{font-style:normal;font-weight:700;font-size:16px;background:#fff;color:#8a0f5e;border-radius:999px;padding:9px 16px;flex:none}
 .tv-e:active{transform:scale(.985)}
 
-#s-trinca{position:relative;flex:none;height:100vh;height:100dvh;padding:0;overflow:hidden;background:var(--bg)}
+#s-trinca{position:relative;flex:none;height:100vh;height:100dvh;padding:0;overflow:hidden;overflow:clip;background:var(--bg)}
 #s-trinca .top{position:relative;z-index:1;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;border:0;color:#fff;text-shadow:0 2px 6px rgba(40,0,50,.6);flex:none;gap:4px;padding-bottom:4px}
 #tvH{flex:1;min-height:0;display:flex;flex-direction:column;gap:7px;padding:0 8px max(8px,env(safe-area-inset-bottom))}
 .tv-mon{position:relative;box-shadow:0 4px 0 rgba(60,10,70,.28),0 10px 22px rgba(30,0,50,.25),inset 0 2px 0 rgba(255,255,255,.55);flex:none;display:grid;grid-template-columns:minmax(0,1fr) 62px;column-gap:10px;align-items:center;padding:9px 14px 5px;border-radius:20px;background:var(--card)}

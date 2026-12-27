@@ -1,11 +1,11 @@
-# Cenários: camadas com volume, do fundo para a frente. viewBox 270x585, saída 540x1170
+# Cenários: camadas com volume, do fundo para a frente. viewBox 270x585, saída 1080x2336 (o volume é calculado na metade e ampliado; as bordas, não)
 import json,subprocess,random,numpy as np
 from multiprocessing import Pool
 from PIL import Image
 from scipy import ndimage as nd
 from render import inflate,rgb,ss,L,H,L2
 from spec import P,C,R,G
-W,HH=540,1168
+W,HH=1080,2336
 random.seed(7)
 def hill(y,pts): return P(f'M-20 600V{y}'+''.join(f'Q{a} {b} {c} {d}' for a,b,c,d in pts)+'V600z')
 def disc(x,y,r,a=0,e=1): return f'<ellipse cx="{x}" cy="{y}" rx="{r}" ry="{r*e}" transform="rotate({a} {x} {y})" fill="#fff"/>'
@@ -45,20 +45,21 @@ def scene(k):
     return dict(sky=['#5e0c26','#c01f3a','#6d0d2a'],sun=(135,290),ray=.0,glow='#ff8a70',l=[(rings,'#c9243f',.8,2.4,''),
           (far[0],'#d92a45',1,3,far[1]),(mid[0],'#ee3450',1,1.2,mid[1]),(near[0],'#ff4560',1,.0,near[1])])
 def shade(m,g,c,puff,big=0):
-    h=inflate(np.pad(m,40,mode='edge'))[40:-40,40:-40]; h*=min(1,42/max(h.max(),1))*puff*1.2
-    if g is not None: h=h-nd.gaussian_filter(g,7)*22
-    h=nd.gaussian_filter(h,1.5); gy,gx=np.gradient(h); nz=1/np.sqrt(gx*gx+gy*gy+1); n=np.dstack([-gx*nz,-gy*nz,nz]); b=rgb(c)
+    h=inflate(np.pad(m[::2,::2],40,mode='edge'))[40:-40,40:-40]; h*=min(1,42/max(h.max(),1))*puff*1.2
+    h=nd.zoom(nd.gaussian_filter(h,1.5),2,order=1)*2
+    if g is not None: h=h-nd.gaussian_filter(g,9)*36
+    h=nd.gaussian_filter(h,2); gy,gx=np.gradient(h); nz=1/np.sqrt(gx*gx+gy*gy+1); n=np.dstack([-gx*nz,-gy*nz,nz]); b=rgb(c)
     t=np.clip(n@L*.62+.38,0,1)[...,None]; dark=np.clip(b**1.6*.5+np.array([.04,0,.08]),0,1); lite=b+(1-b)*.4
     p=np.where(t<.62,dark+(b-dark)*ss(.12,.62,t),b+(lite-b)*ss(.62,1,t)); p+=(b*.5+.1)*(np.clip(n@L2,0,1)**2.4*.6)[...,None]+(np.clip(n@H,0,1)**60*.4)[...,None]; return np.clip(p,0,1)
 def make(k):
     s=scene(k); yy,xx=np.mgrid[0:HH,0:W]; t=(yy/HH)[...,None]; a,b,c=map(rgb,s['sky']); im=np.where(t<.5,a+(b-a)*t*2,b+(c-b)*(t*2-1))
-    sx,sy=s['sun'][0]*2,s['sun'][1]*2; d=np.hypot(xx-sx,yy-sy); gl=rgb(s.get('glow','#fff6e0')); im=im+(gl-im)*(np.exp(-(d/260)**2)*.55)[...,None]
-    if s['ray']: an=np.arctan2(yy-sy,xx-sx); im=im+(1-im)*(ss(-.2,.6,np.sin(an*14))*s['ray']*ss(30,240,d))[...,None]
+    sx,sy=s['sun'][0]*4,s['sun'][1]*4; d=np.hypot(xx-sx,yy-sy); gl=rgb(s.get('glow','#fff6e0')); im=im+(gl-im)*(np.exp(-(d/520)**2)*.55)[...,None]
+    if s['ray']: an=np.arctan2(yy-sy,xx-sx); im=im+(1-im)*(ss(-.2,.6,np.sin(an*14))*s['ray']*ss(60,480,d))[...,None]
     for i,(_,c,puff,blur,g) in enumerate(s['l']):
         A=lambda q:np.asarray(Image.open(f'out/{q}.png').convert('RGBA'),float)[...,3]/255
         m=A(f'c{k}_{i}'); p=shade(m,A(f'c{k}_g{i}') if g else None,c,puff)
-        im*=(1-nd.shift(nd.gaussian_filter(m,12),(12,4))*.28*(1-m))[...,None]
-        if blur: q=blur*1.5; mm=nd.gaussian_filter(m,q)[...,None]; p=nd.gaussian_filter(p*m[...,None],(q,q,0))/np.maximum(mm,1e-3); m=mm[...,0]
+        im*=(1-nd.shift(nd.gaussian_filter(m,20),(22,8),order=1)*.28*(1-m))[...,None]
+        if blur: q=blur*.9; mm=nd.gaussian_filter(m,q)[...,None]; p=nd.gaussian_filter(p*m[...,None],(q,q,0))/np.maximum(mm,1e-3); m=mm[...,0]
         im=im*(1-m[...,None])+p*m[...,None]
     return k,(np.clip(im,0,1)*255+.5).astype(np.uint8)
 if __name__=='__main__':
@@ -67,8 +68,8 @@ if __name__=='__main__':
         for i,(m,_,_,_,g) in enumerate(scene(k)['l']):
             j[f'c{k}_{i}']=m
             if g: j[f'c{k}_g{i}']=g
-    json.dump(j,open('m.json','w')); js=open('mask.js').read().replace('viewBox="-2 -2 68 68" width="384" height="384"','viewBox="0 0 270 584" width="540" height="1168"').replace('c.width=c.height=384','c.width=540;c.height=1168'); open('mask2.js','w').write(js); subprocess.run(['node','mask2.js'],check=True)
+    json.dump(j,open('m.json','w')); js=open('mask.js').read().replace('viewBox="-2 -2 68 68" width="384" height="384"','viewBox="0 0 270 584" width="1080" height="2336"').replace('c.width=c.height=384','c.width=1080;c.height=2336'); open('mask2.js','w').write(js); subprocess.run(['node','mask2.js'],check=True)
     v=Image.new('RGB',(4*280,600))
     with Pool(4) as p:
-        for k,a in p.imap_unordered(make,range(4)): i=Image.fromarray(a); i.save(f'cena{k}.webp',quality=80,method=6); v.paste(i.resize((270,584)),(k*280,0))
+        for k,a in p.imap_unordered(make,range(4)): i=Image.fromarray(a); i.save(f'cena{k}.webp',quality=78,method=6); v.paste(i.resize((270,584)),(k*280,0))
     v.save('vercenas.png')

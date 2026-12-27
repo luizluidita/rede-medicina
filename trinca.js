@@ -229,9 +229,9 @@ const found = w => Object.keys(S.seen).filter(k => w == null || k.startsWith(w +
 
 // ---------- Desenhos ----------
 // Peças com volume, já prontas numa imagem só: 6 por tema, um tema por linha; na última, a placa inteira e a rachada (feitas em arte/plantao)
-const SHEET = 'trinca-pecas.webp', PX = 192, IMG = new Image(); let shOk = null;
+const SHEET = 'trinca-pecas.webp', IMG = new Image(); let shOk = null;
 const sheet = () => shOk || (shOk = new Promise(ok => { IMG.onload = () => ok(); IMG.onerror = () => { shOk = null; ok(); }; IMG.src = SHEET; }));
-const pic = (t, w = cw) => `<svg viewBox="${t * PX} ${w * PX} ${PX} ${PX}" aria-hidden="true"><image href="${SHEET}" width="${PX * 6}" height="${PX * 5}"/></svg>`;
+const pic = (t, w = cw) => `<svg viewBox="${t * 96} ${w * 96} 96 96" aria-hidden="true"><image href="${SHEET}" width="576" height="480"/></svg>`;
 
 // ---------- Cartão em Praticar ----------
 function entry() {
@@ -245,12 +245,12 @@ function build() {
     <div class="tv-pl"><svg viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true">${['', 'id="tvP" pathLength="100" stroke-dasharray="100 200" stroke-dashoffset="100"'].map(a => `<path ${a} d="M2 17H48l6-6 6 6h10l5 8 8-23 8 26 6-11h41l6-6 6 6h10l5 8 8-23 8 26 6-11h41l6-6 6 6h10l5 8 8-23 8 26 6-11h14"/>`).join('')}</svg><span id="tvN"></span></div></section>
     <div id="tvW"><canvas id="tvG" aria-hidden="true"></canvas><canvas id="tvX" aria-hidden="true"></canvas><div id="tvB" tabindex="0" role="application" aria-label="Tabuleiro. Use as setas para andar, Enter para escolher e uma seta para trocar."></div><div id="tvO" aria-hidden="true"></div></div>
     <div id="tvY" aria-live="polite"></div><div id="tvV" role="dialog" aria-modal="true" aria-label="Plantão de Três" hidden></div>`;
-  B = $('#tvB'); FX = $('#tvX').getContext('2d'); size = 0;
+  B = $('#tvB'); FX = $('#tvX').getContext('2d'); size = 0; FN = getComputedStyle(B).getPropertyValue('--tvf').trim() || 'Inter,sans-serif';
   B.addEventListener('pointerdown', down); B.addEventListener('keydown', keys); new ResizeObserver(fit).observe($('#tvW'));
 }
 function fit() {
   if (!B || !$('#tvW').clientWidth) return; const r = $('#tvW'), s = Math.floor(Math.min((r.clientWidth - 16) / W, (r.clientHeight - 22) / H)); if (s < 12) return;
-  DPR = Math.min(lite ? 1.25 : 2, devicePixelRatio || 1); for (const id of ['#tvX', '#tvG']) { const c = $(id), w = Math.round(r.clientWidth * DPR), h = Math.round(r.clientHeight * DPR); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
+  DPR = Math.min(SHARP[lvl], devicePixelRatio || 1); for (const [id, m] of [['#tvX', 0], ['#tvG', 2 * GM]]) { const c = $(id), w = Math.round((r.clientWidth + m) * DPR), h = Math.round(r.clientHeight * DPR); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
   FX.setTransform(DPR, 0, 0, DPR, 0, 0); size = s; B.style.width = W * s + 'px'; B.style.height = H * s + 'px'; OX = B.offsetLeft; OY = B.offsetTop; cut(); tray(); wake();
 }
 function hud() {
@@ -267,7 +267,9 @@ function tips() {
 
 // ---------- Palco: peças, raios e explosões num canvas só ----------
 // O navegador só desenha enquanto algo se mexe; com o tabuleiro parado, para, para poupar a bateria.
-let DPR = 1, OX = 0, OY = 0, V = new Map(), parts = [], raf = 0, last = 0, hint = null, cuts = null, waits = [], landAt = 0, slow = 0, lite = false; // lite = celular lento: menos nitidez e menos gotas
+let DPR = 1, OX = 0, OY = 0, V = new Map(), parts = [], raf = 0, last = 0, hint = null, cuts = null, waits = [], landAt = 0, slow = 0, lvl = 0, lite = false;
+// Começa na nitidez total da tela; se o celular engasgar, desce um degrau por vez. lite = último degrau, com menos gotas
+const SHARP = [4, 3, 2, 1.25], GM = 16; // GM = sobra lateral para a sombra da moldura não ser cortada
 const row = i => Math.floor(i / W), dist = (a, b) => Math.hypot(a % W - b % W, row(a) - row(b));
 const FRAME = [['#ffe3ea', '#ff7fa3', '#b01f52'], ['#ffedb0', '#ffa63d', '#b3491a'], ['#ffffff', '#9fc4f5', '#3a5fae'], ['#ffd6cf', '#ff6b6b', '#74102b']]; // moldura: luz, cor, sombra
 for (const C of [window.CanvasRenderingContext2D, window.Path2D]) if (C && !C.prototype.roundRect) C.prototype.roundRect = function (x, y, w, h) { this.rect(x, y, w, h); }; // aparelhos antigos: canto reto
@@ -277,9 +279,9 @@ function scene() { const z = $('#tvZ'); if (z.dataset.w === String(cw)) return; 
 // Deixa as peças do tema prontas no tamanho exato da tela, com a sombra embaixo e uma versão branca para o clarão
 function cut() {
   if (!IMG.naturalWidth) { sheet().then(() => { if (IMG.naturalWidth) { cut(); wake(); } else setTimeout(() => { if (K.cur() === 'trinca') cut(); }, 3000); }); return; }
-  const z = Math.round(size * DPR), key = z + '/' + cw; if (cuts && cuts.key === key) return; const p = Math.round(z * 1.3), o = (p - z * .95) / 2;
+  const z = Math.round(size * DPR), key = z + '/' + cw; if (cuts && cuts.key === key) return; const PX = IMG.naturalWidth / 6, p = Math.round(z * 1.3), o = (p - z * .95) / 2;
   const mk1 = (sx, sy) => { const c = cvs(p), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.shadowColor = 'rgba(8,2,24,.55)'; x.shadowBlur = z * .09; x.shadowOffsetY = z * .055; x.drawImage(IMG, sx * PX, sy * PX, PX, PX, o, o, z * .95, z * .95); return c; };
-  const wh = c => { const d = cvs(p), x = d.getContext('2d'); x.drawImage(IMG, c * PX, cw * PX, PX, PX, o, o, z * .95, z * .95); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, p, p); return d; };
+  const wh = c => { const d = cvs(p), x = d.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(IMG, c * PX, cw * PX, PX, PX, o, o, z * .95, z * .95); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, p, p); return d; };
   const six = [0, 1, 2, 3, 4, 5]; cuts = { key, k: p / z, img: six.map(t => mk1(t, cw)), white: six.map(wh), fat: [mk1(1, 4), mk1(0, 4)], glow: {}, blob: {}, orb: orb(p, z), halo: halo(p, z) };
 }
 // Bolha de vidro com anel colorido (peça de 5) e anel elétrico (peça de choque)
@@ -292,7 +294,7 @@ const glow = c => cuts.glow[c] || (cuts.glow[c] = (() => { const d = cvs(96), x 
 const blob = c => cuts.blob[c] || (cuts.blob[c] = (() => { const d = cvs(32), x = d.getContext('2d'); x.fillStyle = c; x.beginPath(); x.arc(16, 16, 14, 0, 7); x.fill(); let a = x.createRadialGradient(12, 10, 2, 16, 16, 15); a.addColorStop(0, 'rgba(255,255,255,.75)'); a.addColorStop(.4, 'rgba(255,255,255,0)'); a.addColorStop(1, 'rgba(20,0,40,.5)'); x.fillStyle = a; x.beginPath(); x.arc(16, 16, 14, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.ellipse(11, 9, 3.6, 2.4, -.6, 0, 7); x.fill(); return d; })());
 // Tabuleiro com moldura em relevo, no formato da fase
 function tray() {
-  const c = $('#tvG'), x = c.getContext('2d'); x.setTransform(DPR, 0, 0, DPR, 0, 0); x.clearRect(0, 0, c.width, c.height); if (!g) return; const on = i => g[i] && g[i].x !== 1, F = FRAME[cw];
+  const c = $('#tvG'), x = c.getContext('2d'); x.setTransform(DPR, 0, 0, DPR, GM * DPR, 0); x.clearRect(-GM, 0, c.width, c.height); if (!g) return; const on = i => g[i] && g[i].x !== 1, F = FRAME[cw];
   // União das casas: cada uma arredondada, mais uma faixa entre vizinhas, para só arredondar os cantos de fora
   const path = (e, r, dy = 0) => { const p = new Path2D(), h = size / 2; for (let i = 0; i < N; i++) { if (!on(i)) continue; const X0 = OX + i % W * size, Y0 = OY + row(i) * size + dy; p.roundRect(X0 - e, Y0 - e, size + 2 * e, size + 2 * e, r); if (i % W < W - 1 && on(i + 1)) p.rect(X0 + h, Y0 - e, size, size + 2 * e); if (i + W < N && on(i + W)) p.rect(X0 - e, Y0 + h, size + 2 * e, size); } return p; };
   const gr = (a, b, d) => { const q = x.createLinearGradient(0, OY, 0, OY + H * size); q.addColorStop(0, a); q.addColorStop(.5, b); q.addColorStop(1, d || b); return q; };
@@ -318,7 +320,7 @@ const moving = () => { for (const e of V.values()) if (e.mode) return true; retu
 const settled = () => new Promise(ok => { waits.push(ok); wake(); });
 const wake = () => { if (!raf && B) { last = 0; raf = requestAnimationFrame(frame); } };
 function frame(now) {
-  raf = 0; if (K.cur() !== 'trinca' || !g) return; if (last && !lite) { slow = now - last > 30 ? slow + 1 : Math.max(0, slow - .5); if (slow > 45) { lite = true; fit(); cancelAnimationFrame(raf); raf = 0; } } const dt = last ? Math.min(.034, (now - last) / 1000) : .016; last = now; let act = false, sp = false; const soft = calm();
+  raf = 0; if (K.cur() !== 'trinca' || !g) return; if (last && !lite) { slow = now - last > 30 ? slow + 1 : Math.max(0, slow - .5); if (slow > 24) { slow = 0; lite = ++lvl === SHARP.length - 1; fit(); cancelAnimationFrame(raf); raf = 0; } } const dt = last ? Math.min(.034, (now - last) / 1000) : .016; last = now; let act = false, sp = false; const soft = calm();
   for (const e of V.values()) {
     if (e.mode === 'tw') { const k = Math.min(1, (now - e.t0) / e.d), q = 1 - (1 - k) ** 3; e.x = e.x0 + (e.tx - e.x0) * q; e.y = e.y0 + (e.ty - e.y0) * q; if (k >= 1) { e.mode = ''; e.x = e.tx; e.y = e.ty; } act = true; }
     else if (e.mode === 'fall') {
@@ -330,7 +332,7 @@ function frame(now) {
   paint(now); if (!moving() && waits.length) { const l = waits; waits = []; l.forEach(f => f()); }
   if (act || parts.length || sel >= 0 || cur >= 0 || hint) raf = requestAnimationFrame(frame); else if (sp && !soft) { if (!spT) spT = setTimeout(() => { spT = 0; if (!raf && B) { last = 0; raf = requestAnimationFrame(frame); } }, 40); }
 }
-let spT = 0;
+let spT = 0, FN = 'Inter,sans-serif';
 const X = x => OX + (x + .5) * size, Y = y => OY + (y + .5) * size;
 function paint(now) {
   const cv = $('#tvX'); FX.clearRect(0, 0, cv.width, cv.height); if (!cuts) return; const z = size * cuts.k, soft = calm(), tm = now / 1000;
@@ -362,7 +364,7 @@ function paint(now) {
     const s = (now - p.t0) / 1000, k = (now - p.t0) / p.d; if (k < 0) continue;
     if (p.k === 'blob') { FX.globalAlpha = Math.min(1, (1 - k) * 2.5); im(blob(p.c), p.x + p.vx * s, p.y + p.vy * s + 620 * s * s, p.w * (1 - k * .5)); }
     else if (p.k === 'bit') { FX.globalAlpha = 1 - k * k; FX.save(); FX.translate(p.x + p.vx * s, p.y + p.vy * s + 520 * s * s); FX.rotate(p.a + s * 9); FX.scale(1, Math.cos(p.a + s * 11)); FX.fillStyle = p.c; FX.fillRect(-p.w / 2, -p.w / 3, p.w, p.w / 1.5); FX.restore(); }
-    else if (p.k === 'num') { const q = Math.min(1, k * 5); FX.globalAlpha = Math.min(1, (1 - k) * 3); FX.font = `800 ${p.w * (q < 1 ? .4 + q * .75 : 1.15 - Math.min(.15, (k - .2)))}px Inter,system-ui,sans-serif`; FX.textAlign = 'center'; FX.textBaseline = 'middle'; FX.lineJoin = 'round'; FX.lineWidth = p.w * .24; FX.strokeStyle = '#2a0f52'; const y = p.y - k * size * .8; FX.strokeText(p.c, p.x, y); FX.fillStyle = p.f; FX.fillText(p.c, p.x, y); }
+    else if (p.k === 'num') { const q = Math.min(1, k * 5); FX.globalAlpha = Math.min(1, (1 - k) * 3); FX.font = `800 ${p.w * (q < 1 ? .4 + q * .75 : 1.15 - Math.min(.15, (k - .2)))}px ${FN}`; FX.textAlign = 'center'; FX.textBaseline = 'middle'; FX.lineJoin = 'round'; FX.lineWidth = p.w * .24; FX.strokeStyle = '#2a0f52'; const y = p.y - k * size * .8; FX.strokeText(p.c, p.x, y); FX.fillStyle = p.f; FX.fillText(p.c, p.x, y); }
   }
   FX.globalAlpha = 1;
 }
@@ -403,7 +405,7 @@ function nextPhase() {
   n0++; cw = themeOf(S.first, n0); L = phase(n0); got = 0; left = L.moves; tally = Array(6).fill(0); sel = cur = -1; parts = []; hide(); untip(); scene();
   g = fresh(L.k, board(n0, cw)); const nz = Math.min(4, streak(clean) + S.gift), fat = fatN(n0, cw); S.gift = Math.max(0, S.gift - Math.max(0, nz - streak(clean))); save(); arm(g, nz); busy = true; fit(); pour(); hud();
   say(0, n0 < 3 ? `${T().name}: junte ${L.need} peças, quaisquer. Alinhar 4 cria uma peça de choque!` : `Agora é ${T().name}! Junte ${L.need} peças.`); if (nz) { beep('made'); say(0, `${nz > 1 ? `${nz} peças de choque` : 'Uma peça de choque'} para começar! Junte ${L.need} peças.`); }
-  if (fat && !S.fat) { S.fat = 1; save(); say(null, 'Placas de gordura na artéria! Faça explosões ao lado para quebrar. Cada uma vale 3 peças.'); }
+  if (fat && !S.fat) { S.fat = 1; save(); say(null, 'Placa de gordura! Exploda peças ao lado para quebrar. Vale 3 peças.'); }
   const me = run, at = n0; settled().then(() => { if (me === run && at === n0) { busy = false; tips(); } });
 }
 // Estouro na tela: as peças somem em onda, a partir de onde a troca ou o raio começou. Devolve quanto a onda demora

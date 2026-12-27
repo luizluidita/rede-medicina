@@ -23,8 +23,6 @@
 .gi-mc{flex:1;min-height:0;display:flex;flex-direction:column}
 .gi-top{flex:none;display:flex;align-items:flex-end;height:124px;padding:0 6px 0 4px;gap:2px;margin-bottom:-10px}
 #giCa{flex:none;width:128px;height:141px;margin-bottom:-8px;transform-origin:50% 100%}#giCa svg{display:block;width:100%;height:100%;overflow:visible}
-.gi-hd{animation:giNod 3.6s ease-in-out infinite;transform-origin:100px 150px}@keyframes giNod{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2.500deg) translateY(2px)}}
-.gi-eye{transform-box:fill-box;transform-origin:center;animation:giBlink 4.200s infinite}@keyframes giBlink{0%,93%,100%{transform:none}96.500%{transform:scaleY(.08)}}
 .gi-sy{position:relative;align-self:center;margin-bottom:10px;max-width:calc(100% - 134px);background:#fff;color:var(--ink2);font-weight:700;font-size:17px;line-height:1.2;padding:9px 15px;border-radius:18px 18px 18px 4px;transform-origin:0 100%;box-shadow:0 4px 0 rgba(20,4,40,.3)}
 .gi-sy.ok{background:#fff0a8}.gi-sy.no{background:#ffd9dd}.gi-sy.ask{background:#c9fff0}.gi-sy b{color:#b0125f}
 .gi-pv{position:relative;z-index:1;flex:1;min-height:0;perspective:760px;display:flex}
@@ -47,7 +45,7 @@
 .gi-go svg{position:absolute;inset:-5px;transform:rotate(-90deg);fill:none;stroke:rgba(255,255,255,.35);stroke-width:7}#giRg{stroke:#fff;stroke-linecap:round;stroke-dashoffset:0}
 [data-st=idle] .gi-go{animation:giBeat 1.100s infinite ease-in-out}@keyframes giBeat{50%{transform:scale(1.060)}}.gi-go:active{transform:translateY(5px)!important;box-shadow:0 1px 0 #5e0536}
 [data-st=pick] .gi-go{font:600 38px/1 var(--gf);background:radial-gradient(circle at 38% 24%,#c9fff0,#12bfa0 46%,#04604f);box-shadow:0 6px 0 #033d33,0 12px 20px rgba(10,0,30,.45)}#giRg{opacity:0}[data-st=pick] #giRg{opacity:1}
-.hot .gi-go{background:radial-gradient(circle at 38% 24%,#ffd0c4,#ef2f4b 46%,#7d0a28)!important;box-shadow:0 6px 0 #4a0418,0 0 26px #ff6a5c!important;animation:giBeat .5s infinite}
+.gi-hot .gi-go{background:radial-gradient(circle at 38% 24%,#ffd0c4,#ef2f4b 46%,#7d0a28)!important;box-shadow:0 6px 0 #4a0418,0 0 26px #ff6a5c!important;animation:giBeat .5s infinite}
 [data-st=spin] .gi-go,[data-st=show] .gi-go,[data-st=push] .gi-go,[data-st=party] .gi-go{filter:saturate(.55) brightness(.86)}
 .gi-hp{border:0;color:#fff;background:rgba(20,6,40,.62);border-radius:18px;min-height:52px;padding:6px 12px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600}.gi-hp b{min-width:24px;text-align:center;background:#ffd23e;color:#24163c;border-radius:9px;font-size:15px;padding:1px 6px}.gi-hp:disabled{opacity:.62}
 .gi-pt{display:grid;gap:5px;justify-items:center;text-align:center;background:rgba(20,6,40,.62);border-radius:18px;padding:8px 10px}.gi-pt span{display:flex;gap:6px}.gi-pt i{width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.22);transition:.3s}.gi-pt i.on{background:#ffd23e;box-shadow:0 0 10px #ffd23e;transform:scale(1.180)}.gi-pt small{font-size:13px;line-height:1.15}
@@ -94,23 +92,8 @@
 @media(prefers-reduced-motion:reduce){#s-giro *{animation-duration:.01s!important;animation-iteration-count:1!important}}
 .gi-ar [data-gi=down] svg{transform:rotate(180deg)}
 
-/* Capi em movimento: cada jeito (data-m) mexe corpo, cabeça e braços */
-.gi-dc{overflow:visible}.gi-dw{display:flex;justify-content:center;margin:-8px 0 -12px}.gi-dw svg{width:150px;height:166px;clip-path:inset(-40px -40px 4px)}
-.gi-dc .gi-bd{transform-origin:100px 290px;animation:giBr 2.6s ease-in-out infinite}@keyframes giBr{50%{transform:scale(1.02,1.025)}}
-.gi-ste{transform-origin:100px 202px;animation:giSte 2.2s ease-in-out infinite}@keyframes giSte{0%,100%{transform:rotate(-14deg)}50%{transform:rotate(14deg)}}
-.gi-al{transform-origin:48px 184px;animation:giAl 2.6s ease-in-out infinite}.gi-am{transform-origin:152px 184px}
-@keyframes giAl{0%,100%{transform:rotate(3deg)}50%{transform:rotate(16deg)}}
-.gi-am{animation:giWv 6s ease-in-out infinite}@keyframes giWv{0%,46%,100%{transform:rotate(-3deg)}22%{transform:rotate(-14deg)}56%,66%,76%{transform:rotate(-142deg)}61%,71%{transform:rotate(-116deg)}}
-[data-m=hello] .gi-am{animation-duration:3.4s}
-.gi-dc[data-m=spin]{animation:giHop .42s ease-in-out infinite alternate}@keyframes giHop{to{transform:translateY(-6px)}}
-[data-m=spin] .gi-al{animation:giRl .5s linear infinite}[data-m=spin] .gi-am{animation:giRr .5s linear infinite}@keyframes giRl{0%,100%{transform:rotate(38deg)}50%{transform:rotate(82deg)}}@keyframes giRr{0%,100%{transform:rotate(-82deg)}50%{transform:rotate(-38deg)}}
-[data-m=spin] .gi-hd{animation:giLk .42s ease-in-out infinite alternate}@keyframes giLk{from{transform:rotate(7deg) translateY(-3px)}to{transform:rotate(9deg) translateY(4px)}}
-[data-m=joy],[data-m=star]{animation:giJmp .56s cubic-bezier(.3,0,.5,1) infinite alternate}@keyframes giJmp{from{transform:translateY(3px) rotate(-3deg)}to{transform:translateY(-9px) rotate(3deg)}}
-[data-m=joy] .gi-al,[data-m=star] .gi-al{animation:giUl .28s ease-in-out infinite alternate}[data-m=joy] .gi-ar,[data-m=star] .gi-am{animation:giUr .28s ease-in-out infinite alternate}@keyframes giUl{from{transform:rotate(128deg)}to{transform:rotate(150deg)}}@keyframes giUr{from{transform:rotate(-150deg)}to{transform:rotate(-128deg)}}
-[data-m=wow] .gi-am{animation:giPt .36s ease-in-out infinite alternate}@keyframes giPt{from{transform:rotate(-78deg)}to{transform:rotate(-96deg)}}[data-m=wow] .gi-al{animation:giAl .7s ease-in-out infinite}
-[data-m=sad] .gi-hd{animation:giNo 1s ease-in-out infinite}@keyframes giNo{0%,100%{transform:translateY(7px) rotate(-6deg)}50%{transform:translateY(7px) rotate(6deg)}}[data-m=sad] .gi-al,[data-m=sad] .gi-am{animation:none}
-[data-m=party]{animation:giDn .8s ease-in-out infinite}@keyframes giDn{0%,100%{transform:rotate(-7deg) translateY(0)}25%,75%{transform:rotate(0) translateY(-9px)}50%{transform:rotate(7deg) translateY(0)}}
-[data-m=party] .gi-al{animation:giP1 .8s ease-in-out infinite}[data-m=party] .gi-am{animation:giP2 .8s ease-in-out infinite}@keyframes giP1{0%,100%{transform:rotate(148deg)}50%{transform:rotate(40deg)}}@keyframes giP2{0%,100%{transform:rotate(-40deg)}50%{transform:rotate(-148deg)}}
+/* Boneca em movimento: o desenho e os movimentos ficam no giro-dados.js e no giro.js */
+.gi-dc{overflow:visible}.gi-dw{display:flex;justify-content:center;margin:2px 0 -4px}.gi-dw svg{width:158px;height:174px}
 
 /* Letra do jogo: trocar aqui e no link em giro.js */
 #s-giro,#giE{--gf:Fredoka,Inter,system-ui,sans-serif}

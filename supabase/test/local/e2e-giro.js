@@ -26,7 +26,7 @@ const URL = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[
   await p.click('#giFb'); await p.waitForSelector('.gi-gr'); await p.waitForTimeout(450); await shot('05d-figurinhas'); await p.click('[data-gi=keep]'); assert.deepEqual(await p.evaluate(() => [window.GT.s.state, window.GT.s.left, document.querySelector('#giV').hidden]), ['idle', b1.left, true], 'a fase continua');
   // Tempo esgotado zera a sequência
   for (;;) { await tap('#giGo'); await is('pick', 'show'); if ((await st()).state === 'pick') break; await is('idle'); await p.evaluate(() => window.GT.set({ combo: 0, got: 0, left: 8 })); }
-  await p.evaluate(() => window.GT.set({ Tl: 2900 })); await p.waitForTimeout(500); await shot('06-pressa'); await is('show', 'idle'); assert.equal((await st()).combo, 0, 'errou, zerou'); await shot('07-errou'); await is('idle');
+  await p.evaluate(() => window.GT.set({ Tl: 2900 })); await p.waitForTimeout(500); await shot('06-pressa'); assert.ok(await p.evaluate(() => document.querySelector('#s-giro.gi-hot #giGo').getClientRects().length), 'a tela não some nos segundos finais'); await is('show', 'idle'); assert.equal((await st()).combo, 0, 'errou, zerou'); await shot('07-errou'); await is('idle');
   // 3 seguidos: festa
   await p.evaluate(() => window.GT.set({ combo: 2, got: 0, left: 8 })); await tap('#giGo'); await is('pick', 'show'); await solveIt(); await is('party'); await p.waitForTimeout(2300); await shot('08-festa'); await p.waitForTimeout(1400); await shot('09-festa'); await is('idle', 'off');
   // Vence a fase e gira a roleta

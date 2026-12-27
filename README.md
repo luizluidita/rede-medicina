@@ -59,7 +59,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 ### Giro Vital (Estudar > Praticar) e figurinhas do chat
 
 - Três tambores giram e 3 iguais em linha dão ponto. **Não juntou, perdeu o giro.** Em 1 de cada 10 giros sai o empurrão da sorte: a pessoa move uma coluna (seta ou dedo) para salvar. Não há aposta, moeda nem dinheiro. 4 temas de 5 fases; cada acerto conta uma curiosidade; 3 acertos seguidos abrem a Festa da Capi.
-- A Capi de corpo (`doc`) se mexe por CSS, conforme `data-m`. A conta do dono do app recebe todos os prêmios: o código só guarda um resumo numérico do id (`OWNER`).
+- A Boneca (chihuahua médica) é um desenho só, `boneca` no giro-dados.js: parada nas figurinhas, em movimento no jogo (`ACT` e `doll` no giro.js). Figurinha que muda de nome entra em `WAS`, para as mensagens antigas continuarem aparecendo. A conta do dono do app recebe todos os prêmios: o código só guarda um resumo numérico do id (`OWNER`).
 - Endereços: `#giro` (tela inicial), `#giro/fase` (jogando) e `#giro/figs` (coleção). Tocar numa figurinha ganha abre grande, com salvar (PNG 512 x 512 transparente), mandar para outro app (imagem com fundo branco), publicar e enviar no chat.
 - Na publicação, a figurinha é a última linha do texto (`Figurinha: <nome>`), como no chat: não muda o banco. O servidor não confere se a pessoa ganhou a figurinha.
 - Dificuldade (simulada em `giro.test.js`): cerca de 65% de chance de vencer a 1ª fase de primeira e 10% a última. Quem perde tenta de novo com até 2 giros a mais.

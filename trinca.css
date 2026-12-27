@@ -55,3 +55,4 @@
 @media(prefers-reduced-motion:reduce){#s-trinca *{animation-duration:.01s!important;animation-iteration-count:1!important}#tvZ i{display:none}}
 /* Letra do jogo: arredondada, só nesta tela */
 #s-trinca{--tvf:Fredoka,Inter,sans-serif}#s-trinca h2,#s-trinca h3{font-family:var(--tvf);font-weight:var(--tvw,700)}#s-trinca .btn,#tvN{font-family:var(--tvf);font-weight:var(--tvw,700)}
+.tv-he img,.tv-he>li>svg{flex:none;width:58px;height:58px;border-radius:16px;background:#21163a}.tv-he em{background:var(--lil);color:var(--ink);white-space:nowrap}

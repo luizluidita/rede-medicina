@@ -12,7 +12,7 @@ let uid = 0;
 const rnd = n => Math.floor(Math.random() * n);
 const mk = k => ({ t: rnd(k), s: 0, id: ++uid });
 // Fase n (a partir de 1): k = peças diferentes, moves = jogadas, need = peças para juntar. Os números saíram do teste com jogadores simulados.
-const phase = n => ({ k: n < 4 ? 5 : 6, moves: 14, need: n < 4 ? 30 + n * 15 : Math.min(44 + n * 7, 160) });
+const phase = n => ({ k: n < 4 ? 5 : 6, moves: 14, need: n < 4 ? 30 + n * 15 : Math.min(50 + n * 8, 180) });
 // Tabuleiros: . = fora, X = casa. Cada coluna é um trecho contínuo, para as peças caírem sem pular buracos
 const MAPS = {
   cheio: ['XXXXXXX', 'XXXXXXX', 'XXXXXXX', 'XXXXXXX', 'XXXXXXX', 'XXXXXXX', 'XXXXXXX', 'XXXXXXX'],
@@ -34,6 +34,13 @@ function board(n, w) {
   let left = fatN(n, w); for (let k = 0; left && k < 2; k++) for (const x of [3, 2, 4, 1, 5, 0, 6]) { if (!left) break; const col = [...Array(H).keys()].filter(y => !g[y * W + x]); if (col.length < 4) continue; const i = col.pop() * W + x; g[i] = { t: -2 - i, x: 2, hp: n > 7 && left % 2 ? 2 : 1, s: 0, id: -1 - i }; left--; }
   return g;
 }
+// Peças presas, só no Digestório (muco) e no Esqueleto (gesso), da fase 3 em diante: não dá para arrastar; soltam ao entrar numa combinação ou num raio
+const lockN = (n, w) => (n < 3 || w === 0 || w === 3 ? 0 : Math.min(n, 9));
+function lock(g, n) {
+  const c = g.map((_, i) => i).filter(i => !g[i].x && !g[i].s); for (let k = 0; k < 80; k++) { for (let i = c.length - 1; i > 0; i--) sw(c, i, rnd(i + 1)); const at = new Set(c.slice(0, n)), o = g.map((q, i) => (at.has(i) ? { ...q, l: 1 } : q)); if (moves(o).length > 2) return o; } return null;
+}
+// Tabuleiro pronto da fase, com as peças presas e pelo menos 3 jogadas
+function deal(n, w) { const k = phase(n).k, q = lockN(n, w); for (;;) { const g = fresh(k, board(n, w)), o = q ? lock(g, q) : g; if (o) return o; } }
 const BACK = 6; // jogadas que a resposta certa devolve
 const themeOf = (first, n) => (first + n - 1) % WORLDS.length;
 const key = (w, o, n) => [w, o, n].join('.'); // tema, peça, curiosidade
@@ -46,6 +53,9 @@ function runs(g) {
   for (let x = 0; x < W; x++) scan(x, W, H);
   return out;
 }
+// Quadrados de 2 x 2 da mesma peça
+function squares(g) { const out = []; for (let i = 0; i < N - W; i++) if (i % W < W - 1 && g[i].t === g[i + 1].t && g[i].t === g[i + W].t && g[i].t === g[i + W + 1].t) out.push([i, i + 1, i + W, i + W + 1]); return out; }
+const calmo = g => !runs(g).length && !squares(g).length; // nada para estourar
 const near = (a, b) => a >= 0 && b >= 0 && a < N && b < N && (Math.abs(a - b) === W || Math.abs(a - b) === 1 && Math.floor(a / W) === Math.floor(b / W));
 function lineAt(g, i) {
   const t = g[i].t, x = i % W, y = Math.floor(i / W); let h = 1, v = 1;
@@ -53,47 +63,61 @@ function lineAt(g, i) {
   for (let k = x + 1; k < W && g[y * W + k].t === t; k++) h++;
   for (let k = y - 1; k >= 0 && g[k * W + x].t === t; k--) v++;
   for (let k = y + 1; k < H && g[k * W + x].t === t; k++) v++;
-  return h > 2 || v > 2;
+  if (h > 2 || v > 2) return true; const eq = (X, Y) => X >= 0 && X < W && Y >= 0 && Y < H && g[Y * W + X].t === t;
+  return [-1, 1].some(a => [-1, 1].some(b => eq(x + a, y) && eq(x, y + b) && eq(x + a, y + b)));
 }
 const sw = (g, a, b) => { const q = g[a]; g[a] = g[b]; g[b] = q; };
 // Peças que se alinham com a troca (vazio = troca sem efeito)
-function tryMove(g, a, b) { if (g[a].x || g[b].x) return []; if (g[a].s && g[b].s || g[a].s === 2 || g[b].s === 2) return [g[a].t]; if (g[a].t === g[b].t) return []; sw(g, a, b); const r = [a, b].filter(i => lineAt(g, i)).map(i => g[i].t); sw(g, a, b); return r; }
+function tryMove(g, a, b) { if (g[a].x || g[b].x || g[a].l || g[b].l) return []; if (g[a].s && g[b].s || g[a].s === 2 || g[b].s === 2) return [g[a].t]; if (g[a].t === g[b].t) return []; sw(g, a, b); const r = [a, b].filter(i => lineAt(g, i)).map(i => g[i].t); sw(g, a, b); return r; }
 function moves(g) {
   const out = [];
   for (let i = 0; i < N; i++) for (const j of [i % W < W - 1 ? i + 1 : -1, i + W < N ? i + W : -1]) { if (j < 0) continue; const m = tryMove(g, i, j); if (m.length) out.push([i, j, m]); }
   return out;
 }
+// Peças especiais (s): 1 choque (4 em linha), 2 coringa (5 em linha), 3 cápsula (L ou T), 4 ambulância (quadrado de 4)
+const HELP = [null, ['Choque', 'limpa a linha e a coluna'], ['Coringa', 'leva todas as iguais'], ['Cápsula', 'explode tudo em volta'], ['Ambulância', 'corre até um obstáculo']];
+const cells = f => [...Array(N).keys()].filter(f), away = (a, b) => Math.max(Math.abs(a % W - b % W), Math.abs(Math.floor(a / W) - Math.floor(b / W)));
+const reach = (g, c, s) => cells(i => g[i].x !== 1 && (s === 1 ? i % W === c % W || Math.floor(i / W) === Math.floor(c / W) : s === 3 ? away(i, c) < 3 : s === 4 ? i === c || near(i, c) : g[i].t === g[c].t));
+// Para onde a ambulância vai: placa ou peça presa; sem elas, outra especial; sem especial, qualquer peça
+function aim(g, skip) { const l = cells(i => g[i].x !== 1 && !skip.has(i)); for (const f of [i => g[i].x === 2 || g[i].l, i => g[i].s, () => true]) { const o = l.filter(f); if (o.length) return o[rnd(o.length)]; } return -1; }
 // Estoura as casas pedidas e tudo o que as peças especiais delas alcançam. calm = especiais já gastas, que saem sem disparar de novo
-// fired = [casa, tipo, casas alcançadas]; hits = placas atingidas, direto ou por explosão ao lado
+// fired = [casa, tipo, casas alcançadas (na ambulância, o destino vem primeiro)]; hits = placas atingidas, direto ou por explosão ao lado, e peças presas atingidas
 function fire(g, start, made = [], calm = [], fired = []) {
-  const dead = new Set(calm), hit = new Set(), queue = [], kill = c => { if (g[c].x) { if (g[c].x === 2) hit.add(c); return; } if (!dead.has(c)) { dead.add(c); if (g[c].s) queue.push(c); } };
+  const dead = new Set(calm), hit = new Set(), queue = [], aimed = new Set(), kill = c => { if (g[c].x) { if (g[c].x === 2) hit.add(c); return; } if (g[c].l) { hit.add(c); return; } if (!dead.has(c)) { dead.add(c); if (g[c].s) queue.push(c); } };
   start.forEach(kill);
   while (queue.length) {
-    const c = queue.pop(), x = c % W, y = Math.floor(c / W), to = []; fired.push([c, g[c].s, to]);
-    for (let i = 0; i < N; i++) if (g[c].s === 2 ? g[i].t === g[c].t : i % W === x || Math.floor(i / W) === y) { if (g[i].x !== 1 && i !== c) to.push(i); kill(i); }
+    const c = queue.shift(), s = g[c].s; let to; if (s === 4) { const t = aim(g, new Set([...dead, ...hit, ...aimed])); if (t < 0) { fired.push([c, 4, []]); continue; } aimed.add(t); to = [t, ...reach(g, t, 4).filter(i => i !== t && i !== c)]; } else to = reach(g, c, s).filter(i => i !== c);
+    fired.push([c, s, to]); to.forEach(kill);
   }
   for (const c of dead) for (const j of [c - 1, c + 1, c - W, c + W]) if (near(c, j) && g[j].x === 2) hit.add(j);
   return { dead, made, fired, hits: [...hit] };
 }
-// Troca com peça especial (já trocadas de lugar): duas de choque limpam 3 linhas e 3 colunas; a de 5 leva todas da peça vizinha, ou dá choque
-// em todas elas se a vizinha for de choque; duas de 5 limpam o tabuleiro. Vazio = troca comum
+// Troca com peça especial (já trocadas de lugar). Coringa com comum leva todas dela; com outra especial, todas viram essa especial e disparam; dois coringas
+// limpam o tabuleiro. Entre as outras três, os efeitos se somam, maiores. Vazio = troca comum
 function power(g, a, b) {
-  const p = g[a], q = g[b], all = [...Array(N).keys()].filter(i => g[i].x !== 1); if (p.x || q.x || !(p.s && q.s || p.s === 2 || q.s === 2)) return null;
-  if (p.s === 2 && q.s === 2) return fire(g, all, [], all.filter(i => !g[i].x), [[a, 2, all], [b, 2, all]]);
-  if (p.s === 1 && q.s === 1) { const x = b % W, y = Math.floor(b / W); return fire(g, all.filter(i => Math.abs(i % W - x) < 2 || Math.abs(Math.floor(i / W) - y) < 2), [], [a, b], [[b, 1, all.filter(i => i % W === x || Math.floor(i / W) === y)]]); }
-  const z = p.s === 2 ? a : b, o = z === a ? b : a, hit = all.filter(i => i !== z && g[i].t === g[o].t); if (!g[o].s) return fire(g, hit, [], [z], [[z, 2, hit]]);
-  return fire(g.map((c, i) => hit.includes(i) && !c.s ? { ...c, s: 1 } : c), hit, [], [z], [[z, 2, hit]]);
+  const p = g[a], q = g[b]; if (p.x || q.x || p.l || q.l || !(p.s && q.s || p.s === 2 || q.s === 2)) return null; const all = cells(i => g[i].x !== 1);
+  if (p.s === 2 && q.s === 2) return fire(g, all, [], all.filter(i => !g[i].x && !g[i].l), [[a, 2, all], [b, 2, all]]);
+  if (p.s === 2 || q.s === 2) { const z = p.s === 2 ? a : b, o = z === a ? b : a, hit = all.filter(i => i !== z && g[i].t === g[o].t); return fire(g[o].s ? g.map((c, i) => hit.includes(i) && !c.s && !c.l ? { ...c, s: g[o].s } : c) : g, hit, [], [z], [[z, 2, hit]]); }
+  const x = b % W, y = Math.floor(b / W), wide = () => all.filter(i => Math.abs(i % W - x) < 2 || Math.abs(Math.floor(i / W) - y) < 2), k = [p.s, q.s].sort().join('');
+  if (k === '11') return fire(g, wide(), [], [a, b], [[b, 1, reach(g, b, 1)]]);
+  if (k === '13') return fire(g, [...wide(), ...reach(g, b, 3)], [], [a, b], [[b, 1, reach(g, b, 1)], [b, 3, reach(g, b, 3)]]);
+  if (k === '33') { const l = all.filter(i => away(i, b) < 4); return fire(g, l, [], [a, b], [[b, 3, l]]); }
+  const skip = new Set([a, b]), go = [], hit = []; for (let n = k === '44' ? 3 : 1; n; n--) { const t = aim(g, skip); if (t < 0) break; skip.add(t); const l = [t, ...reach(g, t, 4), ...(k === '44' ? [] : reach(g, t, +k[0]))].filter((i, j, v) => v.indexOf(i) === j); hit.push(...l); go.push([b, 4, l], ...(k === '44' ? [] : [[t, +k[0], reach(g, t, +k[0])]])); }
+  return fire(g, hit, [], [a, b], go);
 }
-// O que estoura agora: 4 juntas criam uma peça de choque (linha e coluna); 5 ou mais, uma que leva todas daquela peça
+// O que estoura agora, e as peças especiais que nascem disso
 function blast(g, at = []) {
-  const rs = runs(g); if (!rs.length) return null;
+  const rs = runs(g), all = [...rs, ...squares(g)]; if (!all.length) return null;
   const groups = [], made = [];
-  for (const r of rs) { const m = new Set(r); for (const q of groups.filter(x => r.some(c => x.has(c)))) { q.forEach(c => m.add(c)); groups.splice(groups.indexOf(q), 1); } groups.push(m); }
-  for (const q of groups) { const a = [...q]; if (a.length > 3) { const p = a.find(c => at.includes(c)) ?? a[a.length >> 1]; made.push([p, g[p].t, a.length > 4 ? 2 : 1]); } }
+  for (const r of all) { const m = new Set(r); for (const q of groups.filter(x => r.some(c => x.has(c)))) { q.forEach(c => m.add(c)); groups.splice(groups.indexOf(q), 1); } groups.push(m); }
+  for (const q of groups) {
+    if (q.size < 4) continue; const l = rs.filter(r => q.has(r[0])), top = Math.max(0, ...l.map(r => r.length)), dir = new Set(l.map(r => r[1] - r[0])), s = top > 4 ? 2 : dir.size > 1 ? 3 : top > 3 ? 1 : 4;
+    const a = [...q].filter(c => !g[c].l), p = a.find(c => at.includes(c)) ?? a[a.length >> 1]; if (p !== undefined) made.push([p, g[p].t, s]);
+  }
   return fire(g, groups.flatMap(q => [...q]), made);
 }
 // Transforma n peças comuns, sorteadas, em peças de choque; devolve as casas
-function arm(g, n) { const c = g.map((_, i) => i).filter(i => !g[i].s && !g[i].x); for (let i = c.length - 1; i > 0; i--) sw(c, i, rnd(i + 1)); return c.slice(0, n).map(i => { g[i] = { ...g[i], s: 1 }; return i; }); }
+function arm(g, n) { const c = g.map((_, i) => i).filter(i => !g[i].s && !g[i].x && !g[i].l); for (let i = c.length - 1; i > 0; i--) sw(c, i, rnd(i + 1)); return c.slice(0, n).map(i => { g[i] = { ...g[i], s: 1 }; return i; }); }
 // Peças de choque no começo da fase, por fases vencidas em seguida sem precisar da pergunta
 const streak = n => (n > 4 ? 3 : n > 2 ? 2 : n > 0 ? 1 : 0);
 
@@ -117,7 +141,7 @@ const missions = d => [0, 1, 2].map(i => { const m = POOL[(d * 3 + i) % POOL.len
 // Peças caem e entram novas, deixando pelo menos uma jogada possível. Placa atingida perde uma camada; sem camadas, a casa se abre.
 // from = linha de onde cada peça nova começa a cair
 function drop(g, dead, made, k, hits = []) {
-  const base = g.slice(), from = {}; for (const c of dead) base[c] = null; for (const c of hits) base[c] = g[c].hp > 1 ? { ...g[c], hp: g[c].hp - 1 } : null;
+  const base = g.slice(), from = {}; for (const c of dead) base[c] = null; for (const c of hits) base[c] = g[c].l ? { ...g[c], l: 0 } : g[c].hp > 1 ? { ...g[c], hp: g[c].hp - 1 } : null;
   for (const [p, t, s] of made) base[p] = { t, s, id: ++uid, made: true };
   for (let x = 0; x < W; x++) {
     const v = []; for (let y = 0; y < H; y++) if (!base[y * W + x] || !base[y * W + x].x) v.push(y * W + x);
@@ -126,14 +150,14 @@ function drop(g, dead, made, k, hits = []) {
   let out; for (let n = 0; n < 60; n++) { out = base.map(q => q || mk(k)); if (moves(out).length) break; }
   return { g: out, from };
 }
-function fresh(k, b = Array(N).fill(null)) { for (;;) { const g = b.map(q => q || mk(k)); if (!runs(g).length && moves(g).length) return g; } }
-function mix(g) { const o = g.slice(), v = o.map((_, i) => i).filter(i => !o[i].x); for (let n = 0; n < 4000; n++) { for (let i = v.length - 1; i > 0; i--) sw(o, v[i], v[rnd(i + 1)]); if (!runs(o).length && moves(o).length) return o; } return null; }
-return { W, H, N, WORLDS, MAPS, FORMS, BACK, phase, board, fatN, themeOf, key, fact, runs, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions };
+function fresh(k, b = Array(N).fill(null)) { for (;;) { const g = b.map(q => q || mk(k)); if (calmo(g) && moves(g).length) return g; } }
+function mix(g) { const o = g.slice(), v = o.map((_, i) => i).filter(i => !o[i].x && !o[i].l); for (let n = 0; n < 4000; n++) { for (let i = v.length - 1; i > 0; i--) sw(o, v[i], v[rnd(i + 1)]); if (calmo(o) && moves(o).length) return o; } return null; }
+return { W, H, N, WORLDS, MAPS, FORMS, BACK, phase, board, fatN, lockN, deal, HELP, themeOf, key, fact, runs, squares, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions };
 })();
 if (typeof module !== 'undefined') module.exports = TRINCA;
 
 if (typeof window !== 'undefined') window.M_TRINCA = K => {
-const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, phase, board, fatN, themeOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions } = TRINCA;
+const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, HELP, phase, board, fatN, lockN, deal, themeOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions } = TRINCA;
 // Tema em jogo e suas peças
 let cw = 0;
 const T = () => WORLDS[cw], COL = t => T().col[t], low = (t, w = cw) => WORLDS[w].pieces[t], NAME = (t, w = cw) => { const n = low(t, w).slice(2); return n[0].toUpperCase() + n.slice(1); }; // "o coração" -> "Coração"
@@ -188,6 +212,7 @@ const SND = {
   bad: () => { tone(220, 0, .2, { v: .34, w: 'triangle', to: 185 }); tone(156, .15, .34, { v: .36, w: 'triangle', to: 117 }); },
   clue: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => mar(f, i * .06, .26)); [262, 392, 523].forEach(f => brass(f, .3, .7, .09)); kick(.3, .7); air(.3, .7, { v: .12, f: 7000, k: 'highpass', wet: 1 }); },
   zap: n => { for (let i = 0; i < Math.min(3 + n, 7); i++) { const t = i * .055; tone(1900 - i * 130, t, .1, { v: .13, w: 'sawtooth', to: 240, lp: 5200, wet: 1 }); air(t, .07, { v: .3, f: 5200, to: 1500, q: 2.5 }); } tone(74, 0, .5, { v: .3, w: 'square', to: 48, lp: 420 }); },
+  car: () => { for (let i = 0; i < 4; i++) tone(i % 2 ? 740 : 988, i * .11, .12, { v: .2, w: 'square', lp: 2600, wet: 1, a: .012 }); },
   crack: () => { kick(.05, .6, .12); [0, .04, .09].forEach((t, i) => air(.05 + t, .06, { v: .42 - i * .08, f: 1700 - i * 350, q: 1.6 })); tone(420, .06, .12, { v: .2, w: 'triangle', to: 160 }); },
   land: v => { tone(210 + Math.random() * 60, 0, .07, { v: .07 + v * .06, to: 120 }); },
   low: () => { kick(0, .75); kick(.18, .5); },
@@ -228,7 +253,7 @@ const nMed = () => S.md.reduce((a, b) => a + b, 0);
 const found = w => Object.keys(S.seen).filter(k => w == null || k.startsWith(w + '.')).length;
 
 // ---------- Desenhos ----------
-// Peças com volume, já prontas numa imagem só: 6 por tema, um tema por linha; na última, a placa inteira e a rachada (feitas em arte/plantao)
+// Peças com volume, já prontas numa imagem só: 6 por tema, um tema por linha; na última, a placa inteira, a rachada, a ambulância, o gesso, o muco e a sirene (feitas em arte/plantao)
 const SHEET = 'trinca-pecas.webp', IMG = new Image(); let shOk = null;
 const sheet = () => shOk || (shOk = new Promise(ok => { IMG.onload = () => ok(); IMG.onerror = () => { shOk = null; ok(); }; IMG.src = SHEET; }));
 const pic = (t, w = cw) => `<svg viewBox="${t * 96} ${w * 96} 96 96" aria-hidden="true"><image href="${SHEET}" width="576" height="480"/></svg>`;
@@ -282,12 +307,17 @@ function cut() {
   const z = Math.round(size * DPR), key = z + '/' + cw; if (cuts && cuts.key === key) return; const PX = IMG.naturalWidth / 6, p = Math.round(z * 1.3), o = (p - z * .95) / 2;
   const mk1 = (sx, sy) => { const c = cvs(p), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.shadowColor = 'rgba(8,2,24,.55)'; x.shadowBlur = z * .09; x.shadowOffsetY = z * .055; x.drawImage(IMG, sx * PX, sy * PX, PX, PX, o, o, z * .95, z * .95); return c; };
   const wh = c => { const d = cvs(p), x = d.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(IMG, c * PX, cw * PX, PX, PX, o, o, z * .95, z * .95); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, p, p); return d; };
-  const six = [0, 1, 2, 3, 4, 5]; cuts = { key, k: p / z, img: six.map(t => mk1(t, cw)), white: six.map(wh), fat: [mk1(1, 4), mk1(0, 4)], glow: {}, blob: {}, orb: orb(p, z), halo: halo(p, z) };
+  const six = [0, 1, 2, 3, 4, 5]; cuts = { key, k: p / z, img: six.map(t => mk1(t, cw)), white: six.map(wh), fat: [mk1(1, 4), mk1(0, 4)], car: mk1(2, 4), lock: mk1(cw === 1 ? 4 : 3, 4), siren: mk1(5, 4), pill: pill(p, z), glow: {}, blob: {}, orb: orb(p, z), halo: halo(p, z) };
 }
 // Bolha de vidro com anel colorido (peça de 5) e anel elétrico (peça de choque)
 function orb(p, z) {
   const c = cvs(p), x = c.getContext('2d'), m = p / 2, r = z * .5, a = x.createConicGradient ? x.createConicGradient(0, m, m) : x.createLinearGradient(0, 0, p, p); ['#ff5a7a', '#ffd23f', '#4dffa6', '#4db8ff', '#c77dff', '#ff5a7a'].forEach((q, i) => a.addColorStop(i / 5, q));
   x.lineWidth = z * .085; x.strokeStyle = a; x.beginPath(); x.arc(m, m, r, 0, 7); x.stroke(); x.lineWidth = z * .025; x.strokeStyle = '#fff'; x.beginPath(); x.arc(m, m, r + z * .02, 0, 7); x.stroke(); return c;
+}
+// Aro de cápsula de remédio, metade vermelho e metade branco
+function pill(p, z) {
+  const c = cvs(p), x = c.getContext('2d'), m = p / 2, r = z * .5, arc = (q, w, a, b, R = r) => { x.strokeStyle = q; x.lineWidth = z * w; x.beginPath(); x.arc(m, m, R, a, b); x.stroke(); };
+  x.fillStyle = 'rgba(255,255,255,.14)'; x.beginPath(); x.arc(m, m, r, 0, 7); x.fill(); arc('#4a0826', .16, 0, 7); arc('#ff2f55', .115, 1.57, 4.71); arc('#ffffff', .115, -1.57, 1.57); arc('rgba(255,255,255,.75)', .025, 3.5, 4.5, r + z * .02); arc('rgba(120,130,170,.55)', .025, .3, 1.4, r + z * .025); return c;
 }
 function halo(p, z) { const c = cvs(p), x = c.getContext('2d'), m = p / 2, a = x.createRadialGradient(m, m, z * .3, m, m, z * .62); a.addColorStop(0, 'rgba(120,225,255,0)'); a.addColorStop(.62, 'rgba(120,225,255,.75)'); a.addColorStop(.74, 'rgba(255,255,255,.95)'); a.addColorStop(.84, 'rgba(90,190,255,.6)'); a.addColorStop(1, 'rgba(90,190,255,0)'); x.fillStyle = a; x.fillRect(0, 0, p, p); return c; }
 const glow = c => cuts.glow[c] || (cuts.glow[c] = (() => { const d = cvs(96), x = d.getContext('2d'), a = x.createRadialGradient(48, 48, 0, 48, 48, 48); a.addColorStop(0, '#fff'); a.addColorStop(.25, c); a.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = a; x.fillRect(0, 0, 96, 96); return d; })());
@@ -302,7 +332,7 @@ function tray() {
   x.fillStyle = gr(F[1], F[1], F[2]); x.fill(path(7, 15)); x.fillStyle = gr(F[0], F[1]); x.fill(path(5.5, 13, -1)); x.fillStyle = F[2]; x.fill(path(2.5, 10)); x.fillStyle = gr('#33215f', '#23154a', '#1b0f3c'); x.fill(path(1, 9, 1));
   for (let i = 0; i < N; i++) if (on(i)) { const X = OX + i % W * size, Y = OY + row(i) * size; x.fillStyle = (i % W + row(i)) % 2 ? 'rgba(255,255,255,.075)' : 'rgba(255,255,255,.13)'; x.beginPath(); x.roundRect(X + 1.5, Y + 1.5, size - 3, size - 3, size * .2); x.fill(); x.fillStyle = 'rgba(255,255,255,.07)'; x.beginPath(); x.roundRect(X + 3, Y + 2.5, size - 6, size * .3, size * .16); x.fill(); }
 }
-const newV = (q, i, y = row(i)) => { const e = { t: q.t, s: q.s, fat: q.x === 2 ? q.hp : 0, x: i % W, y, tx: i % W, ty: row(i), vy: 0, sq: 0, vs: 0, dly: 0, mode: '', kick: 0, top: y }; V.set(q.id, e); return e; };
+const newV = (q, i, y = row(i)) => { const e = { t: q.t, s: q.s, fat: q.x === 2 ? q.hp : 0, l: q.l, x: i % W, y, tx: i % W, ty: row(i), vy: 0, sq: 0, vs: 0, dly: 0, mode: '', kick: 0, top: y }; V.set(q.id, e); return e; };
 // Põe todas as peças no lugar, sem queda
 function place() { const old = V; V = new Map(); g.forEach((q, i) => { if (q.x === 1) return; const o = old.get(q.id), e = newV(q, i); if (o && (o.x !== e.x || o.y !== e.y)) { e.x0 = o.x; e.y0 = o.y; e.x = o.x; e.y = o.y; e.mode = 'tw'; e.t0 = performance.now(); e.d = 280; } }); wake(); }
 function slide(a, b) { const n = performance.now(); for (const i of [a, b]) { const e = V.get(g[i].id); if (!e) continue; e.x0 = e.x; e.y0 = e.y; e.tx = i % W; e.ty = row(i); e.mode = 'tw'; e.t0 = n; e.d = calm() ? 60 : 165; } wake(); }
@@ -311,7 +341,7 @@ const topOf = x => { for (let y = 0; y < H; y++) if (g[y * W + x].x !== 1) retur
 function fall(from) {
   const live = new Set(g.map(q => q.id)), n = performance.now(); for (const [id] of V) if (!live.has(id)) V.delete(id);
   for (let x = 0; x < W; x++) { let k = 0; for (let y = H - 1; y >= 0; y--) { const i = y * W + x, q = g[i]; if (q.x === 1) continue; let e = V.get(q.id); if (q.x) { if (e) e.fat = q.hp; else newV(q, i); continue; }
-    if (!e) { e = newV(q, i, q.made ? y : from[i]); if (q.made) { delete q.made; e.kick = 1; flash(i, '#fff', 1.5); } } e.tx = x; e.ty = y; if (e.y < e.ty) { e.mode = 'fall'; e.vy = 0; e.dly = n + (calm() ? 0 : x * 9 + k++ * 16); } } }
+    if (!e) { e = newV(q, i, q.made ? y : from[i]); if (q.made) { delete q.made; e.kick = 1; flash(i, '#fff', 1.5); } } e.l = q.l; e.tx = x; e.ty = y; if (e.y < e.ty) { e.mode = 'fall'; e.vy = 0; e.dly = n + (calm() ? 0 : x * 9 + k++ * 16); } } }
   wake();
 }
 // Começo da fase: o tabuleiro enche de cima
@@ -346,7 +376,11 @@ function paint(now) {
     if (hint && hint.includes(id)) { const o = V.get(hint[hint[0] === id ? 1 : 0]), q = soft ? .5 : Math.max(0, Math.sin(tm * 6)); if (o) { x += (o.tx - e.tx) * size * .13 * q; y += (o.ty - e.ty) * size * .13 * q; } k *= 1 + .06 * q; }
     const st = e.mode === 'fall' && e.vy > 0 ? Math.min(.13, e.vy * .007) : 0, sx = k * (1 + e.sq * .5 - st), sy = k * (1 - e.sq * .5 + st); y += (1 - sy / k) * size * .42; FX.globalAlpha = a;
     if (e.s === 1) { const q = soft ? 1 : 1 + .05 * Math.sin(tm * 8 + e.x); im(cuts.halo, x, y, z * q); }
-    im(cuts.img[e.t], x, y, z * sx * (e.s === 2 ? .86 : 1), z * sy * (e.s === 2 ? .86 : 1));
+    const fit1 = [1, 1, .86, .84, .92][e.s]; if (e.s === 4) { const q = soft ? 0 : Math.sin(tm * 9 + e.x), al = FX.globalAlpha; FX.globalAlpha = al * (.55 + .3 * Math.abs(q)); im(glow(q > 0 ? '#ff3048' : '#3f8cff'), x, y - size * .1, size * 1.75); FX.globalAlpha = al; }
+    im(cuts.img[e.t], x, y + (e.s === 4 ? size * .06 : 0), z * sx * fit1, z * sy * fit1);
+    if (e.s === 3) { FX.save(); FX.translate(x, y); if (!soft) FX.rotate(.5 * Math.sin(tm * 2.2 + e.x)); im(cuts.pill, 0, 0, z * (soft ? 1 : 1 + .035 * Math.sin(tm * 6 + e.x))); FX.restore(); }
+    if (e.s === 4) im(cuts.siren, x, y - size * .36, z * .46);
+    if (e.l) FX.globalAlpha *= cw === 1 ? .8 : 1; if (e.l) im(cuts.lock, x + (e.kick ? Math.sin(tm * 70) * 3 * e.kick : 0), y, z * 1.04);
     if (e.s === 2) { FX.save(); FX.translate(x, y); if (!soft) FX.rotate(tm * 1.8); im(cuts.orb, 0, 0, z * (soft ? 1 : 1 + .03 * Math.sin(tm * 5))); FX.restore(); FX.globalAlpha = a * .5; FX.fillStyle = '#fff'; FX.beginPath(); FX.ellipse(x - size * .2, y - size * .3, size * .13, size * .06, -.6, 0, 7); FX.fill(); }
     if (e.s === 1 && !soft) for (let j = 0; j < 2; j++) { const b = tm * 3 + j * 3.14 + e.x * 2; zigzag(x + Math.cos(b) * size * .46, y + Math.sin(b) * size * .46, x + Math.cos(b + .9) * size * .46, y + Math.sin(b + .9) * size * .46, .09, 1.6, '#8fe6ff', (now / 60 | 0) + j * 9 + e.x); }
     if (wh) { FX.globalAlpha = wh; im(cuts.white[e.t], x, y, z * k); }
@@ -362,7 +396,8 @@ function paint(now) {
   FX.globalCompositeOperation = 'source-over';
   for (const p of parts) {
     const s = (now - p.t0) / 1000, k = (now - p.t0) / p.d; if (k < 0) continue;
-    if (p.k === 'blob') { FX.globalAlpha = Math.min(1, (1 - k) * 2.5); im(blob(p.c), p.x + p.vx * s, p.y + p.vy * s + 620 * s * s, p.w * (1 - k * .5)); }
+    if (p.k === 'car') { if (!cuts) continue; const q = k < .5 ? 2 * k * k : 1 - 2 * (1 - k) ** 2, l = p.x2 < p.x; FX.globalAlpha = 1; FX.save(); FX.translate(p.x + (p.x2 - p.x) * q, p.y + (p.y2 - p.y) * q - Math.sin(q * 3.14) * size * .9); FX.scale(l ? -1 : 1, 1); FX.rotate((q - .5) * .5); im(cuts.car, 0, 0, z * (1.15 + .35 * Math.sin(q * 3.14))); FX.restore(); }
+    else if (p.k === 'blob') { FX.globalAlpha = Math.min(1, (1 - k) * 2.5); im(blob(p.c), p.x + p.vx * s, p.y + p.vy * s + 620 * s * s, p.w * (1 - k * .5)); }
     else if (p.k === 'bit') { FX.globalAlpha = 1 - k * k; FX.save(); FX.translate(p.x + p.vx * s, p.y + p.vy * s + 520 * s * s); FX.rotate(p.a + s * 9); FX.scale(1, Math.cos(p.a + s * 11)); FX.fillStyle = p.c; FX.fillRect(-p.w / 2, -p.w / 3, p.w, p.w / 1.5); FX.restore(); }
     else if (p.k === 'num') { const q = Math.min(1, k * 5); FX.globalAlpha = Math.min(1, (1 - k) * 3); FX.font = `800 ${p.w * (q < 1 ? .4 + q * .75 : 1.15 - Math.min(.15, (k - .2)))}px ${FN}`; FX.textAlign = 'center'; FX.textBaseline = 'middle'; FX.lineJoin = 'round'; FX.lineWidth = p.w * .24; FX.strokeStyle = '#2a0f52'; const y = p.y - k * size * .8; FX.strokeText(p.c, p.x, y); FX.fillStyle = p.f; FX.fillText(p.c, p.x, y); }
   }
@@ -382,11 +417,14 @@ function die(i, d, big) {
   const e = V.get(g[i].id); if (!e || e.die) return; e.die = performance.now() + d; const x = X(i % W), y = Y(row(i)), c = COL(g[i].t); flash(i, c, big ? 2.2 : 1.7, d + 70); fx({ k: 'ring', x, y, r: size * .85, w: size * .13, c, d: 330 }, d + 90);
   for (let n = 0; n < (big ? 5 : 7); n++) { const a = Math.random() * 6.3, v = size * (1.6 + Math.random() * 3.2); fx({ k: 'blob', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - size * 2.4, w: size * (.13 + Math.random() * .2), c, d: 480 + Math.random() * 300 }, d + 90); } wake();
 }
-function crack(i, d) { const id = g[i].id, e = V.get(id); if (e) setTimeout(() => { e.kick = 1; if (e.fat < 2 && V.get(id) === e) V.delete(id); wake(); }, d + 60); const x = X(i % W), y = Y(row(i)); flash(i, '#ffe27a', 1.6, d + 40); for (let n = 0; n < 8; n++) { const a = Math.random() * 6.3, v = size * (1.5 + Math.random() * 2.5); fx({ k: 'blob', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - size * 2, w: size * (.14 + Math.random() * .2), c: '#ffd45e', d: 560 }, d + 60); } }
+function crack(i, d) { const id = g[i].id, e = V.get(id), lk = g[i].l, col = !lk ? '#ffd45e' : cw === 1 ? '#7ddc3c' : '#fff3dc'; if (e) setTimeout(() => { e.kick = 1; if (lk) e.l = 0; else if (e.fat < 2 && V.get(id) === e) V.delete(id); wake(); }, d + 60); const x = X(i % W), y = Y(row(i)); flash(i, '#ffe27a', 1.6, d + 40); for (let n = 0; n < 8; n++) { const a = Math.random() * 6.3, v = size * (1.5 + Math.random() * 2.5); fx({ k: 'blob', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - size * 2, w: size * (.14 + Math.random() * .2), c: col, d: 560 }, d + 60); } }
 // Raios: a de choque varre a linha e a coluna; a de 5 manda um raio até cada peça atingida
+const CAR = 430; // quanto a ambulância leva para chegar
 function bolts(c, s, to, d) {
   const x = X(c % W), y = Y(row(c)), n = Math.random() * 999 | 0; fx({ k: 'glow', x, y, r: size * 4.2, c: s === 2 ? '#ffd76a' : '#7fe3ff', d: 480 }, d); fx({ k: 'ring', x, y, r: size * 2.8, w: size * .3, c: '#fff', d: 480 }, d);
   if (s === 1) { const q = { k: 'beam', x, y, w: size * .42, c: '#5fd4ff', n, d: 460 }; fx({ ...q, x1: OX, x2: OX + W * size, y1: y, y2: y }, d); fx({ ...q, x1: x, x2: x, y1: OY, y2: OY + H * size }, d); }
+  else if (s === 3) { fx({ k: 'glow', x, y, r: size * 7, c: '#ff5a7a', d: 520 }, d); for (const [q, w, c2] of [[2.9, .5, '#ff5a7a'], [3.4, .22, '#fff']]) fx({ k: 'ring', x, y, r: size * q, w: size * w, c: c2, d: 520 }, d + 40); }
+  else if (s === 4) { if (to.length) { const t = to[0]; fx({ k: 'car', x, y, x2: X(t % W), y2: Y(row(t)), d: CAR }, d); flash(t, '#7fb0ff', 3.4, d + CAR - 20); fx({ k: 'ring', x: X(t % W), y: Y(row(t)), r: size * 1.7, w: size * .24, c: '#fff', d: 380 }, d + CAR - 20); } }
   else to.slice(0, 26).forEach((i, j) => fx({ k: 'bolt', x, y, x2: X(i % W), y2: Y(row(i)), w: 3, c: ['#8fe9ff', '#ffe27a', '#ff9ad5'][j % 3], n: n + j * 17, d: 440 }, d + Math.min(j, 14) * 22));
 }
 function confetti() { const r = $('#tvW'); for (let n = 0; n < 90; n++) fx({ k: n % 3 ? 'bit' : 'blob', x: r.clientWidth * (n % 2 ? .02 : .98), y: r.clientHeight * .75, vx: (n % 2 ? 1 : -1) * (60 + Math.random() * 330), vy: -(320 + Math.random() * 420), a: Math.random() * 6, w: 9 + Math.random() * 8, c: COL(n % 6), d: 1500 + Math.random() * 700 }); }
@@ -403,31 +441,36 @@ const PRAISE = ['', '', 'Boa!', 'Que reflexo!', 'Espetacular!', 'Lendário!'];
 function start(w = S.first) { run++; S.first = w; newDay(); save(); on = true; pts = 0; helps = 0; clean = 0; news = []; n0 = 0; nextPhase(); if (!S.far) say(null, 'Troque duas peças vizinhas para alinhar 3 iguais. As que balançam mostram uma troca que dá certo.'); }
 function nextPhase() {
   n0++; cw = themeOf(S.first, n0); L = phase(n0); got = 0; left = L.moves; tally = Array(6).fill(0); sel = cur = -1; parts = []; hide(); untip(); scene();
-  g = fresh(L.k, board(n0, cw)); const nz = Math.min(4, streak(clean) + S.gift), fat = fatN(n0, cw); S.gift = Math.max(0, S.gift - Math.max(0, nz - streak(clean))); save(); arm(g, nz); busy = true; fit(); pour(); hud();
+  g = deal(n0, cw); const nz = Math.min(4, streak(clean) + S.gift), fat = fatN(n0, cw); S.gift = Math.max(0, S.gift - Math.max(0, nz - streak(clean))); save(); arm(g, nz); busy = true; fit(); pour(); hud();
   say(0, n0 < 3 ? `${T().name}: junte ${L.need} peças, quaisquer. Alinhar 4 cria uma peça de choque!` : `Agora é ${T().name}! Junte ${L.need} peças.`); if (nz) { beep('made'); say(0, `${nz > 1 ? `${nz} peças de choque` : 'Uma peça de choque'} para começar! Junte ${L.need} peças.`); }
   if (fat && !S.fat) { S.fat = 1; save(); say(null, 'Placa de gordura! Exploda peças ao lado para quebrar. Vale 3 peças.'); }
+  if (lockN(n0, cw) && !(S.lk & 1 << cw)) { S.lk |= 1 << cw; save(); say(null, STUCK() + ' Vale 3 peças.'); }
   const me = run, at = n0; settled().then(() => { if (me === run && at === n0) { busy = false; tips(); } });
 }
 // Estouro na tela: as peças somem em onda, a partir de onde a troca ou o raio começou. Devolve quanto a onda demora
 function explode(r, chain, cry) {
   const zap = r.fired.length, at = {}; let n = 0, max = 0; const w = calm() ? 0 : 1;
-  r.fired.slice(0, 10).forEach(([c, s, to], k) => { const t0 = w * Math.min(k, 6) * 70; bolts(c, s, to, t0); to.forEach((i, j) => { const d = t0 + w * (s === 2 ? 130 + Math.min(j, 14) * 22 : 60 + dist(c, i) * 34); if (at[i] === undefined || d < at[i]) at[i] = d; }); at[c] = Math.min(at[c] ?? 9e9, t0 + 40); });
+  r.fired.slice(0, 10).forEach(([c, s, to], k) => { const t0 = Math.min(at[c] ?? w * Math.min(k, 6) * 70, 1400); bolts(c, s, to, t0); to.forEach((i, j) => { const d = t0 + w * (s === 2 ? 130 + Math.min(j, 14) * 22 : s === 4 ? CAR + dist(to[0], i) * 50 : 60 + dist(c, i) * 34); if (at[i] === undefined || d < at[i]) at[i] = d; }); at[c] = Math.min(at[c] ?? 9e9, t0 + 40); });
   const l = [...r.dead], big = zap || l.length > 5; l.forEach((i, j) => { const t = g[i].t, d = at[i] ?? w * j * 14; tally[t]++; max = Math.max(max, d); die(i, d, big); fly(i, t, n++); });
   for (const i of r.hits) { const d = at[i] ?? 90 * w; max = Math.max(max, d); crack(i, d); }
-  const broke = r.hits.filter(i => g[i].hp < 2).length, v = l.length * 10 * chain + broke * 50; if (r.hits.length) beep('crack');
+  const broke = r.hits.filter(i => g[i].l || g[i].hp < 2).length, v = l.length * 10 * chain + broke * 50; if (r.hits.length) beep('crack');
   const cx = l.reduce((a, i) => a + i % W, 0) / l.length, cy = l.reduce((a, i) => a + Math.floor(i / W), 0) / l.length; if (l.length) score(cx, cy, '+' + num(v), T().col[g[l[0]].t], big);
-  got += broke * 3; bump('fire', zap); pts += v; hud(); if (zap) { beep('zap', zap); beep('boom'); shake([40, 30, 60]); quake(18); shout(cry, true); } else beep('pop', [chain - 1 + (l.length > 3 ? 1 : 0), l.length > 5]); return max;
+  got += broke * 3; bump('fire', zap); pts += v; hud(); if (zap) { if (r.fired.some(f => f[1] === 4)) beep('car'); if (r.fired.some(f => f[1] < 3)) beep('zap', zap); beep('boom'); shake([40, 30, 60]); quake(18); shout(cry, true); } else beep('pop', [chain - 1 + (l.length > 3 ? 1 : 0), l.length > 5]); return max;
 }
+const STUCK = () => `Peça presa no ${cw === 1 ? 'muco' : 'gesso'}! Solte juntando com iguais ou com uma explosão.`;
+const PAIR = { 11: 'Choque duplo!', 33: 'Cápsula dupla!', 44: 'Comboio!' };
 async function play(a, b) {
-  if (busy || !on || !near(a, b)) return; busy = true; sel = -1; mark(); untip(); const me = run, m = tryMove(g, a, b); beep('swap');
+  if (busy || !on || !near(a, b)) return;
+  if (g[a].l || g[b].l) { sel = -1; for (const i of [a, b]) if (g[i].l) V.get(g[i].id).kick = 1; wake(); beep('back'); say(g[a].l ? g[a].t : g[b].t, STUCK()); return; }
+  busy = true; sel = -1; mark(); untip(); const me = run, m = tryMove(g, a, b); beep('swap');
   sw(g, a, b); slide(a, b); await wait(175); if (me !== run) return;
   if (!m.length) { sw(g, a, b); slide(a, b); beep('back'); await wait(190); if (me !== run) return; busy = false; tips(); return; }
   left--; hud(); beep('org', m[0]); say(m[0], T().fact[m[0]]); let chain = 0, r; toast = ''; if (g[a].s && g[b].s) bump('pair');
   while ((r = !chain && power(g, a, b) || blast(g, chain ? [] : [a, b]))) {
     chain++; const zap = r.fired.length, sp = g[a].s && g[b].s; got += r.dead.size; bump('got', r.dead.size); bump('w' + cw, r.dead.size); bump('made', r.made.length); bump('ch', chain);
-    const tm = explode(r, chain, !zap ? '' : r.dead.size === g.filter(q => !q.x).length ? 'Plantão total!' : chain === 1 && sp ? 'Choque duplo!' : 'Choque!');
+    const tm = explode(r, chain, !zap ? '' : r.dead.size === g.filter(q => !q.x).length ? 'Plantão total!' : chain === 1 && sp ? PAIR['' + g[a].s + g[b].s] || 'Combo!' : HELP[r.fired[0][1]][0] + '!');
     if (!zap && chain > 1) { quake(3 + chain * 3); shake(20 + chain * 8); shout(PRAISE[Math.min(chain, 5)], chain > 3); }
-    if (r.made.length) beep('made');
+    if (r.made.length) { beep('made'); const [, t, s] = r.made[0], k = S.hp = S.hp || {}; if (!(k[s] > 1)) { k[s] = (k[s] || 0) + 1; say(t, `Você criou: ${HELP[s][0]}! Junte com iguais e ela ${HELP[s][1]}.`); } }
     await wait(tm + (zap ? 190 : 150)); if (me !== run) return; const d = drop(g, r.dead, r.made, L.k, r.hits); g = d.g; fall(d.from); await settled(); if (me !== run) return;
   }
   save(); if (toast) { say(null, toast); beep('star', 2); }
@@ -480,7 +523,18 @@ function menu() {
   newDay(); save(); const ms = missions(S.day);
   show(`${S.best ? '' : `<div class="tv-hi" aria-hidden="true">${pic(1, 0)}${pic(0, 0)}${pic(4, 1)}${pic(0, 2)}</div>`}<h2>Plantão de Três</h2>${S.best ? `<div class="tv-sc"><span><b>${num(S.best)}</b><small>recorde</small></span><span><b>${S.far}</b><small>fase mais longe</small></span></div>` : '<p>Junte 3 peças, à vontade. Acabaram as jogadas? Acerte uma pergunta e volte. Errou, é game over.</p>'}${themes(S.first, 'first')}<button class="btn w" data-tv="again">Jogar</button>
     <h3>Missões de hoje</h3><ul class="tv-ms">${ms.map((m, i) => `<li class="${S.mi[i] >= m[2] ? 'ok' : ''}"><span>${m[1]}</span><b>${S.mi[i] >= m[2] ? ic('check', 20) + '<span class="sr">feita</span>' : S.mi[i] + '/' + m[2]}</b><i style="width:${S.mi[i] / m[2] * 100}%"></i></li>`).join('')}</ul><small class="tv-sj">Cada missão dá uma peça de choque.</small>
-    <div class="tv-2"><button class="btn gh" data-tv="medals">Medalhas<small>${nMed()} de ${MEDALS.length * 3}</small></button><button class="btn gh" data-tv="cards">Cartas<small>${found()} de ${NCL}</small></button></div>`);
+    <button class="btn gh" data-tv="help">Peças que ajudam</button><div class="tv-2"><button class="btn gh" data-tv="medals">Medalhas<small>${nMed()} de ${MEDALS.length * 3}</small></button><button class="btn gh" data-tv="cards">Cartas<small>${found()} de ${NCL}</small></button></div>`);
+}
+// Desenho de uma peça com o seu enfeite, para a tela de ajuda
+function badge(t, w, s, o) {
+  if (!IMG.naturalWidth) return pic(t, w); const p = 132, z = 101, c = cvs(p), x = c.getContext('2d'), q = IMG.naturalWidth / 6, put = (a, b, k, dy = 0) => x.drawImage(IMG, a * q, b * q, q, q, p / 2 - z * k / 2, p / 2 - z * k / 2 + dy, z * k, z * k); x.imageSmoothingQuality = 'high';
+  if (s === 1) x.drawImage(halo(p, z), 0, 0); if (t >= 0) put(t, w, [1, .95, .8, .78, .86][s || 0], s === 4 ? 8 : 0); if (s === 2) x.drawImage(orb(p, z), 0, 0); if (s === 3) x.drawImage(pill(p, z), 0, 0); if (s === 4) put(5, 4, .44, -38); if (o != null) put(o, 4, 1);
+  return `<img src="${c.toDataURL()}" alt="" width="58" height="58">`;
+}
+function help() {
+  const li = (i, b, t) => `<li>${i}<span><b>${b}</b>${t}</span></li>`, how = [, '4 em linha', '5 em linha', 'L ou T', 'quadrado de 4'];
+  show(`<h2>Peças que ajudam</h2><ul class="tv-ls tv-he">${[[1, 0], [4, 2], [3, 4], [2, 1]].map(([s, t]) => li(badge(t, 0, s), `${HELP[s][0]} <em>${how[s]}</em>`, HELP[s][1][0].toUpperCase() + HELP[s][1].slice(1) + '.')).join('')}</ul><p>Troque duas delas entre si: o efeito é bem maior!</p>
+    <h3>Para quebrar</h3><ul class="tv-ls tv-he">${li(badge(-1, 0, 0, 0), 'Placa de gordura', 'Exploda peças ao lado.')}${li(badge(0, 2, 0, 3), 'Gesso e muco', 'Prendem a peça. Junte com iguais.')}</ul><button class="btn w" data-tv="menu">Voltar</button>`);
 }
 function medals() {
   show(`<h2>Medalhas</h2><p>${nMed()} de ${MEDALS.length * 3}. Cada uma tem bronze, prata e ouro.</p><ul class="tv-ls">${MEDALS.map((m, i) => { const t = S.md[i] || 0, v = stat(m[0]), to = m[3][Math.min(t, 2)]; return `<li>${medal(m, t)}<span><b>${m[1]}${t ? ` <em class="t${t}">${TIER[t]}</em>` : ''}</b>${goal(m, Math.min(t, 2))}${t > 2 ? '' : `<small>${num(Math.min(v, to))} de ${num(to)}</small><u><i style="width:${Math.min(100, v / to * 100)}%"></i></u>`}</span></li>`; }).join('')}</ul><button class="btn w" data-tv="menu">Voltar</button>`);
@@ -500,6 +554,7 @@ document.addEventListener('click', e => {
   case 'menu': menu(); break;
   case 'cards': cards(); break;
   case 'medals': medals(); break;
+  case 'help': help(); break;
   case 'first': S.first = cw = w; save(); g = fresh(5, board(1, w)); scene(); cut(); tray(); place(); menu(); document.querySelector('.tv-wd .on').focus({ preventScroll: true }); break;
   case 'cw': cards(w); document.querySelector('.tv-wd .on').focus({ preventScroll: true }); break;
   }

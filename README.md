@@ -53,6 +53,8 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Sem ranking: ranking é só do jogo de quiz.
 - Visual em 3D fingido: peças e cenários já vêm prontos em imagem (`trinca-pecas.webp`, `trinca-cena*.webp`), feitos em `arte/plantao`. O palco (queda, raios, explosões) é um canvas só, que para de desenhar com o tabuleiro parado e baixa a nitidez em celular lento.
 - Cada tema tem cenário e dois formatos de tabuleiro (`MAPS`). Placas de gordura aparecem no Corpo e no Sangue da fase 3 em diante e quebram com explosão ao lado.
+- Peças especiais: 4 em linha dá choque (linha e coluna), L ou T dá cápsula (5 x 5 em volta), quadrado de 4 dá ambulância (vai até um obstáculo) e 5 em linha dá coringa (todas as iguais).
+- Peças presas (muco no Digestório, gesso no Esqueleto) aparecem da fase 3 em diante: não se arrastam e soltam ao combinar ou com explosão.
 - Regras e telas em `trinca.js` e `trinca.css`; temas, textos e desenhos em `trinca-dados.js`; a pergunta em `supabase/trinca.sql` (rode depois do `schema.sql`), que só mostra a certa depois da resposta. Não vale para a liga do quiz nem para prêmio.
 - Testes: `node --test supabase/test/trinca.test.js` e, com `trinca.sql` e `test/banco.js` no banco local e o servidor no ar, `node supabase/test/local/e2e-trinca.js`.
 

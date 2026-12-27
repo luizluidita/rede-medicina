@@ -55,7 +55,7 @@ def piece(k):
         col=col*(1-m[...,None])+p*m[...,None]; al=np.maximum(al,m)
     f=load(k+'_f'); col=col*(1-f[...,3:])+f[...,:3]*f[...,3:]
     # contorno fino e escuro, da cor da peça, para separar do tabuleiro
-    e=np.clip(nd.gaussian_filter(nd.grey_dilation(al,size=(7,7)),1.2)*1.15,0,1); oc=rgb(d['l'][-1][1] if k not in('20','23','25','05','31','33','34','35','40','41') else d['l'][0][1])**1.6*.30
+    e=np.clip(nd.gaussian_filter(nd.grey_dilation(al,size=(7,7)),1.2)*1.15,0,1); oc=rgb(d['l'][-1][1] if k not in('20','23','25','05','31','33','34','35','40','41','42','45') else d['l'][0][1])**1.6*.30
     a=np.maximum(al,e); out=np.dstack([(col*al[...,None]+oc*(a-al)[...,None])/np.maximum(a,1e-4)[...,None],a])
     out[...,:3]*=out[...,3:]; im=np.dstack([np.asarray(Image.fromarray(out[...,q].astype('float32')).resize((288,288),Image.LANCZOS)) for q in range(4)]); im=np.clip(im+(im-nd.gaussian_filter(im,(1.1,1.1,0)))*.55*np.array([1,1,1,0]),0,1); im[...,:3]/=np.maximum(im[...,3:],1e-4)
     return k,(np.clip(im,0,1)*255+.5).astype(np.uint8)

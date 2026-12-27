@@ -19,7 +19,7 @@
 #tvW{position:relative;flex:1;min-height:0;display:grid;place-items:center}
 #tvB{position:relative;z-index:2;border-radius:18px;touch-action:none;user-select:none;-webkit-user-select:none}
 .tv-fl svg{display:block;width:100%;height:100%;pointer-events:none}
-#tvG,#tvX,#tvO{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}#tvG{z-index:0;left:-16px;width:calc(100% + 32px)}#tvX{z-index:1}
+#tvG,#tvX,#tvO{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}#tvG{z-index:0;left:-8px;width:calc(100% + 16px)}#tvX{z-index:1}
 #s-trinca .top .ib{color:#fff}#s-trinca .top .ib svg{filter:drop-shadow(0 1px 3px rgba(20,4,50,.75))}
 #tvO{padding-bottom:32%;box-sizing:border-box}
 #tvZ{position:absolute;inset:0;overflow:hidden;background:#3a1650}#tvZ b{position:absolute;inset:0;background:center/cover no-repeat;animation:tvSc .7s ease-out}@keyframes tvSc{from{opacity:0;transform:scale(1.08)}}

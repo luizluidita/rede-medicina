@@ -60,11 +60,13 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 - Três tambores giram e 3 iguais em linha dão ponto. **Não juntou, perdeu o giro.** Em 1 de cada 10 giros sai o empurrão da sorte: a pessoa move uma coluna (seta ou dedo) para salvar. Não há aposta, moeda nem dinheiro. 4 temas de 5 fases; cada acerto conta uma curiosidade; 3 acertos seguidos abrem a Festa da Capi.
 - A Capi de corpo (`doc`) se mexe por CSS, conforme `data-m`. A conta do dono do app recebe todos os prêmios: o código só guarda um resumo numérico do id (`OWNER`).
+- Endereços: `#giro` (tela inicial), `#giro/fase` (jogando) e `#giro/figs` (coleção). Tocar numa figurinha ganha abre grande, com salvar (PNG 512 x 512 transparente), mandar para outro app (imagem com fundo branco), publicar e enviar no chat.
+- Na publicação, a figurinha é a última linha do texto (`Figurinha: <nome>`), como no chat: não muda o banco. O servidor não confere se a pessoa ganhou a figurinha.
 - Dificuldade (simulada em `giro.test.js`): cerca de 65% de chance de vencer a 1ª fase de primeira e 10% a última. Quem perde tenta de novo com até 2 giros a mais.
 - A primeira fase vencida **do dia** dá uma volta na roleta. As 8 fatias têm a mesma chance (2 figurinhas, 1 foto, 3 ajudas, 2 sem nada) e **só dão prêmio de brincadeira**. Desconto nunca sai da roleta.
 - Regras e telas em `giro.js` e `giro.css`; textos e desenhos em `giro-dados.js`; fotos de domínio público (Wikimedia Commons) em `giro/`. Tudo fica guardado no aparelho (`m_giro_<id>`), sem banco de dados: se um dia valer desconto, o servidor precisa conferir.
 - A figurinha vai no chat como texto (`Figurinha: Oi!`), que o app troca pelo desenho. Por isso o nome de uma figurinha publicada não pode mudar.
-- Testes: `node --test supabase/test/giro.test.js` e, com `schema.sql` e `demo.sql` no banco local e o servidor no ar, `node supabase/test/local/e2e-giro.js`.
+- Testes: `node --test supabase/test/giro.test.js` e, com `schema.sql` e `demo.sql` no banco local e o servidor no ar, `node supabase/test/local/e2e-giro.js` e `e2e-figurinhas.js`.
 
 ## Caso da Semana
 - Estudar > Praticar > cartão **Caso da Semana**. Dois pacientes por semana, um em cada trilha (início do curso e clínico), iguais para todos, com até 5 pistas e 8 respostas para tocar. Abrem no domingo e ficam até sábado. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.

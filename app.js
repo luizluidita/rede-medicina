@@ -291,8 +291,8 @@ function postH(q, feed) { // feed: no Início, com o quiz resumido
   else if (q.file) m = fileH(q.file);
   if (q.type === 'poll' && q.poll) m += pollH(q);
   if (Z) m += feed ? quizC(q) : quizH(q);
-  const tx = Z && Z.kind === 'pistas' ? feed ? lines(q.text)[0] : '' : q.text;
-  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}</div><div class="ps">${w.sub} <a href="#post/${q.id}" style="color:inherit;text-decoration:none;white-space:nowrap">· ${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${Z && !feed ? qzTag(Z.kind, Z.level) : ''}${tx ? `<div class="pt">${esc(tx)}</div>` : '<div style="height:10px"></div>'}${m}<div class="acts">${actsH(q)}</div></article>`;
+  const tx = Z && Z.kind === 'pistas' ? feed ? lines(q.text)[0] : '' : q.text, T = !Z && GI ? GI.tail(tx) : { text: tx, fig: '' }; // figurinha do Giro Vital no fim do texto
+  return `<article class="post" id="p${q.id}"><header class="ph">${w.img}<div class="pm"><div class="pn">${w.name}</div><div class="ps">${w.sub} <a href="#post/${q.id}" style="color:inherit;text-decoration:none;white-space:nowrap">· ${rel(q.created_at)}</a></div></div><button class="ib" data-a="more" data-id="${q.id}" aria-label="Mais opções">${ic('more')}</button></header>${Z && !feed ? qzTag(Z.kind, Z.level) : ''}${T.text ? `<div class="pt">${esc(T.text)}</div>` : '<div style="height:10px"></div>'}${T.fig ? `<div class="pfig">${T.fig}</div>` : ''}${m}<div class="acts">${actsH(q)}</div></article>`;
 }
 const inFeed = el => !!el.closest('#feedL'), feedH = q => postH(q, true);
 const rePost = q => { PC.set(q.id, q); document.querySelectorAll('#p' + q.id).forEach(el => { el.outerHTML = postH(q, inFeed(el)); }); };
@@ -584,10 +584,10 @@ async function rBuscar() {
 // ---------- Nova publicação ----------
 // Quiz: a pessoa escreve a pergunta. As do banco só existem no jogo.
 const newQz = () => ({ kind: 'abcd', opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
-const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz() };
+const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz(), fig: '' };
 const ansK = Q => Q.kind === 'vf' ? 'ansVf' : 'ans';
 // Há quiz escrito e ainda não publicado? (usado por atualizar.js, porque os campos podem estar fora da tela)
-window.M_DRAFT = () => { const Q = nv.qz; return !!(nv.file || Q.explain.trim() || [...nv.opts, ...Q.opts, ...Q.clues].some(x => x.trim())); };
+window.M_DRAFT = () => { const Q = nv.qz; return !!(nv.file || nv.fig || Q.explain.trim() || [...nv.opts, ...Q.opts, ...Q.clues].some(x => x.trim())); };
 const qzTop = Q => '<div class="qz-k">' + QK.map(([k, n]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${n}</button>`).join('') + '</div>';
 const qzTime = Q => `<div class="qz-n"><span class="lbl">Tempo para responder</span>${[[1, '1 hora'], [6, '6 horas'], [24, '24 horas']].map(([h, l]) => `<button type="button" class="chip ${Q.hours === h ? 'on' : ''}" data-a="qzH" data-h="${h}" aria-pressed="${Q.hours === h}">${l}</button>`).join('')}</div>`;
 function qzBody(Q) {
@@ -632,6 +632,7 @@ function rNovo() {
   if (nv.type === 'file') x = `<label class="drop">${nv.file ? fileH({ name: nv.file.name, size: nv.file.size }, false) : ic('file', 32)}<span>${nv.file ? 'Toque para trocar o arquivo' : `PDF, Word, PowerPoint ou Excel, até ${CFG.maxFileMb} MB`}</span><input type="file" id="nvFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></label>`;
   if (nv.type === 'poll') x = `<div class="opts">${nv.opts.map((o, i) => `<label class="fld">Opção ${i + 1}<input type="text" class="opt" data-i="${i}" value="${esc(o)}" placeholder="Escreva a opção" maxlength="80"></label>`).join('')}${nv.opts.length < 6 ? '<button type="button" class="btn gh" data-a="addopt">Adicionar opção</button>' : ''}</div>`;
   if (Q) x = `<div class="qz-f">${qzBody(Q)}</div>`;
+  if (!Q && GI) x += nv.fig ? `<div class="nfig">${GI.chat(nv.fig)}<button type="button" class="btn gh sm" data-a="nvFig">Trocar</button><button type="button" class="btn gh sm" data-a="nvFigX">Tirar</button></div>` : `<button type="button" class="btn gh w" data-a="nvFig">${ic('smile')}Adicionar figurinha</button>`;
   $('#extra').innerHTML = x;
   if (fk) { const f = document.querySelector(fk); if (f) f.focus({ preventScroll: true }); } // o teclado continua de onde estava
   $('#facS').textContent = ME.faculty ? `Aparece “Anônimo · ${ME.faculty}”.` : 'Você não informou faculdade no perfil.';
@@ -645,10 +646,11 @@ function rPrev() {
   const w = whoH(an ? { anon: 1, anon_faculty: sf ? ME.faculty : '' } : { author: ME });
   $('#prev').innerHTML = `<div class="ph">${w.img}<div class="pm"><div class="pn">${w.name}</div><div class="ps">${w.sub} · agora</div></div></div>`;
 }
-function resetNovo() { $('#txt').value = ''; nv.type = 'text'; nv.file = null; nv.preview = ''; nv.opts = ['', '']; nv.qz = newQz(); $('#anon').checked = false; $('#cmOk').checked = true; $('#showFac').checked = true; }
+function resetNovo() { $('#txt').value = ''; nv.type = 'text'; nv.file = null; nv.preview = ''; nv.opts = ['', '']; nv.qz = newQz(); nv.fig = ''; $('#anon').checked = false; $('#cmOk').checked = true; $('#showFac').checked = true; }
 async function publish() {
   const fd = new FormData();
-  fd.append('type', nv.type); fd.append('text', $('#txt').value.trim());
+  const tx = $('#txt').value.trim();
+  fd.append('type', nv.type); fd.append('text', nv.fig && nv.type !== 'quiz' ? (tx ? tx + '\n' : '') + nv.fig : tx);
   fd.append('anon', $('#anon').checked ? '1' : '0'); fd.append('show_faculty', $('#showFac').checked ? '1' : '0');
   fd.append('comments_open', $('#cmOk').checked ? '1' : '0');
   if (nv.type === 'poll') fd.append('options', JSON.stringify(nv.opts.map(s => s.trim()).filter(Boolean)));
@@ -680,6 +682,7 @@ function drawChats() {
 }
 
 let cv = null, cvLast = 0, cvPoll = null, cvDay = '';
+let figTo = ''; // figurinha escolhida na coleção, esperando a pessoa abrir a conversa
 let cvReq = 0; // muda ao entrar ou sair de uma conversa: carga antiga não desenha mais nada
 const DRF = new Map(); let cinOf = ''; // texto não enviado de cada conversa, e de qual delas é o que está no campo
 const TIMERS = [[0, 'Desligado'], [3600, '1 hora'], [86400, '24 horas'], [604800, '7 dias']];
@@ -701,6 +704,7 @@ async function rConv(id) {
     $('#msgs').innerHTML = ''; cvLast = 0; cvDay = '';
     await pollConv(true);
     if (n !== cvReq) return;
+    if (figTo) { const f = figTo; figTo = ''; $('#toast').hidden = true; sheet(`<div class="gi-0">${GI.chat(f)}</div><button class="btn w" data-a="figSend" data-v="${esc(f)}">Enviar para ${esc(c.other.name.split(' ')[0])}</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`); }
     VFAIL.forEach((f, tid) => { if (f.conv === cv.id) { $('#msgs').insertAdjacentHTML('beforeend', vFailH(tid, f.file)); toBottom(); } });
     cvPoll = setInterval(() => pollConv(false), 3000);
   } catch (e) { if (n !== cvReq) return; $('#cbar').hidden = true; $('#msgs').innerHTML = !/não encontrad/.test(e.message) ? errH(e) : empty('Conversa indisponível', esc(e.message), 'chat', '<a class="btn gh sm" href="#chat">Ver conversas</a>'); }
@@ -1696,7 +1700,7 @@ function route() {
   if (ME && window.M_RECOVERY) h = 'senha';
   if (!document.getElementById('s-' + h)) h = ME ? 'feed' : 'inicio';
   if (!HST.length) HST.push(location.hash || '#');
-  if (h !== 'conversa') { stopConv(); cv = null; }
+  if (h !== 'conversa') { stopConv(); cv = null; } if (h !== 'conversa' && h !== 'chat') figTo = '';
   if (JG && h !== 'partida') JG.stop(); if (RV) RV.stop(); if (TV && h !== 'trinca') TV.stop(); if (GI && h !== 'giro') GI.stop();
   CUR = h; document.documentElement.classList.toggle('ptr', h === 'feed'); // no Início quem atualiza é o app, não o navegador
   document.querySelectorAll('.scr').forEach(s => {
@@ -1847,6 +1851,11 @@ document.addEventListener('click', e => {
   case 'figs': if (GI) sheet(GI.panel()); break;
   case 'figSend': close(); sendMsg(b.dataset.v); break;
   case 'figGo': close(); break;
+  case 'nvFig': if (GI) sheet(GI.panel(true)); break;
+  case 'nvFigS': close(); nv.fig = b.dataset.v; rNovo(); break;
+  case 'nvFigX': nv.fig = ''; rNovo(); break;
+  case 'figPost': nv.fig = GI.line(b.dataset.v); if (nv.type === 'quiz') nv.type = 'text'; go('novo'); break;
+  case 'figChat': go('chat'); figTo = GI.line(b.dataset.v); toast('Escolha a conversa'); break;
   case 'vRetry': case 'vDrop': { const f = VFAIL.get(id), el = document.getElementById(id); VFAIL.delete(id); if (el) el.remove(); if (f && a === 'vRetry') sendMsg('', f.file); break; }
   case 'mMenu': if (e.target.closest('a')) break; sheet(`<h3>Mensagem</h3><button class="rad red" data-a="mDel" data-id="${id}">${ic('trash')}Apagar para todos</button><button class="rad" data-a="closeSheet">${ic('x')}Cancelar</button>`); break;
   case 'mDel': act(async () => { await api('DELETE', '/messages/' + id); close(); const el = document.querySelector(`[data-m="${id}"]`); if (el) el.remove(); toast('Mensagem apagada'); }, b); break;

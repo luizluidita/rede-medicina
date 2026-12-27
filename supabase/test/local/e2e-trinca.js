@@ -9,12 +9,11 @@ async function enter(b, opt, email) {
 }
 // Lê o tabuleiro da tela e devolve uma troca válida (ou sem efeito)
 const find = (p, good) => p.evaluate(g0 => {
-  const els = [...document.querySelectorAll('.tv-p')], s = els[0] && els[0].offsetWidth, g = Array(56); if (els.length !== 56) return null;
-  for (const e of els) { const m = new DOMMatrix(e.style.transform); g[Math.round(m.f / s) * 7 + Math.round(m.e / s)] = { t: +e.querySelector('use').getAttribute('href').slice(-1) }; } if ([...g].some(x => !x)) return null;
-  const T = TRINCA, ms = T.moves(g); let m = ms[0]; if (!g0) for (let i = 0; i < 55; i++) if (i % 7 < 6 && !T.tryMove(g, i, i + 1).length) { m = [i, i + 1]; break; }
+  const { g, s, still } = window.TV_G(); if (!still) return null;
+  const T = TRINCA, ms = T.moves(g); let m = ms[0]; if (!g0) for (let i = 0; i < 55; i++) if (i % 7 < 6 && !g[i].x && !g[i + 1].x && !T.tryMove(g, i, i + 1).length) { m = [i, i + 1]; break; }
   const r = document.querySelector('#tvB').getBoundingClientRect(); return m && [m[0], m[1]].map(i => [r.left + (i % 7 + .5) * s, r.top + (Math.floor(i / 7) + .5) * s]);
 }, good);
-const swap = async (p, good, drag) => { const m = await find(p, good); if (!m) return; await p.mouse.move(...m[0]); await p.mouse.down(); if (drag) await p.mouse.move(...m[1], { steps: 4 }); await p.mouse.up(); if (!drag) await p.mouse.click(...m[1]); };
+const swap = async (p, good, drag) => { let m = null; for (let i = 0; i < 25 && !m; i++) { m = await find(p, good); if (!m) await p.waitForTimeout(100); } if (!m) return; await p.mouse.move(...m[0]); await p.mouse.down(); if (drag) await p.mouse.move(...m[1], { steps: 4 }); await p.mouse.up(); if (!drag) await p.mouse.click(...m[1]); };
 const left = async p => +await p.textContent('#tvL'), modal = p => p.isVisible('#tvV'), shot = (p, n) => p.screenshot({ path: path.join(OUT, n + '.png') });
 const fits = async (p, w) => assert.ok(await p.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 1 && r('#tvY').bottom <= innerHeight && r('#tvB').bottom <= r('#tvY').top && r('#tvB').top >= r('#tvM').bottom; }), 'cabe na tela: ' + w);
 async function until(p, text, max = 90) { for (let i = 0; i < max; i++) { if (await modal(p)) { const t = await p.textContent('#tvV'); if (text.test(t)) return t; if (/Próxima fase/.test(t)) await p.click('[data-tv="next"]'); } else await swap(p, true, i % 2); await p.waitForTimeout(500); } throw new Error('não chegou a ' + text); }
@@ -23,7 +22,7 @@ const qid = async email => (await db.query('select a.ord, q.answer from trinca_a
 (async () => {
   fs.mkdirSync(OUT, { recursive: true }); await db.connect(); await db.query('truncate trinca_asks'); const b = await chromium.launch();
   // Trocas o código servido só para expor o fim das jogadas ao teste
-  const hook = p => p.context().route(/trinca\.js/, async r => { const x = await r.fetch(); r.fulfill({ response: x, body: (await x.text()).replace('return { entry, home, stop,', 'window.TV_TESTE = n => { left = n; got = 0; L.need = 999; hud(); }; window.TV_DUPLO = () => { L.need = 999; left = 9; g[24].s = g[25].s = 1; els.forEach(e => e.remove()); els.clear(); draw(); const r = B.getBoundingClientRect(); return [3, 4].map(x => [r.left + (x + .5) * size, r.top + 3.5 * size]); }; return { entry, home, stop,') }); });
+  const hook = p => p.context().route(/trinca\.js/, async r => { const x = await r.fetch(); r.fulfill({ response: x, body: (await x.text()).replace('return { entry, home, stop,', 'window.TV_G = () => ({ g: g.map(q => ({ ...q })), s: size, still: !busy && !moving() }); window.TV_TESTE = n => { left = n; got = 0; L.need = 999; hud(); }; window.TV_DUPLO = () => { L.need = 999; left = 9; g[24].s = g[25].s = 1; place(); const r = B.getBoundingClientRect(); return [3, 4].map(x => [r.left + (x + .5) * size, r.top + 3.5 * size]); }; return { entry, home, stop,') }); });
   const run = async (opt, email, tag) => {
     const p = await enter(b, opt, email); await hook(p); await p.reload(); await p.waitForSelector('.tv-e'); await p.locator('.tv-e').scrollIntoViewIfNeeded(); await shot(p, tag + '-0-praticar');
     await p.click('.tv-e'); await p.waitForSelector('#tvV [data-tv="again"]'); await p.waitForTimeout(500); await shot(p, tag + '-1-inicio'); await p.click('[data-tv="again"]'); await p.waitForTimeout(400); await fits(p, tag); await shot(p, tag + '-2-tabuleiro');

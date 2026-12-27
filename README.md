@@ -58,8 +58,10 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 ### Giro Vital (Estudar > Praticar) e figurinhas do chat
 
-- Três tambores param quase alinhados, e a pessoa empurra uma coluna (seta ou dedo) para formar 3 iguais. **Todo giro tem encaixe possível**: não há aposta, moeda nem dinheiro. 4 temas de 5 fases; cada acerto conta uma curiosidade; 3 acertos seguidos abrem a Festa da Capi.
-- Fase vencida dá uma volta na roleta. As 8 fatias têm a mesma chance e **só dão prêmio de brincadeira** (figurinhas, fotos, dicas, giros). Desconto nunca sai da roleta.
+- Três tambores giram e 3 iguais em linha dão ponto. **Não juntou, perdeu o giro.** Em 1 de cada 10 giros sai o empurrão da sorte: a pessoa move uma coluna (seta ou dedo) para salvar. Não há aposta, moeda nem dinheiro. 4 temas de 5 fases; cada acerto conta uma curiosidade; 3 acertos seguidos abrem a Festa da Capi.
+- A Capi de corpo (`doc`) se mexe por CSS, conforme `data-m`. A conta do dono do app recebe todos os prêmios: o código só guarda um resumo numérico do id (`OWNER`).
+- Dificuldade (simulada em `giro.test.js`): cerca de 65% de chance de vencer a 1ª fase de primeira e 10% a última. Quem perde tenta de novo com até 2 giros a mais.
+- A primeira fase vencida **do dia** dá uma volta na roleta. As 8 fatias têm a mesma chance (2 figurinhas, 1 foto, 3 ajudas, 2 sem nada) e **só dão prêmio de brincadeira**. Desconto nunca sai da roleta.
 - Regras e telas em `giro.js` e `giro.css`; textos e desenhos em `giro-dados.js`; fotos de domínio público (Wikimedia Commons) em `giro/`. Tudo fica guardado no aparelho (`m_giro_<id>`), sem banco de dados: se um dia valer desconto, o servidor precisa conferir.
 - A figurinha vai no chat como texto (`Figurinha: Oi!`), que o app troca pelo desenho. Por isso o nome de uma figurinha publicada não pode mudar.
 - Testes: `node --test supabase/test/giro.test.js` e, com `schema.sql` e `demo.sql` no banco local e o servidor no ar, `node supabase/test/local/e2e-giro.js`.

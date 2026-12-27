@@ -11,16 +11,23 @@ test('linhas: 3 iguais no meio, em cima, embaixo e nas diagonais; a Capi vale po
   assert.equal(G.lines(b([0, 1, 2], [3, 4, 5], [1, 0, 3])).length, 0);
   assert.equal(G.points([{ s: 1 }, { s: 2 }], 2), 3, 'a peça da fase vale 2');
 });
-test('todo giro de toda fase tem encaixe com o número de empurrões anunciado', () => {
-  for (let n = 1; n <= G.TOTAL; n++) for (let i = 0; i < 150; i++) {
-    const L = G.phase(n), { cs, mv } = G.deal(L, 0);
-    if (!mv) { assert.equal(G.lines(cs).length, 1); continue; }
-    assert.equal(G.lines(cs).length, 0); const s = G.solve(cs, mv)[0]; assert.equal(s.n, mv);
+test('o giro para como foi sorteado: 3 iguais, empurrão da sorte com encaixe ou nada', () => {
+  for (let n = 1; n <= G.TOTAL; n++) for (let i = 0; i < 60; i++) {
+    const L = G.phase(n); assert.ok(G.lines(G.deal(L, 0, 'win').cs).length); const z = G.deal(L, 0, 'none'); assert.equal(G.lines(z.cs).length + z.mv, 0);
+    const { cs, mv } = G.deal(L, 0, 'luck'); assert.equal(G.lines(cs).length, 0); const s = G.solve(cs, mv)[0]; assert.equal(s.n, mv);
     assert.ok(G.lines(cs.map((c, k) => G.nudge(c, s.d[k], -1 - k))).length, 'empurrar como a dica manda forma linha');
   }
 });
-test('fases ficam mais difíceis e dá para vencer sem depender da festa', () => {
-  let last = null; for (let n = 1; n <= G.TOTAL; n++) { const L = G.phase(n); if (last) assert.ok(L.need >= last.need && L.time <= last.time && L.k >= last.k); last = L; }
+// Joga a fase inteira; quem joga acerta 8 de cada 10 empurrões
+const play = (n, extra = 0) => {
+  const L = G.phase(n); let got = 0, run = 0;
+  for (let i = 0; i < L.spins + extra && got < L.need; i++) { const o = G.fate(L); if (o === 'win') got += G.points(G.lines(G.deal(L, 0, o).cs), 0); else if (o === 'luck' && Math.random() < .8) got++; else { run = 0; continue; } if (++run === 3 && got < L.need) { run = 0; got += G.party(0).pts; } }
+  return got >= L.need;
+};
+test('difícil sem ser impossível: a maioria dos giros não dá nada, o começo é acessível e o fim é raro', () => {
+  let last = null; for (let n = 1; n <= G.TOTAL; n++) { const L = G.phase(n); assert.ok(L.win + L.luck <= .4 && L.luck <= .1); if (last) assert.ok(L.win <= last.win && L.time <= last.time && L.k >= last.k); last = L; }
+  const rate = (n, x) => { let w = 0; for (let i = 0; i < 3000; i++) w += play(n, x); return w / 3000; };
+  const a = rate(1), z = rate(G.TOTAL), z2 = rate(G.TOTAL, 2); assert.ok(a > .55 && a < .78, 'fase 1: ' + a); assert.ok(z > .05 && z < .2, 'última: ' + z); assert.ok(z2 > .09, 'última com 2 giros a mais: ' + z2);
   assert.equal(last.th, THEMES.length - 1); assert.ok(last.time >= 7); assert.deepEqual([3, 1, 0].map(G.stars), [3, 2, 1]);
 });
 test('Festa da Capi sempre fecha linha e a tela final é a soma das rodadas', () => {

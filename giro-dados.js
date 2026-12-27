@@ -38,6 +38,16 @@ function capi({ o = 'ok', b = 'ok', h = '', x = '', arm = '', back = '' } = {}) 
     <path d="M100 80C134 80 150 94 150 116 148 142 126 151 100 151S52 142 50 116C50 94 66 80 100 80Z" fill="#c99360"/><path d="M74 87Q100 78 126 87 128 101 115 107 100 111 85 107 72 101 74 87Z" fill="#54301b" stroke="#2a1440" stroke-width="2.500"/><ellipse cx="87" cy="97" rx="4.500" ry="3" fill="#1d0f14"/><ellipse cx="113" cy="97" rx="4.500" ry="3" fill="#1d0f14"/><path d="M89 89Q96 86 102 87" stroke="#c99a78" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M100 110V122" stroke="#3a1c10" stroke-width="4" stroke-linecap="round"/>
     ${MOUTH[b]}${EYE[o]}<ellipse cx="51" cy="99" rx="8" ry="5.500" fill="#ff7d7d" opacity=".55"/><ellipse cx="149" cy="99" rx="8" ry="5.500" fill="#ff7d7d" opacity=".55"/><path d="M88 32Q92 42 90 48M100 30V46M112 32Q108 42 110 48" stroke="#5f3617" stroke-width="3.500" stroke-linecap="round" fill="none"/>${h}</g>${x}`;
 }
+// Capi de corpo inteiro até a cintura, para a tela do jogo: jaleco com bolso, canetas, crachá e estetoscópio, e dois braços que se mexem (giro.css, por data-m)
+function doc(p = {}) {
+  const arm = (k, d, x, y) => `<g class="gi-a${k}">${tube(d, 'sil', 23)}<circle cx="${x}" cy="${y}" r="15" ${R('brown')}/><path d="M${x - 5} ${y + 6}v7M${x + 5} ${y + 6}v7" stroke="${O}" stroke-width="3" stroke-linecap="round"/></g>`;
+  const body = `<g class="gi-bd"><path d="M36 290C28 200 48 148 100 146S172 200 164 290Z" fill="#fbfcff" ${LN}/><path d="M36 288C31 236 36 196 52 172 46 212 48 250 54 288ZM164 288C169 236 164 196 148 172 154 212 152 250 146 288Z" fill="#c9d2e8"/>
+    <path d="M78 148L100 214 122 148Z" fill="#12bfa0" ${LN}/><path d="M78 148L60 172 72 184 66 192 98 226 100 214ZM122 148L140 172 128 184 134 192 102 226 100 214Z" fill="#fff" ${LN}/><path d="M100 226V290" stroke="${O}" stroke-width="3"/><circle cx="108" cy="244" r="3.600" fill="#8b95b8"/><circle cx="108" cy="266" r="3.600" fill="#8b95b8"/>
+    <path d="M124 214V200M134 214V198" stroke="${O}" stroke-width="9" stroke-linecap="round"/><path d="M124 214V200" stroke="#2f8df0" stroke-width="5" stroke-linecap="round"/><path d="M134 214V198" stroke="#ef2f4b" stroke-width="5" stroke-linecap="round"/><path d="M116 210H146V232Q146 238 131 240 116 238 116 232Z" fill="#eef2fb" ${LN}/><path d="M131 215V231M123 223H139" stroke="#ef2f4b" stroke-width="6"/>
+    <rect x="50" y="212" width="36" height="25" rx="4" fill="#fff" ${LN}/><path d="M52 214H84V220H52Z" fill="#8b4df2"/><circle cx="60" cy="229" r="4.500" fill="#a9713f"/><path d="M69 226H80M69 232H77" stroke="#8b95b8" stroke-width="3" stroke-linecap="round"/>
+    ${tube('M70 152C62 178 74 196 92 200M130 152C138 176 126 196 108 200M92 200Q100 203 108 200M100 202V216', 'pur', 6)}<g class="gi-ste"><circle cx="100" cy="224" r="12" ${R('sil')}/><circle cx="100" cy="224" r="5.500" fill="#8b4df2" stroke="${O}" stroke-width="2"/></g></g>`;
+  return capi({ ...p, arm: '' }).replace(/<g class="gi-bd">[\s\S]*?<\/g>/, body + arm('l', 'M48 184C34 200 26 222 28 246', 28, 256) + arm('m', 'M152 184C166 200 174 222 172 246', 172, 256));
+}
 const paw = (d, x, y) => `<g class="gi-arm">${tube(d, 'sil', 24)}<circle cx="${x}" cy="${y}" r="16" ${R('brown')}/><path d="M${x - 6} ${y - 14}v7M${x + 4} ${y - 15}v7" stroke="${O}" stroke-width="3" stroke-linecap="round"/></g>`;
 const WAVE = paw('M152 176C176 170 182 150 180 132', 180, 122);
 const HAT = {
@@ -158,6 +168,6 @@ const PHOTOS = [
   ['eter', 'A sala do éter', 'Boston, 1846 ou 1847', 'Encenação de uma das primeiras cirurgias com éter, no Hospital Geral de Massachusetts.']
 ];
 const svg = (inner, box = '0 0 100 100', at = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" ${at}>${DEFS}${inner}</svg>`;
-return { THEMES, STICKERS, PHOTOS, WILD, DEFS, capi, HAT, svg };
+return { THEMES, STICKERS, PHOTOS, WILD, DEFS, capi, doc, HAT, svg };
 })();
 if (typeof module !== 'undefined') module.exports = GIRO_DADOS;

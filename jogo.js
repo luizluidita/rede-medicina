@@ -55,7 +55,7 @@ const SND = {
   shake: () => { for (let i = 0; i < 6; i++) { note(i % 2 ? 210 : 260, i * .13, .09, { v: .6, w: 'square', lp: 1500 }); hiss(i * .13, .05, { v: .16, f: 2600 }); } },
   open: () => { hiss(0, .5, { v: .28, f: 400, to: 8000 }); [659, 784, 988, 1175, 1319, 1568].forEach((f, i) => note(f, .25 + i * .06, .4, { v: .24 })); kick(.25); },
   spin: () => { for (let t = 0, i = 0; t < 2.9; t += .045 + (t / 2.9) ** 3 * .3, i++) note(i % 2 ? 1500 : 1250, t, .04, { v: .5, w: 'square', lp: 4200 }); },
-  // Caso do Dia: n batidas do coração e uma pista se abrindo
+  // Caso da Semana: n batidas do coração e uma pista se abrindo
   beat: (n = 1) => { for (let i = 0; i < n; i++) { kick(i * .36, .85); kick(i * .36 + .15, .55); } },
   clue: () => { hiss(0, .22, { v: .24, f: 700, to: 5200 }); [659, 988, 1319].forEach((f, i) => note(f, .14 + i * .07, .32, { v: .3 })); },
   call: () => { [0, .5].forEach(t => { note(784, t, .16, { v: .34, w: 'square', lp: 3000 }); note(1047, t + .15, .26, { v: .36, w: 'square', lp: 3000 }); }); },

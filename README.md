@@ -64,10 +64,10 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - A figurinha vai no chat como texto (`Figurinha: Oi!`), que o app troca pelo desenho. Por isso o nome de uma figurinha publicada não pode mudar.
 - Testes: `node --test supabase/test/giro.test.js` e, com `schema.sql` e `demo.sql` no banco local e o servidor no ar, `node supabase/test/local/e2e-giro.js`.
 
-## Caso do Dia
-- Estudar > Praticar > cartão **Caso do Dia**. Um paciente por dia em duas trilhas (início do curso e clínico), igual para todos, com até 5 pistas e 8 respostas para tocar. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.
-- **Caso da Semana** (trilha `sem`): só aos domingos, um para todos os semestres, vale o dobro. Abre sozinho se houver caso `sem` ativo; nos outros dias o app só avisa quando é o próximo.
-- Pontos: 500 na 1ª pista, 100 a menos a cada tentativa. As 12 medalhas são calculadas das partidas guardadas (`_caso_medals`). Pontos e medalhas são só do Caso do Dia, fora da liga e dos prêmios.
+## Caso da Semana
+- Estudar > Praticar > cartão **Caso da Semana**. Dois pacientes por semana, um em cada trilha (início do curso e clínico), iguais para todos, com até 5 pistas e 8 respostas para tocar. Abrem no domingo e ficam até sábado. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.
+- Até 27/12/2026 o caso era diário, com um a mais aos domingos (trilha `sem`). Pontos e medalhas dessa época continuam valendo; as medalhas antigas só aparecem para quem ganhou. Os casos `sem` que sobraram saem na trilha clínica.
+- Pontos: 500 na 1ª pista, 100 a menos a cada tentativa. As medalhas são calculadas das partidas guardadas (`_caso_medals`). Pontos e medalhas são só do Caso da Semana, fora da liga e dos prêmios.
 - Quem abre `#caso` sem ter conta vê a primeira pista e volta para o caso depois de entrar.
 - Regras no banco (`supabase/caso.sql`), telas em `caso.js` e `caso.css`. Não gasta rodada do jogo de quiz nem dá pontos na liga.
 - **Para ligar:** rode `supabase/caso.sql` depois do `schema.sql` (e de novo sempre que rodar o `schema.sql`). Sem isso, ou sem caso ativo, o cartão não aparece.

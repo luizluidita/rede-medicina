@@ -82,6 +82,11 @@
 .gi-tb{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.gi-tb button{border:0;border-radius:14px;background:var(--lil);color:var(--ink);padding:7px 1px;display:grid;justify-items:center;align-content:start;gap:3px;font-size:13px;line-height:1.15;font-weight:600}.gi-tb svg{width:32px;height:34px}.gi-tb .on{box-shadow:0 0 0 3px var(--pink)}
 .gi-ls{list-style:none;margin:0;padding:0;display:grid;gap:12px;text-align:left}.gi-ls li{display:flex;gap:10px;font-size:15px;line-height:1.35}.gi-ls svg{flex:none;width:40px;height:42px}.gi-ls b{display:block;font-size:16px}
 
+/* figurinha na publicação e na coleção */
+.pfig{display:flex;justify-content:center;padding:6px 0 14px}.pfig .gi-fig{width:168px;height:168px}.pfig .gi-st b{font-size:16px}
+.nfig{display:flex;align-items:center;gap:8px;margin-top:10px}.nfig .gi-st{margin-right:auto}.nfig .gi-fig{width:96px;height:96px}.nfig .gi-st b{font-size:13px;margin-top:-10px}#extra>[data-a=nvFig]{margin-top:10px}
+.gi-one .gi-fig{width:200px;height:200px}.gi-m .gi-hw{font-size:14.500px;color:var(--mut)}.gi-m .gi-hw.on{color:var(--ink);font-weight:600}
+
 /* figurinha na conversa */
 .msg.fg{background:none!important;color:var(--ink)!important;padding:0 2px;box-shadow:none}.msg.fg .mt{display:block;text-align:right;color:var(--mut)}
 .cbar .fgb{margin-left:-46px;color:var(--mut)}.cbar input#cin{padding-right:46px}

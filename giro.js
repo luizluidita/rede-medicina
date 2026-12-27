@@ -232,6 +232,7 @@ function paintFx(now) {
 }
 
 // ---------- Relógio: um só laço, que para quando não há nada mexendo ----------
+let where = ''; // parte do endereço depois de #giro/
 let inMap = false; // a tela inicial do jogo está aberta
 let raf = 0, last = 0, hadFx = false; const moves = new Set();
 function run() { if (!raf && K.cur() === 'giro') { last = performance.now(); raf = requestAnimationFrame(loop); } }
@@ -405,11 +406,42 @@ function map() {
     ${THEMES.map((t, i) => { const a = i * STEPS + 1, on = open(a); return `<section class="gi-tm ${on ? '' : 'lk'}" style="--g1:${t.bg[0]};--g2:${t.bg[1]};--g3:${t.bg[2]}"><div class="gi-ti"><span aria-hidden="true">${[0, 5, 2].map(o => pic(i, o)).join('')}</span><b>${t.name}</b>${on ? '' : ic('lock', 18)}</div><div class="gi-nd">${[0, 1, 2, 3, 4].map(k => { const m = a + k; return `<button data-gi="play" data-n="${m}" ${open(m) ? '' : 'disabled'} class="${m === n && !all ? 'now' : ''}" aria-label="${t.name}, fase ${k + 1}${done(m) ? `, ${S.st[m]} de 3 estrelas` : open(m) ? '' : ', fechada'}"><b>${k + 1}</b><i>${done(m) ? [0, 1, 2].map(q => star(q < S.st[m])).join('') : ''}</i></button>`; }).join('')}</div></section>`; }).join('')}`, 'map');
 }
 function figs() {
-  show(`<h2>Figurinhas</h2><p>São raras: saem na roleta, uma vez por dia, e ao completar um tema. Dá para enviar em qualquer conversa.</p><div class="gi-gr">${STICKERS.map(f => (own(f.name) ? `<div>${figH(f)}</div>` : `<div class="no">${figS(f)}<small>${f.own === undefined ? 'Roleta' : f.own === 'fim' ? 'Os 4 temas' : THEMES[f.own].name}</small></div>`)).join('')}</div>${S.fig.length ? '<a class="btn w" href="#chat">Enviar no chat</a>' : ''}<button class="btn gh w" data-gi="${inMap ? 'map' : 'keep'}">${inMap ? 'Voltar' : 'Continuar a fase'}</button>`);
+  show(`<h2>Figurinhas</h2><p>São raras: saem na roleta, uma vez por dia, e ao completar um tema. Toque para ver grande, publicar ou salvar.</p><div class="gi-gr">${STICKERS.map(f => (own(f.name) ? `<button type="button" data-gi="fig" data-n="${esc(f.name)}" aria-label="Ver ${esc(f.name)}">${figH(f)}</button>` : `<div class="no">${figS(f)}<small>${f.own === undefined ? 'Roleta' : f.own === 'fim' ? 'Os 4 temas' : THEMES[f.own].name}</small></div>`)).join('')}</div><button class="btn gh w" data-gi="${inMap ? 'map' : 'keep'}">${inMap ? 'Voltar' : 'Continuar a fase'}</button>`);
 }
 function facts(t) {
   const X = THEMES[t]; show(`<h2>Curiosidades</h2><div class="gi-tb" role="group" aria-label="Temas">${THEMES.map((x, i) => `<button data-gi="facts" data-t="${i}" class="${i === t ? 'on' : ''}" aria-pressed="${i === t}">${pic(i, 0)}<span>${x.name}</span></button>`).join('')}<button data-gi="facts" data-t="9" class="${t === 9 ? 'on' : ''}" aria-pressed="${t === 9}">${PI.photo()}<span>Fotos</span></button></div>
     ${t === 9 ? `<p>${S.ph.length} de ${PHOTOS.length} fotos raras</p>${PHOTOS.filter(p => own(p[0], S.ph)).map(photo).join('') || '<p>Elas saem na roleta do dia.</p>'}` : `<p>${found(t)} de ${X.facts.flat().length} em ${X.name}</p><ul class="gi-ls">${X.facts.flatMap((a, o) => a.map((f, i) => (S.seen[`${t}.${o}.${i}`] ? `<li>${pic(t, o)}<span><b>${esc(f[0])}</b>${esc(f[1])}</span></li>` : ''))).join('') || '<li>Jogue este tema para descobrir.</li>'}</ul>`}<button class="btn w" data-gi="map">Voltar</button>`);
+}
+// ---------- Uma figurinha: ver grande, mandar, salvar e publicar ----------
+// O site não consegue instalar pacote de figurinhas no WhatsApp (só aplicativo do Android ou do iPhone): vai como imagem.
+let pics = null;
+function one(name) {
+  const f = STICKERS.find(x => x.name === name); if (!f || !own(name)) return; const v = esc(name), app = !!K.open; pics = { name, go: Promise.all([png(f, true), png(f, false)]).then(a => { if (pics && pics.name === name) pics.a = a; return a; }) }; pics.go.catch(() => {});
+  show(`<div class="gi-pz gi-one">${figH(f)}</div><button class="btn w" data-gi="wpp">Mandar no WhatsApp</button><button class="btn gh w" data-gi="save">Salvar no celular</button>
+    ${app ? `<div class="gi-2"><button class="btn gh" data-a="figPost" data-v="${v}">Publicar</button><button class="btn gh" data-a="figChat" data-v="${v}">Enviar no chat</button></div>` : ''}
+    <p class="gi-hw" id="giHw">No WhatsApp ela chega como imagem. Para virar figurinha: salve aqui, abra uma conversa lá, toque em Figurinhas, depois em Criar, e escolha a imagem.</p><button class="btn gh w" data-gi="figs">Voltar</button>`);
+}
+// Imagem da figurinha com contorno branco. card = fundo branco, para o WhatsApp não trocar a transparência por preto; sem card = fundo transparente, 512 x 512
+async function png(f, card) {
+  const N = card ? 1024 : 512, u = N / 512, im = await img(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -24 228 228" width="${440 * u}" height="${440 * u}">${DATA.DEFS}${f.art}</svg>`);
+  await Promise.race([document.fonts.load('600 44px Fredoka'), wait(1500)]).catch(() => {});
+  const a = cvs(N, N), g = a.getContext('2d'); g.scale(u, u); g.drawImage(im, 36, 8, 440, 440);
+  let z = 46; do { g.font = `600 ${z}px Fredoka,Inter,system-ui,sans-serif`; z -= 2; } while (g.measureText(f.name).width > 400); const w = g.measureText(f.name).width + 52;
+  g.beginPath(); if (g.roundRect) g.roundRect(256 - w / 2, 418, w, 72, 36); else g.rect(256 - w / 2, 418, w, 72); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#24163c'; g.lineWidth = 6; g.stroke(); g.fillStyle = '#24163c'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(f.name, 256, 456);
+  const b = cvs(N, N), h = b.getContext('2d'); for (let i = 0; i < 24; i++) h.drawImage(a, Math.cos(i * Math.PI / 12) * 9 * u, Math.sin(i * Math.PI / 12) * 9 * u); h.globalCompositeOperation = 'source-in'; h.fillStyle = '#fff'; h.fillRect(0, 0, N, N); h.globalCompositeOperation = 'source-over'; h.drawImage(a, 0, 0);
+  if (card) { h.globalCompositeOperation = 'destination-over'; h.fillStyle = '#fff'; h.fillRect(0, 0, N, N); }
+  const file = 'figurinha-' + f.name.normalize('NFD').replace(/[^A-Za-z0-9 ]/g, '').trim().toLowerCase().replace(/ +/g, '-') + '.png';
+  return new Promise((ok, no) => b.toBlob(x => (x ? ok(new File([x], file, { type: 'image/png' })) : no(new Error('png'))), 'image/png'));
+}
+const note = t => { const e = $('#giHw'); if (e) { e.textContent = t; e.classList.add('on'); } };
+async function sendPic() {
+  if (!pics) return; let a; try { a = pics.a || await pics.go; } catch { note('Não deu para preparar a imagem. Tente de novo.'); return; }
+  const d = { files: [a[0]] }; if (!navigator.canShare || !navigator.canShare(d)) { note('Este navegador não abre o WhatsApp com a imagem. Toque em Salvar no celular e escolha a imagem na conversa.'); return; }
+  try { await navigator.share(d); } catch (e) { if (e.name !== 'AbortError') note('Não deu para abrir. Toque em Salvar no celular e escolha a imagem na conversa.'); }
+}
+async function savePic() {
+  if (!pics) return; let a; try { a = pics.a || await pics.go; } catch { note('Não deu para preparar a imagem. Tente de novo.'); return; }
+  const l = document.createElement('a'), u = URL.createObjectURL(a[1]); l.href = u; l.download = a[1].name; document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); note('Imagem baixada. Ela fica na pasta Downloads e aparece na galeria. No WhatsApp: Figurinhas, depois Criar.');
 }
 // Volta para a fase que estava em andamento
 function keep() { hide(); scene(L.th); hud(); fit(); run(); }
@@ -425,9 +457,12 @@ document.addEventListener('click', e => {
   case 'again': beep('tap'); start(L.n); if (K.open) K.open(); break;
   case 'wheel': beep('tap'); wheel(); break;
   case 'roll': roll(); break;
-  case 'map': beep('tap'); if (inMap || !K.leave) map(); else K.leave(); break;
+  case 'map': beep('tap'); if (inMap && where !== 'figs' || !K.leave) map(); else K.leave(); break;
   case 'keep': beep('tap'); keep(); break;
   case 'figs': beep('tap'); figs(); break;
+  case 'fig': beep('tap'); one(d.n); break;
+  case 'wpp': sendPic(); break;
+  case 'save': savePic(); break;
   case 'facts': beep('tap'); facts(+d.t); break;
   }
 });
@@ -435,11 +470,12 @@ document.addEventListener('click', e => {
 // ---------- Ligação com o app ----------
 function letter() { if ($('#giF')) return; const l = document.createElement('link'); l.id = 'giF'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap'; document.head.append(l); }
 function entry() { letter(); load(); const n = next(); $('#giE').innerHTML = `<a class="gi-e" href="#giro"><i aria-hidden="true">${pic(0, 0)}${pic(0, WILD)}${pic(3, 4)}</i><span><b>Giro Vital</b><small>${done(1) ? `${THEMES[phase(n).th].name}, fase ${phase(n).st + 1}` : 'Gire e alinhe 3 iguais'}</small></span><em>Jogar</em></a>`; }
-// #giro = tela inicial do jogo; #giro/fase = jogando. Assim a seta e o voltar do celular vão da fase para a tela inicial, e dela para Estudar.
+// #giro = tela inicial do jogo; #giro/fase = jogando; #giro/figs = coleção de figurinhas. Assim a seta e o voltar do celular vão da fase para a tela inicial, e dela para Estudar.
 function home(at) {
+  where = at || '';
   const was = sOf; letter(); if (!R0) build(); load(); const b = $('#giSom'); if (b) { b.innerHTML = ic(somOn() ? 'sound' : 'mute', 22); b.setAttribute('aria-label', somOn() ? 'Desligar o som do jogo' : 'Ligar o som do jogo'); b.setAttribute('aria-pressed', somOn()); }
   if (was !== sOf) state = 'off';
-  if (at !== 'fase' && K.leave) map(); else if (state === 'off' && ($('#giV').hidden || inMap)) { if (K.leave) K.leave(); else map(); } else if (inMap) keep();
+  if (at !== 'fase' && K.leave) { map(); if (at === 'figs') figs(); } else if (state === 'off' && ($('#giV').hidden || inMap)) { if (K.leave) K.leave(); else map(); } else if (inMap) keep();
   fit(); run();
 }
 function stop() { if (drag) reels[drag.c].p = 3; drag = null; }
@@ -447,6 +483,9 @@ window.M_GIRO_ON = () => K.cur() === 'giro' && state !== 'off'; // não atualiza
 // Figurinha no chat: a mensagem vai como texto ("Figurinha: Oi!"), e o app troca pelo desenho
 const PRE = 'Figurinha: ', byText = t => (t && t.startsWith(PRE) ? STICKERS.find(f => f.name === t.slice(PRE.length).trim()) : null);
 const chat = t => { const f = byText(t); return f ? figH(f) : ''; };
-const panel = () => { load(); return `<h3>Figurinhas</h3>${S.fig.length ? `<div class="gi-gr">${STICKERS.filter(f => own(f.name)).map(f => `<button data-a="figSend" data-v="${esc(PRE + f.name)}" aria-label="Enviar ${esc(f.name)}">${figH(f)}</button>`).join('')}</div>` : `<div class="gi-0">${figS(STICKERS[0])}<p>Você ainda não tem figurinhas. Ganhe jogando o Giro Vital.</p></div>`}<a class="btn ${S.fig.length ? 'gh ' : ''}w" href="#giro" data-a="figGo">${S.fig.length ? `Ganhar mais (${S.fig.length} de ${STICKERS.length})` : 'Jogar agora'}</a>`; };
-return { entry, home, stop, chat, panel, reset() { stop(); run_++; state = 'off'; popW = fest = null; S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'hot'); hide(); } $('#giE').innerHTML = ''; } };
+// Publicação: a figurinha é a última linha do texto
+const tail = t => { const i = String(t || '').lastIndexOf('\n') + 1, f = byText(String(t || '').slice(i)); return f ? { text: t.slice(0, i).trimEnd(), fig: figH(f), name: f.name } : { text: t, fig: '' }; };
+// post = escolher para a publicação; sem post = enviar na conversa
+const panel = post => { load(); return `<h3>Figurinhas</h3>${S.fig.length ? `<div class="gi-gr">${STICKERS.filter(f => own(f.name)).map(f => `<button data-a="${post ? 'nvFigS' : 'figSend'}" data-v="${esc(PRE + f.name)}" aria-label="${post ? 'Escolher' : 'Enviar'} ${esc(f.name)}">${figH(f)}</button>`).join('')}</div>` : `<div class="gi-0">${figS(STICKERS[0])}<p>Você ainda não tem figurinhas. Ganhe jogando o Giro Vital.</p></div>`}<a class="btn ${S.fig.length ? 'gh ' : ''}w" href="#giro${S.fig.length ? '/figs' : ''}" data-a="figGo">${S.fig.length ? 'Ver a coleção e salvar' : 'Jogar agora'}</a>`; };
+return { entry, home, stop, chat, panel, tail, line: n => PRE + n, reset() { stop(); run_++; state = 'off'; popW = fest = null; S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'hot'); hide(); } $('#giE').innerHTML = ''; } };
 };

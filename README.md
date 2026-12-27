@@ -46,14 +46,15 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Testes: `npm test` e, com o servidor local no ar, `e2e-jogo.js`, `e2e-jogo-falhas.js`, `e2e-jogo-niveis.js` e `e2e-jogo-premios.js` em `supabase/test/local/` (podem rodar juntos, cada um com seu banco e porta). Usam perguntas inventadas: `node supabase/test/banco.js | psql ...` carrega no banco local. Com `BANCO=/caminho/perguntas.json` usam as verdadeiras, e `npm test` confere que nenhuma aparece nos arquivos do repositório.
 
 ## Plantão de Três
-- Estudar > Praticar > cartão **Plantão de Três**. Juntar 3 peças do corpo humano, livre: toda peça conta, e cada fase traz outro tema (Corpo, Digestório, Esqueleto, Sangue). 4 iguais criam uma peça que limpa a linha e a coluna; 5 ou mais, uma que limpa todas daquele tipo.
-- Fase vencida abre uma carta com a curiosidade da peça mais juntada. Acabaram as jogadas: uma pergunta do banco do quiz. Acertou, volta com mais 6 jogadas; errou, é game over. Sem internet ou no máximo de perguntas do dia, a pergunta sai das curiosidades do próprio jogo.
+- Estudar > Praticar > cartão **Plantão de Três**. Juntar 3 peças do corpo humano, livre: toda peça conta, e cada fase traz outro tema (Corpo, Digestório, Esqueleto, Sangue). Os objetivos se revezam (`MODES`): juntar peças, atender um pedido, limpar obstáculos e levar pacientes até a saída.
+- Fase vencida: a Boneca (`boneca.js`, a mesma do Giro Vital) comemora e conta a curiosidade da peça mais juntada, com a boca seguindo as letras do texto (`speech` no trinca.js). Tocar no balão mostra tudo de uma vez. Acabaram as jogadas: uma pergunta do banco do quiz. Acertou, volta com mais 6 jogadas; errou, é game over. Sem internet ou no máximo de perguntas do dia, a pergunta sai das curiosidades do próprio jogo.
 - Peças especiais trocadas entre si dão uma explosão maior. Jogadas que sobram viram choques no fim da fase, e fases vencidas em seguida sem pergunta fazem a próxima começar com peças de choque.
 - 10 medalhas (bronze, prata e ouro) e 3 missões por dia, iguais para todos; cada missão dá uma peça de choque. Ficam no aparelho, como o recorde.
 - Sem ranking: ranking é só do jogo de quiz.
 - Visual em 3D fingido: peças e cenários já vêm prontos em imagem (`trinca-pecas.webp`, `trinca-cena*.webp`), feitos em `arte/plantao`. O palco (queda, raios, explosões) é um canvas só, que para de desenhar com o tabuleiro parado e baixa a nitidez em celular lento.
 - Cada tema tem cenário e dois formatos de tabuleiro (`MAPS`). Placas de gordura aparecem no Corpo e no Sangue da fase 3 em diante e quebram com explosão ao lado.
-- Peças especiais: 4 em linha dá choque (linha e coluna), L ou T dá cápsula (5 x 5 em volta), quadrado de 4 dá ambulância (vai até um obstáculo) e 5 em linha dá coringa (todas as iguais).
+- Peças especiais: 4 em linha dá choque (linha ou coluna, no sentido da troca), L ou T dá cápsula (5 x 5 em volta), quadrado de 4 dá ambulância (vai até um obstáculo) e 5 em linha dá coringa (todas as iguais).
+- Caixa surpresa: há sempre uma no tabuleiro e cada vez sai um efeito diferente (`BOXES`), como o glóbulo que corre atrás das peças iguais. Célula-tronco: muda de peça a cada jogada, nas fases de pedido.
 - Peças presas (muco no Digestório, gesso no Esqueleto) aparecem da fase 3 em diante: não se arrastam e soltam ao combinar ou com explosão.
 - Regras e telas em `trinca.js` e `trinca.css`; temas, textos e desenhos em `trinca-dados.js`; a pergunta em `supabase/trinca.sql` (rode depois do `schema.sql`), que só mostra a certa depois da resposta. Não vale para a liga do quiz nem para prêmio.
 - Testes: `node --test supabase/test/trinca.test.js` e, com `trinca.sql` e `test/banco.js` no banco local e o servidor no ar, `node supabase/test/local/e2e-trinca.js`.
@@ -61,7 +62,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 ### Giro Vital (Estudar > Praticar) e figurinhas do chat
 
 - Três tambores giram e 3 iguais em linha dão ponto. **Não juntou, perdeu o giro.** Em 1 de cada 10 giros sai o empurrão da sorte: a pessoa move uma coluna (seta ou dedo) para salvar. Não há aposta, moeda nem dinheiro. 4 temas de 5 fases; cada acerto conta uma curiosidade; 3 acertos seguidos abrem a Festa da Capi.
-- A Boneca (chihuahua médica) é um desenho só, `boneca` no giro-dados.js: parada nas figurinhas, em movimento no jogo (`ACT` e `doll` no giro.js). Figurinha que muda de nome entra em `WAS`, para as mensagens antigas continuarem aparecendo. A conta do dono do app recebe todos os prêmios: o código só guarda um resumo numérico do id (`OWNER`).
+- A Boneca (chihuahua médica) é um desenho só, `boneca` no giro-dados.js: parada nas figurinhas, em movimento no jogo (`ACT` e `doll` no boneca.js). Figurinha que muda de nome entra em `WAS`, para as mensagens antigas continuarem aparecendo. A conta do dono do app recebe todos os prêmios: o código só guarda um resumo numérico do id (`OWNER`).
 - Endereços: `#giro` (tela inicial), `#giro/fase` (jogando) e `#giro/figs` (coleção). Tocar numa figurinha ganha abre grande, com salvar (PNG 512 x 512 transparente), mandar para outro app (imagem com fundo branco), publicar e enviar no chat.
 - Na publicação, a figurinha é a última linha do texto (`Figurinha: <nome>`), como no chat: não muda o banco. O servidor não confere se a pessoa ganhou a figurinha.
 - Dificuldade (simulada em `giro.test.js`): cerca de 65% de chance de vencer a 1ª fase de primeira e 10% a última. Quem perde tenta de novo com até 2 giros a mais.

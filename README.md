@@ -56,6 +56,14 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Regras e telas em `trinca.js` e `trinca.css`; temas, textos e desenhos em `trinca-dados.js`; a pergunta em `supabase/trinca.sql` (rode depois do `schema.sql`), que só mostra a certa depois da resposta. Não vale para a liga do quiz nem para prêmio.
 - Testes: `node --test supabase/test/trinca.test.js` e, com `trinca.sql` e `test/banco.js` no banco local e o servidor no ar, `node supabase/test/local/e2e-trinca.js`.
 
+### Giro Vital (Estudar > Praticar) e figurinhas do chat
+
+- Três tambores param quase alinhados, e a pessoa empurra uma coluna (seta ou dedo) para formar 3 iguais. **Todo giro tem encaixe possível**: não há aposta, moeda nem dinheiro. 4 temas de 5 fases; cada acerto conta uma curiosidade; 3 acertos seguidos abrem a Festa da Capi.
+- Fase vencida dá uma volta na roleta. As 8 fatias têm a mesma chance e **só dão prêmio de brincadeira** (figurinhas, fotos, dicas, giros). Desconto nunca sai da roleta.
+- Regras e telas em `giro.js` e `giro.css`; textos e desenhos em `giro-dados.js`; fotos de domínio público (Wikimedia Commons) em `giro/`. Tudo fica guardado no aparelho (`m_giro_<id>`), sem banco de dados: se um dia valer desconto, o servidor precisa conferir.
+- A figurinha vai no chat como texto (`Figurinha: Oi!`), que o app troca pelo desenho. Por isso o nome de uma figurinha publicada não pode mudar.
+- Testes: `node --test supabase/test/giro.test.js` e, com `schema.sql` e `demo.sql` no banco local e o servidor no ar, `node supabase/test/local/e2e-giro.js`.
+
 ## Caso do Dia
 - Estudar > Praticar > cartão **Caso do Dia**. Um paciente por dia em duas trilhas (início do curso e clínico), igual para todos, com até 5 pistas e 8 respostas para tocar. Errar ou pedir outra pista gasta uma tentativa. O resultado vai para o WhatsApp sem entregar a resposta.
 - **Caso da Semana** (trilha `sem`): só aos domingos, um para todos os semestres, vale o dobro. Abre sozinho se houver caso `sem` ativo; nos outros dias o app só avisa quando é o próximo.

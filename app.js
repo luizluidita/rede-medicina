@@ -46,6 +46,7 @@ const fail = e => toast(e && e.message || String(e));
 
 // ---------- Ícones (mesmos do protótipo) ----------
 const I = {
+  bulb:'M9 18h6M10 21h4M8.500 14.500A6 6 0 1 1 15.500 14.500Q14.500 15.500 14.500 18h-5Q9.500 15.500 8.500 14.500', smile:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 14q4 4 8 0M9 9.500h.01M15 9.500h.01', chup:'M5 15l7-7 7 7',
 home:'M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',plus:'M12 5v14M5 12h14',plusq:'M4 4h16v16H4zM12 8v8M8 12h8',
 chat:'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z',user:'M20 21a8 8 0 0 0-16 0M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
 up:'M7 10v11H3V10zM7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18 21H7',
@@ -551,6 +552,9 @@ const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, brl, ic, av, api, go, ba
 // ---------- Provas do Revalida (revalida.js) ----------
 const RV = window.M_REVAL ? window.M_REVAL({ $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act: (f, b) => act(f, b) }) : null;
 
+// ---------- Giro Vital (giro.js): jogo e figurinhas do chat ----------
+const GI = window.M_GIRO ? window.M_GIRO({ $, esc, ic, me: () => ME, cur: () => CUR }) : null;
+
 // ---------- Plantão de Três (trinca.js) ----------
 const TV = window.M_TRINCA ? window.M_TRINCA({ $, esc, ic, api, me: () => ME, cur: () => CUR }) : null;
 
@@ -558,7 +562,7 @@ const TV = window.M_TRINCA ? window.M_TRINCA({ $, esc, ic, api, me: () => ME, cu
 const CS = window.M_CASO ? window.M_CASO({ $, esc, ic, api, go, toast, fail, skel, empty, errH, base: BASE, fx: () => JG && JG.fx, me: () => ME, cur: () => CUR, copy: (t, ok) => copy(t, ok), want: h => ssSet('m_want', h) }) : null;
 
 // ---------- Estudar > Praticar ----------
-function rQuizzes() { paintEst(); if (JG) JG.entry(); if (TV) TV.entry(); if (CS) CS.entry(); if (RV) RV.entry(); }
+function rQuizzes() { paintEst(); if (JG) JG.entry(); if (TV) TV.entry(); if (GI) GI.entry(); if (CS) CS.entry(); if (RV) RV.entry(); }
 // "Meus quizzes": busca de novo tantos quantos já estavam na tela, para a lista não encolher nem perder a posição.
 async function qzPages(k, min = 0) {
   const d = await api('GET', '/quizzes/' + k);
@@ -754,8 +758,9 @@ function msgH(m) {
   let c = '';
   if (m.file && m.file.image) c = `<button class="zoom" data-a="zoom" data-src="${esc(m.file.url)}" aria-label="Ampliar foto"><img src="${esc(m.file.url)}" alt="Foto enviada" loading="lazy"></button>`;
   else if (m.file) { const s = vLen(m.file); c = s == null ? fileH(m.file) : voiceH(m, s); }
-  if (m.text) c += `<span class="mx">${esc(m.text)}</span>`;
-  return `<div class="msg ${m.mine ? 'me' : ''}" data-m="${m.id}"${m.mine ? ` data-a="mMenu" data-id="${m.id}" tabindex="0" role="button" aria-label="Opções da mensagem"` : ''}>${c}<span class="mt">${m.timer ? ic('timer', 12) : ''}${hhmm(m.created_at)}</span></div>`;
+  const fig = !m.file && GI ? GI.chat(m.text) : ''; // figurinha do Giro Vital
+  if (fig) c = fig; else if (m.text) c += `<span class="mx">${esc(m.text)}</span>`;
+  return `<div class="msg ${m.mine ? 'me' : ''}${fig ? ' fg' : ''}" data-m="${m.id}"${m.mine ? ` data-a="mMenu" data-id="${m.id}" tabindex="0" role="button" aria-label="Opções da mensagem"` : ''}>${c}<span class="mt">${m.timer ? ic('timer', 12) : ''}${hhmm(m.created_at)}</span></div>`;
 }
 let tmpN = 0;
 async function sendMsg(text, file) { // áudio gravado também passa por aqui
@@ -765,7 +770,8 @@ async function sendMsg(text, file) { // áudio gravado também passa por aqui
   const fd = new FormData(); fd.append('text', text || ''); if (file) fd.append('file', file);
   // Aparece na hora, com aparência de "enviando", e é trocada pela mensagem real.
   const st = $('#msgs .start'); if (st) st.remove();
-  $('#msgs').insertAdjacentHTML('beforeend', `<div class="msg me pend" id="${tid}">${vs != null ? `<span class="mx">${ic('mic', 16)} Áudio de ${mmss(vs)}</span>` : file ? `<span class="mx">${ic(file.type.startsWith('image/') ? 'image' : 'file', 16)} Enviando ${esc(file.name)}…</span>` : `<span class="mx">${esc(text)}</span>`}<span class="mt">enviando…</span></div>`);
+  const fig = !file && GI ? GI.chat(text) : '';
+  $('#msgs').insertAdjacentHTML('beforeend', `<div class="msg me pend${fig ? ' fg' : ''}" id="${tid}">${vs != null ? `<span class="mx">${ic('mic', 16)} Áudio de ${mmss(vs)}</span>` : file ? `<span class="mx">${ic(file.type.startsWith('image/') ? 'image' : 'file', 16)} Enviando ${esc(file.name)}…</span>` : fig || `<span class="mx">${esc(text)}</span>`}<span class="mt">enviando…</span></div>`);
   toBottom();
   try {
     const m = await api('POST', `/conversations/${id}/messages`, fd);
@@ -1676,7 +1682,7 @@ function onHash() {
   route();
 }
 // Telas de dentro acendem o item do menu a que pertencem.
-const NAVUP = { ranking: 'turma', quizzes: 'estudar', loja: 'estudar', jogo: 'estudar', trinca: 'estudar', caso: 'estudar', revalida: 'estudar', material: 'estudar', anunciar: 'estudar', carteira: 'estudar', pagamento: 'estudar', conversa: 'chat', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
+const NAVUP = { ranking: 'turma', quizzes: 'estudar', loja: 'estudar', jogo: 'estudar', trinca: 'estudar', giro: 'estudar', caso: 'estudar', revalida: 'estudar', material: 'estudar', anunciar: 'estudar', carteira: 'estudar', pagamento: 'estudar', conversa: 'chat', ajustes: 'perfil', editar: 'perfil', senha: 'perfil', selo: 'perfil', admin: 'perfil' };
 function route() {
   let [h, arg] = (location.hash.slice(1) || '').split('/');
   if (h === 'rede') h = '';
@@ -1691,7 +1697,7 @@ function route() {
   if (!document.getElementById('s-' + h)) h = ME ? 'feed' : 'inicio';
   if (!HST.length) HST.push(location.hash || '#');
   if (h !== 'conversa') { stopConv(); cv = null; }
-  if (JG && h !== 'partida') JG.stop(); if (RV) RV.stop(); if (TV && h !== 'trinca') TV.stop();
+  if (JG && h !== 'partida') JG.stop(); if (RV) RV.stop(); if (TV && h !== 'trinca') TV.stop(); if (GI && h !== 'giro') GI.stop();
   CUR = h; document.documentElement.classList.toggle('ptr', h === 'feed'); // no Início quem atualiza é o app, não o navegador
   document.querySelectorAll('.scr').forEach(s => {
     const on = s.id === 's-' + h;
@@ -1706,7 +1712,7 @@ function route() {
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; }
   document.body.classList.toggle('fabon', !!f); document.body.classList.toggle('cmpin', h === 'feed'); // no topo do Início a caixa já faz esse papel
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), trinca: () => TV && TV.home(), caso: () => CS && CS.home(arg), revalida: () => RV && RV.show(arg), partida: () => JG && JG.play(+arg), buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), trinca: () => TV && TV.home(), giro: () => GI && GI.home(), caso: () => CS && CS.home(arg), revalida: () => RV && RV.show(arg), partida: () => JG && JG.play(+arg), buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
@@ -1773,7 +1779,7 @@ const reboot = () => { if (navigator.onLine === false) boot(); else location.rel
 function signedOut() {
   PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); tu = 'online'; rk = 'week'; rkT = 'p'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#rkU').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
-  if (JG) JG.reset(); if (TV) TV.reset(); if (CS) CS.reset(); if (RV) RV.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
+  if (JG) JG.reset(); if (TV) TV.reset(); if (GI) GI.reset(); if (CS) CS.reset(); if (RV) RV.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; sideOk = false; $('#sdOl').hidden = $('#sdHot').hidden = true; $('#olS3').innerHTML = $('#sdHotL').innerHTML = ''; document.body.classList.remove('desk'); $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
   WL = null; wlM = 'pix'; wlD = {}; mt = null; cv = null; DRF.clear(); vEnd(false); vStop(); VFAIL.clear(); cinOf = ''; $('#cin').value = $('#cs').value = ''; window.M_FORGET(); adReq++; auReq++; recOff(); ssSet('m_want', null);
   ['#wlC', '#mtC', '#mtB', '#msgs', '#cvH', '#cvO', '#admC'].forEach(x => { $(x).innerHTML = ''; });
@@ -1838,6 +1844,9 @@ document.addEventListener('click', e => {
   case 'tset': act(async () => { await api('POST', `/conversations/${cv.id}/timer`, { seconds: +b.dataset.v }); close(); pollConv(false); }, b); break;
   case 'vPlay': vPlay(id); break;
   case 'vSpeed': vaSp = VSP[(VSP.indexOf(vaSp) + 1) % VSP.length]; VA.playbackRate = vaSp; vPaint(); break;
+  case 'figs': if (GI) sheet(GI.panel()); break;
+  case 'figSend': close(); sendMsg(b.dataset.v); break;
+  case 'figGo': close(); break;
   case 'vRetry': case 'vDrop': { const f = VFAIL.get(id), el = document.getElementById(id); VFAIL.delete(id); if (el) el.remove(); if (f && a === 'vRetry') sendMsg('', f.file); break; }
   case 'mMenu': if (e.target.closest('a')) break; sheet(`<h3>Mensagem</h3><button class="rad red" data-a="mDel" data-id="${id}">${ic('trash')}Apagar para todos</button><button class="rad" data-a="closeSheet">${ic('x')}Cancelar</button>`); break;
   case 'mDel': act(async () => { await api('DELETE', '/messages/' + id); close(); const el = document.querySelector(`[data-m="${id}"]`); if (el) el.remove(); toast('Mensagem apagada'); }, b); break;

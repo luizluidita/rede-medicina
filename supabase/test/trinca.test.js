@@ -18,11 +18,11 @@ test('o tema muda a cada fase, e a carta nova vem antes da repetida', () => {
 // Joga até perder, sem perguntas: "esperto" escolhe, entre as jogadas possíveis, a que estoura mais peças
 function game(smart) {
   for (let n = 1; ; n++) {
-    const L = T.phase(n), w = T.themeOf(0, n), b = T.board(n, w); let g = T.fresh(L.k, b), got = 0, left = L.moves; T.arm(g, T.streak(n - 1)); if (n > 60) return n;
+    const L = T.phase(n), w = T.themeOf(0, n); let g = T.deal(n, w), got = 0, left = L.moves; T.arm(g, T.streak(n - 1)); if (n > 60) return n;
     while (left-- && got < L.need) {
       const all = T.moves(g); assert.ok(all.length); let m = all[rnd(all.length)];
       if (Math.random() < smart) { let top = -1; for (const x of all) { T.sw(g, x[0], x[1]); const r = T.power(g, x[0], x[1]) || T.blast(g, x), v = r.dead.size + r.made.length * 3 + r.hits.length * 2; T.sw(g, x[0], x[1]); if (v > top) { top = v; m = x; } } }
-      T.sw(g, m[0], m[1]); let r, c = 0; while ((r = !c && T.power(g, m[0], m[1]) || T.blast(g, c ? [] : m.slice(0, 2)))) { c++; got += r.dead.size + r.hits.filter(i => g[i].hp < 2).length * 3; const old = g; g = T.drop(g, r.dead, r.made, L.k, r.hits).g; assert.strictEqual(new Set(g.map(q => q.id)).size, T.N); assert.ok(g.every((q, i) => q.t < L.k && (old[i].x === 1) === (q.x === 1)), 'fora do tabuleiro continua fora'); }
+      T.sw(g, m[0], m[1]); let r, c = 0; while ((r = !c && T.power(g, m[0], m[1]) || T.blast(g, c ? [] : m.slice(0, 2)))) { c++; got += r.dead.size + r.hits.filter(i => g[i].l || g[i].hp < 2).length * 3; const old = g; g = T.drop(g, r.dead, r.made, L.k, r.hits).g; assert.strictEqual(new Set(g.map(q => q.id)).size, T.N); assert.ok(g.every((q, i) => q.t < L.k && (old[i].x === 1) === (q.x === 1)), 'fora do tabuleiro continua fora'); }
       if (!T.moves(g).length) g = T.mix(g) || T.fresh(L.k, g.map(q => (q.x ? q : null)));
     }
     if (got < L.need) return n;
@@ -51,6 +51,20 @@ test('especiais trocadas entre si: 3 linhas e 3 colunas, todas da peça, e o tab
   g = mk(); g[24].s = 2; r = T.power(g, 24, 25); assert.strictEqual(r.dead.size, n(g[25].t) + 1); assert.ok(r.dead.has(24)); g[25].s = 1; assert.ok(T.power(g, 24, 25).dead.size > r.dead.size * 2);
   g[25].s = 2; assert.strictEqual(T.power(g, 24, 25).dead.size, T.N); assert.ok(T.moves(g).some(m => m[0] === 24 && m[1] === 25), 'a troca vale mesmo sem alinhar 3');
   g = mk(); assert.strictEqual(T.arm(g, 3).length, 3); assert.strictEqual(g.filter(q => q.s === 1).length, 3); assert.deepStrictEqual([0, 1, 3, 5, 9].map(T.streak), [0, 1, 2, 3, 3]);
+});
+test('peças que ajudam: L ou T dá cápsula, quadrado dá ambulância, 5 em linha dá coringa; cada uma faz o que promete', () => {
+  const mk = () => Array.from({ length: T.N }, (_, i) => ({ t: [0, 1, 2, 3][(i % 7 + Math.floor(i / 7) * 2) % 4], s: 0, id: i + 1 })), put = (...l) => { const g = mk(); l.forEach(i => { g[i] = { ...g[i], t: 5 }; }); return g; }, made = g => T.blast(g).made.map(m => m[2]);
+  assert.deepStrictEqual([made(put(21, 22, 23)), made(put(21, 22, 23, 24)), made(put(21, 22, 23, 24, 25)), made(put(21, 22, 23, 28, 35)), made(put(16, 23, 30, 22, 24)), made(put(16, 17, 23, 24))], [[], [1], [2], [3], [3], [4]]);
+  let g = put(16, 17, 23); g[25] = { ...g[25], t: 5 }; assert.ok(T.moves(g).some(m => m[0] === 24 && m[1] === 25), 'fechar um quadrado vale como jogada');
+  g = put(21, 22, 23); g[23].s = 3; assert.strictEqual(T.blast(g).dead.size, 25, 'cápsula: 5 x 5 em volta');
+  g = put(21, 22, 23); g[23].s = 4; g[55] = { ...g[55], l: 1 }; for (let k = 0; k < 20; k++) { const r = T.blast(g); assert.strictEqual(r.fired[0][2][0], 55, 'a ambulância vai à peça presa'); assert.deepStrictEqual(r.hits, [55]); assert.ok(r.dead.has(54) && r.dead.has(48)); }
+  const pair = (a, b) => { const q = mk(); q[24].s = a; q[25].s = b; return T.power(q, 24, 25); }; assert.strictEqual(pair(3, 3).dead.size, 6 * 7, 'a borda corta uma coluna'); assert.ok(pair(1, 3).dead.size > pair(1, 1).dead.size); assert.strictEqual(pair(4, 4).fired.length, 3); assert.ok(pair(4, 1).dead.size >= 14); for (const s of [1, 3, 4]) assert.ok(pair(2, s).fired.length > 5);
+});
+test('peça presa: não se arrasta, solta ao combinar e continua no tabuleiro', () => {
+  const g = Array.from({ length: T.N }, (_, i) => ({ t: [0, 1, 2, 3][(i % 7 + Math.floor(i / 7) * 2) % 4], s: 0, id: i + 1 })); for (const i of [21, 22, 23]) g[i] = { ...g[i], t: 5 }; g[22].l = 1;
+  assert.deepStrictEqual(T.tryMove(g, 22, 29), []); const r = T.blast(g); assert.deepStrictEqual([[...r.dead].sort(), r.hits], [[21, 23], [22]]); const d = T.drop(g, r.dead, r.made, 6, r.hits).g; assert.ok(d[22].id === 23 && !d[22].l && d[22].t === 5);
+  for (let n = 1; n < 20; n++) for (let w = 0; w < 4; w++) for (let k = 0; k < 5; k++) { const b = T.deal(n, w); assert.strictEqual(b.filter(q => q.l).length, T.lockN(n, w)); assert.ok(T.moves(b).length > (T.lockN(n, w) ? 2 : 0) && !T.squares(b).length); assert.ok(!(T.lockN(n, w) && T.fatN(n, w)), 'um obstáculo por fase'); }
+  g.forEach(q => { q.l = 1; }); const all = T.blast(g); assert.ok(!all.dead.size && !all.made.length);
 });
 test('medalhas e missões: graus crescentes, três missões diferentes por dia', () => {
   for (const m of T.MEDALS) { assert.ok(m[3][0] < m[3][1] && m[3][1] < m[3][2], m[1]); assert.ok(T.WORLDS[m[4][0]].pieces[m[4][1]]); assert.deepStrictEqual([0, ...m[3]].map(v => T.grade(m, v)), [0, 1, 2, 3]); }

@@ -46,7 +46,7 @@ function deal(L, star = 0, out = fate(L)) {
   }
 }
 const stars = left => (left > 2 ? 3 : left > 0 ? 2 : 1);
-// Festa da Capi: uma peça só, que gruda onde cai; sempre fecha pelo menos uma linha. Devolve as casas (0 a 8) que caem em cada rodada
+// Festa da Boneca: uma peça só, que gruda onde cai; sempre fecha pelo menos uma linha. Devolve as casas (0 a 8) que caem em cada rodada
 function party(s) {
   const g = Array(9).fill(null), steps = [];
   for (let n = 0; n < 4; n++) { const hit = []; g.forEach((v, i) => { if (v == null && Math.random() < .3) { g[i] = Math.random() < .12 ? WILD : s; hit.push(i); } }); if (hit.length || n < 2) steps.push(hit); }
@@ -107,7 +107,7 @@ const OWNER = 6127659579987551;
 const sum = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of t) { a = Math.imul(a ^ c.charCodeAt(0), 2654435761); b = Math.imul(b ^ c.charCodeAt(0), 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return 4294967296 * (2097151 & b) + (a >>> 0); };
 const gift = () => { S.fig = STICKERS.map(f => f.name); S.ph = PHOTOS.map(p => p[0]); S.tips = Math.max(S.tips, 20); if (!S.gift) { S.gift = 1; S.up = { spin: 1, party: 1 }; } };
 const sKey = () => 'm_giro_' + (K.me() ? K.me().id : '');
-function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } if (K.me() && sum(String(K.me().id)) === OWNER) gift(); }
+function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; if (K.me() && sum(String(K.me().id)) === OWNER) gift(); }
 const save = () => { try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
 const done = n => S.st[n] > 0, next = () => { for (let n = 1; n <= TOTAL; n++) if (!done(n)) return n; return TOTAL; }, open = n => n === 1 || done(n - 1) || done(n);
 const today = () => new Date().toLocaleDateString('sv'), wheelOk = () => S.day !== today();
@@ -120,11 +120,57 @@ const pic = (t, o) => `<svg viewBox="0 0 112 118" aria-hidden="true"><use href="
 const figS = f => `<svg class="gi-fig" viewBox="-14 -24 228 228" aria-hidden="true">${f.art}</svg>`;
 const figH = f => `<span class="gi-st" role="img" aria-label="Figurinha: ${esc(f.name)}">${figS(f)}<b>${esc(f.name)}</b></span>`;
 const star = on => `<svg class="gi-sr ${on ? 'on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.500 7 .8-5.200 4.800 1.400 7L12 17.600 5.800 21.100l1.400-7L2 9.300l7-.8Z"/></svg>`;
-const MOOD = { ok: {}, joy: { o: 'joy', b: 'open' }, star: { o: 'star', b: 'open' }, sad: { o: 'tired', b: 'sad' }, wow: { o: 'wow', b: 'oh' }, party: { b: 'open', h: DATA.HAT.shades }, spin: { b: 'open' } };
-// Capi de jaleco; m = jeito de se mexer (giro.css)
-const dance = (m, p = MOOD[m]) => `<svg class="gi-dc" data-m="${m}" viewBox="-34 -18 268 296" aria-hidden="true">${DATA.doc(p)}</svg>`;
-let md = '';
-function mood(m, jump) { const e = $('#giCa'); if (!e) return; if (md !== m) { md = m; e.innerHTML = dance(m); } if (jump && !calm()) e.animate([{ transform: 'none' }, { transform: 'translateY(6px) scale(1.08,.9)', offset: .2 }, { transform: 'translateY(-26px) scale(.95,1.08) rotate(-4deg)', offset: .5 }, { transform: 'translateY(0) scale(1.06,.94)', offset: .8 }, { transform: 'none' }], { duration: 520, iterations: jump, easing: 'ease-in-out' }); }
+// ---------- Boneca em movimento ----------
+// Cada jeito: rosto e uma função do tempo que diz para onde o corpo vai. Molas levam até lá, por isso orelhas e braços atrasam um pouco.
+const MOOD = { ok: { o: 'ok' }, hello: { o: 'open' }, joy: { e: 'joy', o: 'open' }, star: { e: 'star', o: 'open' }, sad: { e: 'sad', o: 'sad' }, wow: { e: 'wow', o: 'oh' }, party: { o: 'open', h: DATA.HAT.shades }, spin: { o: 'open' } };
+const jump = c => (c < .2 ? [0, 1 - .16 * Math.sin(c / .2 * Math.PI / 2)] : c < .72 ? [-150 * (c - .2) / .52 * (1 - (c - .2) / .52), 1 + .1 * Math.abs(1 - 2 * (c - .2) / .52)] : c < .82 ? [0, .82] : [0, 1]); // [altura, esticar]
+const swing = a => { const w = Math.sin(a * 11); return { hr: -7 + w * 1.6, rx: 262 + w * 15, ry: 158 - Math.abs(w) * 4, br: -3, el: -5, er: 5, tw: 1.5, wag: 13 }; };
+const hop = a => { const c = a % .98, [y, sq] = jump(c), up = c > .14 && c < .78, n = Math.floor(a / .98) % 2; return { y, sq, lx: up ? 38 : 84, ly: up ? 170 : 256, rx: up ? 262 : 216, ry: up ? 170 : 256, hr: up ? (n ? 7 : -7) : 0, hy: c > .7 && c < .84 ? 9 : 0, tw: 1.8, wag: 19 }; };
+const ACT = {
+  ok: a => { const c = a % 9; return c > 4 && c < 6 ? { hr: 13, hx: 4, el: 12, er: 16, tw: 1.2, wag: 9 } : c > 7.2 ? swing(a) : {}; },
+  hello: a => (a % 5 < 2.4 ? swing(a) : {}), joy: hop, star: hop,
+  sad: a => ({ hy: 11 + Math.sin(a * 2.1) * 1.5, hr: 5 + Math.sin(a * 1.3) * 3, br: 1.5, sq: .955, el: -46, er: 46, lx: 118, ly: 262, rx: 182, ry: 262, tw: .1, wag: 1.4 }),
+  wow: a => ({ hr: 6, hx: 5, br: 3, el: 9, er: -4, rx: 262 + Math.sin(a * 12) * 9, ry: 214, lx: 92, ly: 256, tw: 1.5, wag: 15 }),
+  spin: a => { const w = Math.sin(a * 13); return { y: -Math.abs(w) * 7, hy: 4, hr: 4 + w * 2, br: w * 2, lx: 72 + w * 10, ly: 226 - w * 22, rx: 228 + w * 10, ry: 226 + w * 22, tw: 1.6, wag: 17 }; },
+  party: a => { const w = Math.sin(a * 7.6), l = w > 0; return { y: -Math.abs(Math.cos(a * 7.6)) * 12, br: w * 7, hr: -w * 9, hx: w * 5, lx: l ? 44 : 62, ly: l ? 164 : 236, rx: l ? 238 : 256, ry: l ? 236 : 164, tw: 1.8, wag: 18 }; }
+};
+const STIFF = { hr: [120, 13], hy: [190, 15], hx: [120, 14], br: [130, 13], sq: [330, 15], el: [130, 8], er: [110, 7.5], lx: [150, 15], ly: [150, 15], rx: [150, 15], ry: [150, 15], gx: [200, 24], gy: [200, 24], tw: [60, 14] }, HOME = { hr: 0, hy: 0, hx: 0, br: 0, sq: 1, el: 0, er: 0, lx: 96, ly: 270, rx: 204, ry: 270, tw: 1 };
+const dance = m => `<svg class="gi-dc" data-m="${m}" viewBox="-10 -16 324 357" aria-hidden="true">${DATA.boneca({ ...MOOD[m], shadow: true })}</svg>`;
+function doll(svg) {
+  const all = c => [...svg.querySelectorAll('.bo-' + c)], one = c => all(c)[0], P = {}, F = { rt: all('rt'), hd: all('hd'), el: all('el'), er: all('er'), pl: all('pl'), pr: all('pr') }, Q = { al: all('al'), ar: all('ar'), tl: all('tl'), tt: all('tt') }, sh = one('sh'), fc = one('fc');
+  for (const k in STIFF) P[k] = { x: HOME[k] || 0, v: 0, t: HOME[k] || 0 };
+  let m = svg.dataset.m, t0 = 0, now = Math.random() * 3, nb = now + 1.5, look = 0, tail = 0, py = 0, y = 0, bl, ld, gl, tr;
+  const refs = () => { bl = all('bl'); ld = all('ld'); gl = all('gl'); tr = one('tr'); }; refs(); t0 = now;
+  function tick(dt) {
+    now += dt; const a = now - t0, T = { ...HOME, hr: Math.sin(now * .9) * 2.2, hx: Math.sin(now * .9) * 1.5, y: 0, wag: 7, ...ACT[m](a) }; y = T.y; if (T.sq !== 1) P.sq.x += (T.sq - P.sq.x) * Math.min(1, dt * 26);
+    for (const k in HOME) P[k].t = T[k];
+    if (now > look) { look = now + 1.2 + Math.random() * 1.6; const f = Math.random() < .45; P.gx.t = f ? 0 : (Math.random() - .5) * 9; P.gy.t = f ? 0 : (Math.random() - .5) * 5; } if (m === 'spin') { P.gx.t = 5; P.gy.t = 9; }
+    const kick = clamp((y - py) / Math.max(dt, .001) * 1.1 + P.hy.v * 2.2, -900, 900) * .85; py = y; P.el.v += (kick - P.hr.v * 5) * dt * 2.2; P.er.v += (-kick - P.hr.v * 5) * dt * 2.2;
+    if (m === 'ok' && Math.random() < dt * .35) P[Math.random() < .5 ? 'el' : 'er'].v += Math.random() < .5 ? -150 : 150;
+    for (const k in P) { const s = P[k], [q, d] = STIFF[k]; s.v += ((s.t - s.x) * q - s.v * d) * dt; s.x += s.v * dt; }
+    P.el.x = clamp(P.el.x, -62, 30); P.er.x = clamp(P.er.x, -30, 62); tail += dt * T.wag;
+  }
+  function draw() {
+    const br = Math.sin(now * 2.5), w = Math.sin(tail) * P.tw.x, w2 = Math.sin(tail - .8) * 24 * P.tw.x, up = clamp(P.tw.x, 0, 1), p = { y, sy: P.sq.x * (1 + br * .009), sx: 1 + (1 - P.sq.x) * .55 - br * .004, tx: 246 + w * 10, ty: 306 - 34 * up, ex: 250 + w2, ey: 304 - 74 * up };
+    for (const k in HOME) p[k] = P[k].x; p.hy -= br * 1.6; const G = DATA.geo(p);
+    for (const k in F) for (const e of F[k]) e.setAttribute('transform', G[k]); for (const k in Q) for (const e of Q[k]) e.setAttribute('d', G[k]);
+    sh.setAttribute('rx', 66 + y * .4); sh.setAttribute('opacity', Math.max(.05, .22 + y * .0014));
+    let b = 1; if (now > nb) { const q = (now - nb) / .17; b = q < 1 ? Math.abs(1 - 2 * q) : 1; if (q >= 1) nb = now + (Math.random() < .2 ? .12 : 1.8 + Math.random() * 2.6); } const off = b < .2;
+    for (const e of bl) { e.setAttribute('transform', `translate(0 140) scale(1 ${Math.max(.06, b).toFixed(2)}) translate(0 -140)`); e.style.opacity = off ? 0 : 1; } for (const e of ld) e.style.display = off ? '' : 'none';
+    for (const e of gl) e.setAttribute('transform', `translate(${(P.gx.x * (e.classList.contains('bo-gm') ? -.35 : .35)).toFixed(1)} ${(P.gy.x * .35).toFixed(1)})`);
+    const q = m === 'sad' ? (now - t0) % 1.5 / 1.5 : 1; tr.setAttribute('opacity', m === 'sad' ? Math.min(1, (1 - q) * 3).toFixed(2) : 0); tr.setAttribute('transform', `translate(${(-4 * q).toFixed(1)} ${(26 * q * q).toFixed(1)})`);
+  }
+  const step = dt => { for (let r = Math.min(dt, .05); r > 0; r -= 1 / 120) tick(Math.min(r, 1 / 120)); draw(); }, still = () => { for (let i = 0; i < 24; i++) step(.05); };
+  if (calm()) still();
+  return { svg, step, go(k, again) { if (m !== k) { m = svg.dataset.m = k; fc.innerHTML = DATA.face(MOOD[k]); refs(); t0 = now; } else if (again) t0 = now; if (calm()) still(); } };
+}
+// Um relógio só para todas; para quando nenhuma está à vista
+let dolls = [], beat = 0, was_ = 0;
+const alive = () => { if (!beat && !calm()) { was_ = 0; beat = requestAnimationFrame(pulse); } };
+function pulse(t) { beat = 0; const dt = was_ ? (t - was_) / 1000 : .016; was_ = t; dolls = dolls.filter(d => d.svg.isConnected); if (K.cur() !== 'giro' || !dolls.length) return; const v = $('#giV'), over = v && !v.hidden; for (const d of dolls) if (!over || v.contains(d.svg)) d.step(dt); beat = requestAnimationFrame(pulse); }
+const wake = box => { for (const e of box.querySelectorAll('.gi-dc')) dolls.push(doll(e)); alive(); };
+let ca = null;
+function mood(m, again) { const e = $('#giCa'); if (!e) return; if (!ca || !ca.svg.isConnected) { e.innerHTML = dance(m); ca = doll(e.firstChild); dolls.push(ca); } else ca.go(m, again); alive(); }
 
 // Peças viram imagem uma vez por tema: na telha do tambor, borrada (girando), solta e a sombra que dá a espessura
 let SP = null, spOf = '';
@@ -258,12 +304,12 @@ function card(h, neu) { const e = $('#giCd'); e.innerHTML = h; e.classList.toggl
 function hud() {
   if (!inMap) $('#giT').innerHTML = `${TH().name}<small>Fase ${L.st + 1} de ${STEPS}</small>`; $('#giL').textContent = Math.max(0, left); $('#giL2').textContent = left === 1 ? 'giro' : 'giros'; $('#giP').textContent = `${Math.min(got, L.need)} de ${L.need}`; $('#giBr').firstElementChild.style.width = Math.min(100, got / L.need * 100) + '%';
   $('#giG').innerHTML = `${pic(L.th, target)}vale 2`; $('#giTp').innerHTML = `${ic('bulb', 24)}<span>Dica</span><b>${S.tips}</b>`; $('#giTp').disabled = state !== 'pick' || !S.tips || tipped;
-  $('#giPt').innerHTML = `<span>${[0, 1, 2].map(i => `<i class="${combo > i ? 'on' : ''}"></i>`).join('')}</span><small>3 seguidos: Festa da Capi</small>`;
+  $('#giPt').innerHTML = `<span>${[0, 1, 2].map(i => `<i class="${combo > i ? 'on' : ''}"></i>`).join('')}</span><small>3 seguidos: Festa da Boneca</small>`;
   const st = $('#s-giro'); st.dataset.st = state; $('#giGo').disabled = state !== 'idle'; $('#giGt').textContent = state === 'pick' ? sec : 'Girar'; document.querySelectorAll('.gi-ar button').forEach(b => { b.disabled = state !== 'pick' || used[+b.dataset.c]; });
 }
 let used = [false, false, false];
 const label = () => R0.setAttribute('aria-label', 'Tambores. ' + [1, 2, 3].map(r => ['Em cima', 'No meio', 'Embaixo'][r - 1] + ': ' + cs.map(c => name(c[r])).join(', ')).join('. ') + '. Escondida acima: ' + cs.map(c => name(c[0])).join(', ') + '. Escondida abaixo: ' + cs.map(c => name(c[4])).join(', '));
-const name = s => (s === WILD ? 'Capi, que vale por qualquer peça' : TH().pieces[s]);
+const name = s => (s === WILD ? 'Boneca, que vale por qualquer peça' : TH().pieces[s]);
 function scene(th) {
   const t = THEMES[th], s = $('#s-giro').style; s.setProperty('--g1', t.bg[0]); s.setProperty('--g2', t.bg[1]); s.setProperty('--g3', t.bg[2]);
   $('#giFl').innerHTML = [0, 1, 2, 3, 4, 5].map(i => `<i style="left:${[4, 78, 14, 84, 40, 60][i]}%;top:${[10, 6, 46, 40, 74, 22][i]}%;--z:${[54, 70, 40, 48, 64, 36][i]}px;animation-duration:${9 + i * 1.7}s;animation-delay:${-i * 2.3}s">${pic(th, i)}</i>`).join('');
@@ -289,7 +335,7 @@ async function spin() {
 }
 function clock(dt) {
   if (document.hidden || drag || !$('#giV').hidden) return; Tl -= dt; const s = Math.max(0, Math.ceil(Tl / 1000)); $('#giRg').style.strokeDashoffset = 100 - clamp(Tl / (T0 + (mv > 1 ? 4000 : 0)), 0, 1) * 100;
-  if (s !== sec) { sec = s; $('#giGt').textContent = s; $('#s-giro').classList.toggle('hot', s < 4); if (s < 4 && s) { beep('hurry'); shake(15); } } if (Tl <= 0) miss('O tempo acabou!');
+  if (s !== sec) { sec = s; $('#giGt').textContent = s; $('#s-giro').classList.toggle('gi-hot', s < 4); if (s < 4 && s) { beep('hurry'); shake(15); } } if (Tl <= 0) miss('O tempo acabou!');
 }
 // Mostra o encaixe com a seta piscando
 function hint() { const s = solve(cs, 3, target).filter(x => x.n <= mv && x.d.every((d, i) => !d || !used[i]))[0]; if (!s) return; const c = s.d.findIndex(Boolean); document.querySelectorAll('.gi-ar button').forEach(b => b.classList.toggle('tip', +b.dataset.c === c && b.dataset.gi === (s.d[c] < 0 ? 'up' : 'down'))); }
@@ -313,11 +359,11 @@ function gain(cells, pts) {
   setTimeout(() => { if (L && state !== 'off') { hud(); $('#giBr').animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260 }); } }, calm() ? 0 : 1050);
 }
 async function hit(cry) {
-  const me = run_, ls = lines(cs, target), pts = points(ls, target); state = 'show'; $('#s-giro').classList.remove('hot'); combo++; S.hits++; pop(ls); beep('hit', combo); shake([20, 30, 40]); tilt(-6, 0, 600); mood(combo > 1 ? 'star' : 'joy', 1);
+  const me = run_, ls = lines(cs, target), pts = points(ls, target); state = 'show'; $('#s-giro').classList.remove('gi-hot'); combo++; S.hits++; pop(ls); beep('hit', combo); shake([20, 30, 40]); tilt(-6, 0, 600); mood(combo > 1 ? 'star' : 'joy', 1);
   say(`${cry || (ls.length > 1 ? 'Linha dupla!' : CHEER[rnd(5)])} <b>+${pts}</b>`, 'ok'); gain(popW.cells.map(([c, r, s]) => [...mid(c, r - 2), s]), pts); fact((ls.find(l => l.s === target) || ls[0]).s); save(); hud(); await wait(1250); if (me !== run_) return; after();
 }
 async function miss(t) {
-  const me = run_; state = 'show'; combo = 0; unhint(); $('#s-giro').classList.remove('hot'); if (!used.some(Boolean)) hint(); beep('miss'); shake(120); mood('sad'); say(t, 'no'); hud(); tilt(0, 9, 360); run(); await wait(1100); if (me !== run_) return; after();
+  const me = run_; state = 'show'; combo = 0; unhint(); $('#s-giro').classList.remove('gi-hot'); if (!used.some(Boolean)) hint(); beep('miss'); shake(120); mood('sad'); say(t, 'no'); hud(); tilt(0, 9, 360); run(); await wait(1100); if (me !== run_) return; after();
 }
 // Girou e não juntou: perde o giro e a sequência, sem demora para poder girar de novo
 async function blank() {
@@ -328,9 +374,9 @@ function after() {
   if (got >= L.need) { won(); return; } if (combo >= 3) { combo = 0; feast(); return; }
   if (left <= 0) { lost(); return; } state = 'idle'; mood('ok'); hud(); say(left === 1 ? 'Último giro!' : left < 4 ? `Só mais ${left} giros` : 'Gire de novo!'); if ($('#giV').hidden) $('#giGo').focus({ preventScroll: true });
 }
-// Festa da Capi: rodada automática de presente, depois de 3 acertos seguidos
+// Festa da Boneca: rodada automática de presente, depois de 3 acertos seguidos
 async function feast() {
-  const me = run_, f = party(rnd(L.k)), ok = () => me === run_; state = 'party'; popW = null; hud(); mood('party', 2); beep('party'); shake([40, 40, 40, 40, 90]); say('Festa da Capi!', 'ok'); $('#s-giro').classList.add('fest'); rain(70); $('#giLt').classList.add('fast');
+  const me = run_, f = party(rnd(L.k)), ok = () => me === run_; state = 'party'; popW = null; hud(); mood('party', 2); beep('party'); shake([40, 40, 40, 40, 90]); say('Festa da Boneca!', 'ok'); $('#s-giro').classList.add('fest'); rain(70); $('#giLt').classList.add('fast');
   fest = { s: f.s, c: Array.from({ length: 9 }, () => ({ s: null, t: 0 })), spin: true, end: false }; run(); await wait(900); let n = 0;
   for (const st of f.steps) { if (!ok()) return; fest.spin = true; beep('spin'); await wait(calm() ? 200 : 620); if (!ok()) return; for (const i of st) { fest.c[i] = { s: f.g[i], t: performance.now() }; beep('stick', ++n); shake(14); sparks(ox + CW * (i % 3 + .5), oy + H / 3 * (Math.floor(i / 3) + .5), 7, .8); tilt(-2, (i % 3 - 1) * 3, 240); await wait(130); if (!ok()) return; } }
   fest.spin = false; fest.end = true; say(`${f.full ? 'Tela cheia!' : 'Festa boa!'} <b>+${f.pts}</b>`, 'ok'); beep('hit', 5); mood('party', 2); fact(f.s); save(); rain(f.full ? 160 : 60);
@@ -345,7 +391,7 @@ const drop = e => { if (!drag || e.pointerId !== drag.id) return; const { c } = 
 addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
 
 // ---------- Janelas ----------
-function show(h, k = '') { const v = $('#giV'); v.className = 'gi-ov ' + k; v.innerHTML = `<div class="gi-m">${h}</div>`; v.hidden = false; v.scrollTop = 0; $('#giFb').hidden = true; const b = v.querySelector('.btn:not(:disabled)'); if (b) b.focus({ preventScroll: true }); }
+function show(h, k = '') { const v = $('#giV'); v.className = 'gi-ov ' + k; v.innerHTML = `<div class="gi-m">${h}</div>`; v.hidden = false; v.scrollTop = 0; wake(v); $('#giFb').hidden = true; const b = v.querySelector('.btn:not(:disabled)'); if (b) b.focus({ preventScroll: true }); }
 function hide() { const v = $('#giV'); if (v) { v.hidden = true; v.innerHTML = ''; $('#giFb').hidden = false; } inMap = false; }
 let prize = [];
 // Botões para seguir jogando depois de vencer
@@ -365,11 +411,11 @@ function lost() {
 // ---------- Roleta ----------
 // Todas as fatias têm a mesma chance. Só prêmio de brincadeira: nada de desconto ou dinheiro aqui (decisão do dono do app).
 const PZ = [['fig', 'Figurinha', '#ff4f9a'], ['no', 'Nada', '#6d6485'], ['tips', '2 dicas', '#ffb31f'], ['photo', 'Foto rara', '#7b4dff'], ['fig', 'Figurinha', '#12bfa0'], ['no', 'Nada', '#6d6485'], ['spin', '+2 giros', '#ff6a3d'], ['party', 'Festa', '#2f8df0']];
-const PI = { no: () => `<svg viewBox="0 -14 200 216">${DATA.capi({ o: 'tired', b: 'sad' })}</svg>`, fig: () => figS(STICKERS[0]), tips: () => `<svg viewBox="0 0 100 100"><path d="M50 6C28 6 16 22 16 40 16 56 28 62 32 74H68C72 62 84 56 84 40 84 22 72 6 50 6Z" fill="url(#gr-gold)" stroke="#2a1440" stroke-width="4"/><path d="M34 74H66V86Q66 94 50 94T34 86Z" fill="url(#gl-sil)" stroke="#2a1440" stroke-width="4"/><path d="M40 44L50 54 60 44M50 54V72" fill="none" stroke="#c56a00" stroke-width="5"/></svg>`, photo: () => `<svg viewBox="0 0 100 100"><g transform="rotate(-7 50 50)"><rect x="12" y="8" width="76" height="86" rx="6" fill="#fffef6" stroke="#2a1440" stroke-width="4"/><rect x="20" y="16" width="60" height="56" fill="url(#gl-sky)" stroke="#2a1440" stroke-width="3"/><circle cx="50" cy="38" r="11" fill="url(#gr-brown)"/><path d="M28 72Q32 52 50 52T72 72Z" fill="url(#gl-ink)"/></g></svg>`, spin: () => `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="url(#gr-red)" stroke="#2a1440" stroke-width="4"/><path d="M30 50H54M42 38V62M62 40Q74 36 74 46 74 54 60 64H76" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>`, party: () => `<svg viewBox="0 0 100 100"><use href="#gipw"/></svg>` };
+const PI = { no: () => `<svg viewBox="-14 -24 228 228">${DATA.fit(.62, DATA.boneca({ e: 'sad', o: 'sad' }, { hy: 9, hr: 5, el: -46, er: 46, lx: 118, ly: 262, rx: 182, ry: 262 }))}</svg>`, fig: () => figS(STICKERS[0]), tips: () => `<svg viewBox="0 0 100 100"><path d="M50 6C28 6 16 22 16 40 16 56 28 62 32 74H68C72 62 84 56 84 40 84 22 72 6 50 6Z" fill="url(#gr-gold)" stroke="#2a1440" stroke-width="4"/><path d="M34 74H66V86Q66 94 50 94T34 86Z" fill="url(#gl-sil)" stroke="#2a1440" stroke-width="4"/><path d="M40 44L50 54 60 44M50 54V72" fill="none" stroke="#c56a00" stroke-width="5"/></svg>`, photo: () => `<svg viewBox="0 0 100 100"><g transform="rotate(-7 50 50)"><rect x="12" y="8" width="76" height="86" rx="6" fill="#fffef6" stroke="#2a1440" stroke-width="4"/><rect x="20" y="16" width="60" height="56" fill="url(#gl-sky)" stroke="#2a1440" stroke-width="3"/><circle cx="50" cy="38" r="11" fill="url(#gr-brown)"/><path d="M28 72Q32 52 50 52T72 72Z" fill="url(#gl-ink)"/></g></svg>`, spin: () => `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="url(#gr-red)" stroke="#2a1440" stroke-width="4"/><path d="M30 50H54M42 38V62M62 40Q74 36 74 46 74 54 60 64H76" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>`, party: () => `<svg viewBox="0 0 100 100"><use href="#gipw"/></svg>` };
 let wh = null;
 async function wheel() {
   const me = run_, N = PZ.length, Z = 640, q = Math.min(2, Math.max(1, D * .56)), c = cvs(Z * q, Z * q), g = c.getContext('2d'), A = Math.PI * 2 / N;
-  show(`<h2>Roleta da Capi</h2><div class="gi-wp"><div class="gi-wt"><i class="gi-we"></i><div id="giWh"></div><i class="gi-wc">${pic(0, WILD)}</i></div><svg id="giPn" viewBox="0 -14 60 90" aria-hidden="true"><path d="M30 72L6 26A26 26 0 1 1 54 26Z" fill="url(#gl-red)" stroke="#2a1440" stroke-width="4" stroke-linejoin="round"/><circle cx="30" cy="24" r="9" fill="url(#gr-gold)" stroke="#2a1440" stroke-width="3"/></svg></div><p id="giWs">Toque no botão ou empurre a roleta com o dedo.</p><button class="btn w" data-gi="roll" id="giRl" disabled>Girar</button>`, 'whl');
+  show(`<h2>Roleta da Boneca</h2><div class="gi-wp"><div class="gi-wt"><i class="gi-we"></i><div id="giWh"></div><i class="gi-wc">${pic(0, WILD)}</i></div><svg id="giPn" viewBox="0 -14 60 90" aria-hidden="true"><path d="M30 72L6 26A26 26 0 1 1 54 26Z" fill="url(#gl-red)" stroke="#2a1440" stroke-width="4" stroke-linejoin="round"/><circle cx="30" cy="24" r="9" fill="url(#gr-gold)" stroke="#2a1440" stroke-width="3"/></svg></div><p id="giWs">Toque no botão ou empurre a roleta com o dedo.</p><button class="btn w" data-gi="roll" id="giRl" disabled>Girar</button>`, 'whl');
   const ims = {}; for (const k of Object.keys(PI)) { const s = PI[k]().replace(/class="[^"]*" /, ''); ims[k] = await img(k === 'party' ? svg(DATA.WILD, '0 0 100 100', 'width="360" height="360"') : s.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" ').replace('>', '>' + DATA.DEFS)); }
   await Promise.race([document.fonts.load('600 32px Fredoka'), wait(800)]).catch(() => {});
   if (me !== run_ || !$('#giWh')) return; g.scale(q, q); g.translate(Z / 2, Z / 2);
@@ -390,7 +436,7 @@ function award(k) {
   const pool = STICKERS.filter(f => f.own === undefined && !own(f.name)), ph = PHOTOS.filter(p => !own(p[0], S.ph)); if (k === 'fig' && !pool.length || k === 'photo' && !ph.length) k = 'tips';
   let h; if (k === 'fig') { const f = pool[rnd(pool.length)]; S.fig.push(f.name); h = `<div class="gi-pz">${figH(f)}</div><h2>Figurinha nova!</h2><p>Use nas suas conversas: toque na carinha, ao lado da mensagem.</p>`; }
   else if (k === 'photo') { const p = ph[rnd(ph.length)]; S.ph.push(p[0]); h = `<h2>Foto rara!</h2>${photo(p)}`; }
-  else { const t = { tips: ['2 dicas para você!', 'A dica mostra qual coluna empurrar.'], spin: ['+2 giros!', 'Valem na próxima fase.'], no: ['Nada hoje!', 'Vença uma fase amanhã e gire de novo.'], party: ['Festa da Capi!', 'A próxima fase já começa com ela.'] }[k]; if (k === 'tips') S.tips += 2; else if (k !== 'no') S.up[k] = 1; h = `<div class="gi-big">${PI[k]()}</div><h2>${t[0]}</h2><p>${t[1]}</p>`; }
+  else { const t = { tips: ['2 dicas para você!', 'A dica mostra qual coluna empurrar.'], spin: ['+2 giros!', 'Valem na próxima fase.'], no: ['Nada hoje!', 'Vença uma fase amanhã e gire de novo.'], party: ['Festa da Boneca!', 'A próxima fase já começa com ela.'] }[k]; if (k === 'tips') S.tips += 2; else if (k !== 'no') S.up[k] = 1; h = `<div class="gi-big">${PI[k]()}</div><h2>${t[0]}</h2><p>${t[1]}</p>`; }
   save(); if (k === 'no') beep('lose'); else { beep('gift'); rain(60); shake([20, 40, 60]); } show(h + goOn(), 'gift');
 }
 const photo = p => `<figure class="gi-ft"><img src="${PH(p[0])}" alt="${esc(p[1])}" loading="lazy"><figcaption><b>${esc(p[1])}</b><small>${esc(p[2])}</small><p>${esc(p[3])}</p></figcaption></figure>`;
@@ -398,9 +444,9 @@ const photo = p => `<figure class="gi-ft"><img src="${PH(p[0])}" alt="${esc(p[1]
 // ---------- Fases, figurinhas e curiosidades ----------
 function map() {
   // Com uma fase em andamento, esta tela só pausa: "Continuar a fase" volta para o mesmo giro
-  const live = state !== 'off'; if (!live) { run_++; popW = fest = null; $('#s-giro').classList.remove('fest', 'hot'); }
+  const live = state !== 'off'; if (!live) { run_++; popW = fest = null; $('#s-giro').classList.remove('fest', 'gi-hot'); }
   inMap = true; $('#giT').textContent = 'Giro Vital'; const n = live ? L.n : next(), all = [...Array(TOTAL)].every((_, i) => done(i + 1)); scene(phase(n).th);
-  show(`<div class="gi-hi">${dance('hello', { b: 'open' })}<div><h2>Giro Vital</h2><p>${S.hits ? `${num(S.hits)} ${S.hits === 1 ? 'acerto' : 'acertos'} até agora` : 'Gire, junte 3 iguais e descubra uma curiosidade.'}</p></div></div>
+  show(`<div class="gi-hi">${dance('hello')}<div><h2>Giro Vital</h2><p>${S.hits ? `${num(S.hits)} ${S.hits === 1 ? 'acerto' : 'acertos'} até agora` : 'Gire, junte 3 iguais e descubra uma curiosidade.'}</p></div></div>
     <button class="btn w" data-gi="play" data-n="${n}">${live ? `Continuar a fase ${L.st + 1}` : all ? 'Jogar a última fase' : n > 1 ? `Continuar: ${THEMES[phase(n).th].name}, fase ${phase(n).st + 1}` : 'Jogar'}</button>
     <div class="gi-2"><button class="btn gh" data-gi="figs">Figurinhas<small>${S.fig.length} de ${STICKERS.length}</small></button><button class="btn gh" data-gi="facts" data-t="0">Curiosidades<small>${found()} de ${NF}</small></button></div>
     ${THEMES.map((t, i) => { const a = i * STEPS + 1, on = open(a); return `<section class="gi-tm ${on ? '' : 'lk'}" style="--g1:${t.bg[0]};--g2:${t.bg[1]};--g3:${t.bg[2]}"><div class="gi-ti"><span aria-hidden="true">${[0, 5, 2].map(o => pic(i, o)).join('')}</span><b>${t.name}</b>${on ? '' : ic('lock', 18)}</div><div class="gi-nd">${[0, 1, 2, 3, 4].map(k => { const m = a + k; return `<button data-gi="play" data-n="${m}" ${open(m) ? '' : 'disabled'} class="${m === n && !all ? 'now' : ''}" aria-label="${t.name}, fase ${k + 1}${done(m) ? `, ${S.st[m]} de 3 estrelas` : open(m) ? '' : ', fechada'}"><b>${k + 1}</b><i>${done(m) ? [0, 1, 2].map(q => star(q < S.st[m])).join('') : ''}</i></button>`; }).join('')}</div></section>`; }).join('')}`, 'map');
@@ -476,16 +522,16 @@ function home(at) {
   const was = sOf; letter(); if (!R0) build(); load(); const b = $('#giSom'); if (b) { b.innerHTML = ic(somOn() ? 'sound' : 'mute', 22); b.setAttribute('aria-label', somOn() ? 'Desligar o som do jogo' : 'Ligar o som do jogo'); b.setAttribute('aria-pressed', somOn()); }
   if (was !== sOf) state = 'off';
   if (at !== 'fase' && K.leave) { map(); if (at === 'figs') figs(); } else if (state === 'off' && ($('#giV').hidden || inMap)) { if (K.leave) K.leave(); else map(); } else if (inMap) keep();
-  fit(); run();
+  fit(); run(); alive();
 }
 function stop() { if (drag) reels[drag.c].p = 3; drag = null; }
 window.M_GIRO_ON = () => K.cur() === 'giro' && state !== 'off'; // não atualizar o app no meio da fase
 // Figurinha no chat: a mensagem vai como texto ("Figurinha: Oi!"), e o app troca pelo desenho
-const PRE = 'Figurinha: ', byText = t => (t && t.startsWith(PRE) ? STICKERS.find(f => f.name === t.slice(PRE.length).trim()) : null);
+const PRE = 'Figurinha: ', byText = t => (t && t.startsWith(PRE) ? STICKERS.find(f => f.name === (DATA.WAS[t.slice(PRE.length).trim()] || t.slice(PRE.length).trim())) : null);
 const chat = t => { const f = byText(t); return f ? figH(f) : ''; };
 // Publicação: a figurinha é a última linha do texto
 const tail = t => { const i = String(t || '').lastIndexOf('\n') + 1, f = byText(String(t || '').slice(i)); return f ? { text: t.slice(0, i).trimEnd(), fig: figH(f), name: f.name } : { text: t, fig: '' }; };
 // post = escolher para a publicação; sem post = enviar na conversa
 const panel = post => { load(); return `<h3>Figurinhas</h3>${S.fig.length ? `<div class="gi-gr">${STICKERS.filter(f => own(f.name)).map(f => `<button data-a="${post ? 'nvFigS' : 'figSend'}" data-v="${esc(PRE + f.name)}" aria-label="${post ? 'Escolher' : 'Enviar'} ${esc(f.name)}">${figH(f)}</button>`).join('')}</div>` : `<div class="gi-0">${figS(STICKERS[0])}<p>Você ainda não tem figurinhas. Ganhe jogando o Giro Vital.</p></div>`}<a class="btn ${S.fig.length ? 'gh ' : ''}w" href="#giro${S.fig.length ? '/figs' : ''}" data-a="figGo">${S.fig.length ? 'Ver a coleção e salvar' : 'Jogar agora'}</a>`; };
-return { entry, home, stop, chat, panel, tail, line: n => PRE + n, reset() { stop(); run_++; state = 'off'; popW = fest = null; S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'hot'); hide(); } $('#giE').innerHTML = ''; } };
+return { entry, home, stop, chat, panel, tail, line: n => PRE + n, reset() { stop(); run_++; state = 'off'; popW = fest = null; S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'gi-hot'); hide(); } $('#giE').innerHTML = ''; } };
 };

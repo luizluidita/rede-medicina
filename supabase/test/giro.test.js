@@ -3,7 +3,7 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('node:fs'), path = require('node:path');
 const G = require('../../giro.js'), { THEMES, STICKERS, PHOTOS } = G.DATA, W = G.WILD;
 
-test('linhas: 3 iguais no meio, em cima, embaixo e nas diagonais; a Capi vale por qualquer peça', () => {
+test('linhas: 3 iguais no meio, em cima, embaixo e nas diagonais; a Boneca vale por qualquer peça', () => {
   const b = (a, c, d) => [[9, ...a, 9], [8, ...c, 8], [7, ...d, 7]];
   assert.equal(G.lines(b([0, 1, 2], [3, 1, 4], [5, 1, 0])).length, 1);
   assert.deepEqual(G.lines(b([0, 1, 2], [3, 0, 4], [5, 1, 0]))[0].cells, [1, 2, 3]);
@@ -30,7 +30,7 @@ test('difícil sem ser impossível: a maioria dos giros não dá nada, o começo
   const a = rate(1), z = rate(G.TOTAL), z2 = rate(G.TOTAL, 2); assert.ok(a > .55 && a < .78, 'fase 1: ' + a); assert.ok(z > .05 && z < .2, 'última: ' + z); assert.ok(z2 > .09, 'última com 2 giros a mais: ' + z2);
   assert.equal(last.th, THEMES.length - 1); assert.ok(last.time >= 7); assert.deepEqual([3, 1, 0].map(G.stars), [3, 2, 1]);
 });
-test('Festa da Capi sempre fecha linha e a tela final é a soma das rodadas', () => {
+test('Festa da Boneca sempre fecha linha e a tela final é a soma das rodadas', () => {
   for (let i = 0; i < 2000; i++) { const f = G.party(i % 6), hit = f.steps.flat(); assert.ok(f.ls.length && f.pts >= 1 && f.pts <= 5); assert.equal(new Set(hit).size, hit.length); assert.equal(hit.length, f.g.filter(x => x != null).length); }
 });
 test('conteúdo: 4 temas de 6 peças, 4 curiosidades curtas cada, sem repetir; figurinhas e fotos existem', () => {
@@ -38,4 +38,10 @@ test('conteúdo: 4 temas de 6 peças, 4 curiosidades curtas cada, sem repetir; f
   for (const t of THEMES) { assert.equal(t.pieces.length, 6); assert.equal(t.art.length, 6); assert.equal(t.facts.length, 6); for (const f of t.facts.flat()) { assert.ok(f[0].length <= 30, f[0]); assert.ok(f[1].length <= 125, f[1]); assert.ok(!heads.has(f[0]), f[0]); heads.add(f[0]); } }
   assert.equal(heads.size, 96); assert.equal(new Set(STICKERS.map(s => s.name)).size, STICKERS.length); assert.deepEqual(STICKERS.map(s => s.own).filter(x => x !== undefined), [0, 1, 2, 3, 'fim']);
   for (const p of PHOTOS) assert.ok(fs.existsSync(path.join(__dirname, '../../giro', p[0] + '.webp')), p[0]);
+});
+
+test('figurinhas: 18 nomes diferentes, desenho sem erro e nome antigo ainda reconhecido', () => {
+  const { STICKERS, WAS } = require('../../giro-dados.js'), n = STICKERS.map(f => f.name);
+  assert.equal(new Set(n).size, 18); for (const f of STICKERS) assert.doesNotMatch(f.art, /undefined|NaN|\[object/, f.name);
+  assert.equal(WAS['Capi cientista'], 'Doutora cientista'); for (const k in WAS) { assert.ok(n.includes(WAS[k])); assert.ok(!n.includes(k)); }
 });

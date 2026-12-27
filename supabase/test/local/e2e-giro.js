@@ -5,7 +5,7 @@ const assert = require('node:assert'), fs = require('node:fs'), path = require('
 const URL = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[2] || '/tmp/shots-giro', errors = [];
 (async () => {
   fs.mkdirSync(OUT, { recursive: true }); const b = await chromium.launch(), tall = process.argv[4] === 'tall';
-  const c = await b.newContext({ viewport: tall ? { width: 412, height: 915 } : { width: 360, height: 694 }, serviceWorkers: 'block', hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: process.argv[3] || 'light' }), p = await c.newPage(); p.setDefaultTimeout(9000);
+  const c = await b.newContext({ viewport: tall ? { width: 412, height: 915 } : { width: 360, height: 694 }, serviceWorkers: 'block', hasTouch: true, isMobile: true, deviceScaleFactor: +process.env.DPR || 2, colorScheme: process.argv[3] || 'light' }), p = await c.newPage(); p.setDefaultTimeout(9000);
   p.on('pageerror', e => errors.push(e.stack)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   // Abre o jogo por dentro, só aqui no teste
   await c.route(/giro\.js/, async r => { const x = await r.fetch(); r.fulfill({ response: x, body: (await x.text()).replace('return { entry, home, stop,', 'window.GT = { get s() { return { state, left, got, combo, mv, cs, target, need: L && L.need, S, used }; }, best: () => solve(cs, 3, target).filter(x => x.n <= mv)[0].d, set(o) { if (o.combo != null) combo = o.combo; if (o.got != null) got = o.got; if (o.left != null) left = o.left; if (o.Tl != null) Tl = o.Tl; hud(); }, prize: award, start }; return { entry, home, stop,') }); });

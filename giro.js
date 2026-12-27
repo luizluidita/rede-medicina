@@ -122,17 +122,17 @@ const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = Ma
 const RAW = {};
 async function sprites(th) {
   const key = `${th}|${CW}|${CH}|${D}`; if (spOf === key && SP) return;
-  if (!RAW[th]) RAW[th] = await Promise.all([...THEMES[th].art.map(a => img(svg(a, '-6 -10 112 118', 'width="336" height="354"'))), img(svg(DATA.WILD, '-6 -6 112 112', 'width="354" height="354"'))]);
+  if (!RAW[th]) RAW[th] = await Promise.all([...THEMES[th].art.map(a => img(svg(a, '-6 -10 112 118', 'width="672" height="708"'))), img(svg(DATA.WILD, '-6 -6 112 112', 'width="708" height="708"'))]);
   const w = CW * D, h = CH * D, [t1, t2] = THEMES[th].tile, s = Math.min(h * 1.0, w * .92);
   const tile = RAW[th].map((im, i) => { const c = cvs(w, h), g = c.getContext('2d'), G = g.createLinearGradient(0, 0, 0, h); if (i === WILD) { G.addColorStop(0, '#fff3b0'); G.addColorStop(1, '#ffc84a'); } else { G.addColorStop(0, t1); G.addColorStop(1, t2); } g.fillStyle = G; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(0, 0, w, h * .022); g.fillStyle = 'rgba(40,10,60,.22)'; g.fillRect(0, h * .978, w, h * .022); g.drawImage(im, (w - s * .95) / 2, (h - s) / 2, s * .95, s); return c; });
-  const blur = RAW[th].map((im, i) => { const c = cvs(w, h), g = c.getContext('2d'); g.fillStyle = i === WILD ? '#ffdc7a' : t2; g.fillRect(0, 0, w, h); g.globalAlpha = .17; for (let k = -4; k <= 4; k++) g.drawImage(im, (w - s * .95) / 2, (h - s) / 2 + k * h * .1, s * .95, s); return c; });
+  const blur = RAW[th].map((im, i) => { const c = cvs(w / 2, h / 2), g = c.getContext('2d'); g.scale(.5, .5); g.fillStyle = i === WILD ? '#ffdc7a' : t2; g.fillRect(0, 0, w, h); g.globalAlpha = .17; for (let k = -4; k <= 4; k++) g.drawImage(im, (w - s * .95) / 2, (h - s) / 2 + k * h * .1, s * .95, s); return c; });
   const Z = Math.ceil(h * 1.3), solo = RAW[th].map(im => { const c = cvs(Z, Z); c.getContext('2d').drawImage(im, Z * .025, 0, Z * .95, Z); return c; });
   const edge = solo.map(o => { const c = cvs(Z, Z), g = c.getContext('2d'); g.drawImage(o, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#5b2a7a'; g.fillRect(0, 0, Z, Z); return c; });
   SP = { tile, blur, solo, edge, Z }; spOf = key; dirty = true;
 }
 
 // ---------- Tela ----------
-let R0 = null, cx, fc, W = 0, H = 0, CW = 1, CH = 1, D = 1, RAD = 1, dirty = true, bw = 0, bh = 0, ox = 0, oy = 0;
+let R0 = null, cx, fc, W = 0, H = 0, CW = 1, CH = 1, D = 1, FD = 1, TOP = 4, RAD = 1, dirty = true, bw = 0, bh = 0, ox = 0, oy = 0;
 const STEP = 31 * Math.PI / 180, EDGE = 77 * Math.PI / 180;
 function build() {
   $('#giH').innerHTML = `<div class="gi-bg" id="giBg" aria-hidden="true"><i class="gi-ray"></i><div id="giFl"></div></div>
@@ -151,7 +151,7 @@ function build() {
 }
 function fit() {
   const w = $('#giWn').clientWidth, h = $('#giWn').clientHeight, H0 = $('#giH'); if (w < 40 || h < 40) return;
-  D = Math.min(2, devicePixelRatio || 1); bw = H0.clientWidth; bh = H0.clientHeight; const X = $('#giX'); if (X.width !== Math.round(bw * D) || X.height !== Math.round(bh * D)) { X.width = Math.round(bw * D); X.height = Math.round(bh * D); }
+  D = Math.min(TOP, devicePixelRatio || 1); FD = Math.min(2, D); bw = H0.clientWidth; bh = H0.clientHeight; const X = $('#giX'); if (X.width !== Math.round(bw * FD) || X.height !== Math.round(bh * FD)) { X.width = Math.round(bw * FD); X.height = Math.round(bh * FD); }
   const a = H0.getBoundingClientRect(), b = $('#giWn').getBoundingClientRect(); ox = b.left - a.left; oy = b.top - a.top;
   if (w !== W || h !== H || R0.width !== Math.round(w * D)) { W = w; H = h; R0.width = Math.round(w * D); R0.height = Math.round(h * D); RAD = H / 2 / Math.sin(EDGE); CW = W / 3; CH = RAD * STEP; shade = null; }
   dirty = true; if (L) sprites(L.th).then(run); else run();
@@ -164,10 +164,10 @@ let reels = [0, 1, 2].map(() => ({ arr: [0, 1, 2, 3, 4], p: 2, v: 0 })), popW = 
 const at = (a, i) => a[((i % a.length) + a.length) % a.length];
 const rest = c => { const n = [pick(L.k), pick(L.k)]; return { arr: [n[0], ...[...c].reverse(), n[1]], p: 3, v: 0 }; };
 function drawReel(r, c, w, h) {
-  const x0 = c * w, set = r.v > .012 ? SP.blur : SP.tile, st = r.v > .012 ? 5 : 2, cy = h / 2, R = RAD * D, sh = SP.tile[0].height, sw = SP.tile[0].width;
+  const x0 = c * w, set = r.v > .012 ? SP.blur : SP.tile, st = r.v > .012 ? Math.ceil(D * 2) : 2, cy = h / 2, R = RAD * D, sh = set[0].height, sw = set[0].width;
   for (let y = 0; y < h; y += st) {
-    const th = Math.asin(clamp((y + st / 2 - cy) / R, -1, 1)), q = r.p - th / STEP + .5, i = Math.floor(q), f = 1 - (q - i), k = .9 + .1 * Math.cos(th);
-    cx.drawImage(set[at(r.arr, i)], 0, clamp(f * sh, 0, sh - 1), sw, 1, x0 + w * (1 - k) / 2, y, w * k, st);
+    const th = Math.asin(clamp((y + st / 2 - cy) / R, -1, 1)), q = r.p - th / STEP + .5, i = Math.floor(q), f = 1 - (q - i), co = Math.cos(th), k = .9 + .1 * co, d = st / (R * co * STEP) * sh;
+    cx.drawImage(set[at(r.arr, i)], 0, clamp(f * sh - d / 2, 0, sh - d), sw, d, x0 + w * (1 - k) / 2, y, w * k, st);
   }
 }
 function drawShade(w, h) {
@@ -210,7 +210,7 @@ const CONF = ['#ffd23e', '#ff5fa9', '#4be3c1', '#8b6bff', '#5bb8ff', '#ffffff'];
 function sparks(x, y, n, pow = 1) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, v = (90 + Math.random() * 260) * pow; fx({ k: i % 3 ? 'bit' : 'star', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, a, w: 5 + Math.random() * 7, c: CONF[i % 6], d: 600 + Math.random() * 500 }); } fx({ k: 'ring', x, y, r: 90 * pow, c: '#ffe680', d: 420 }); }
 function rain(n = 110) { for (let i = 0; i < n; i++) fx({ k: 'bit', x: bw * (i % 2 ? -.02 : 1.02), y: bh * .72, vx: (i % 2 ? 1 : -1) * (40 + Math.random() * 430), vy: -(330 + Math.random() * 520), a: Math.random() * 6, w: 8 + Math.random() * 8, c: CONF[i % 6], d: 1700 + Math.random() * 900 }); }
 function paintFx(now) {
-  fc.setTransform(D, 0, 0, D, 0, 0); fc.clearRect(0, 0, bw, bh); parts = parts.filter(p => now < p.t0 + p.d);
+  fc.setTransform(FD, 0, 0, FD, 0, 0); fc.clearRect(0, 0, bw, bh); parts = parts.filter(p => now < p.t0 + p.d);
   for (const p of parts) {
     const u = (now - p.t0) / p.d, s = (now - p.t0) / 1000; if (u < 0) continue; fc.globalAlpha = Math.min(1, (1 - u) * 2.2); fc.fillStyle = fc.strokeStyle = p.c;
     if (p.k === 'ring') { fc.lineWidth = 12 * (1 - u); fc.beginPath(); fc.arc(p.x, p.y, p.r * (1 - (1 - u) ** 3), 0, 7); fc.stroke(); continue; }
@@ -223,9 +223,13 @@ function paintFx(now) {
 // ---------- Relógio: um só laço, que para quando não há nada mexendo ----------
 let raf = 0, last = 0, hadFx = false; const moves = new Set();
 function run() { if (!raf && K.cur() === 'giro') { last = performance.now(); raf = requestAnimationFrame(loop); } }
+// Celular que não acompanha: baixa a nitidez um degrau por giro, em vez de travar
+let slow = 0, seen = 0, lower = false;
+function pace(ms) { seen++; if (ms > 24) slow++; if (seen < 50) return; if (slow > 25 && D > 2) { TOP = Math.ceil(D) - 1; lower = true; } seen = slow = 0; }
 function loop(now) {
-  raf = 0; const dt = Math.min(60, now - last); last = now; for (const m of [...moves]) m(now, dt);
+  raf = 0; const raw = now - last, dt = Math.min(60, raw); if (state === 'spin' && moves.size) pace(raw); last = now; for (const m of [...moves]) m(now, dt);
   if (state === 'pick') clock(dt); if (moves.size || popW || fest) dirty = true; if (dirty) paint(now);
+  if (lower && !moves.size) { lower = false; fit(); }
   if (parts.length || hadFx) { hadFx = parts.length > 0; paintFx(now); }
   if (moves.size || popW || fest || parts.length || hadFx || state === 'pick') run();
 }
@@ -345,11 +349,12 @@ const PZ = [['fig', 'Figurinha', '#ff4f9a'], ['tips', '2 dicas', '#ffb31f'], ['p
 const PI = { fig: () => figS(STICKERS[0]), tips: () => `<svg viewBox="0 0 100 100"><path d="M50 6C28 6 16 22 16 40 16 56 28 62 32 74H68C72 62 84 56 84 40 84 22 72 6 50 6Z" fill="url(#gr-gold)" stroke="#2a1440" stroke-width="4"/><path d="M34 74H66V86Q66 94 50 94T34 86Z" fill="url(#gl-sil)" stroke="#2a1440" stroke-width="4"/><path d="M40 44L50 54 60 44M50 54V72" fill="none" stroke="#c56a00" stroke-width="5"/></svg>`, photo: () => `<svg viewBox="0 0 100 100"><g transform="rotate(-7 50 50)"><rect x="12" y="8" width="76" height="86" rx="6" fill="#fffef6" stroke="#2a1440" stroke-width="4"/><rect x="20" y="16" width="60" height="56" fill="url(#gl-sky)" stroke="#2a1440" stroke-width="3"/><circle cx="50" cy="38" r="11" fill="url(#gr-brown)"/><path d="M28 72Q32 52 50 52T72 72Z" fill="url(#gl-ink)"/></g></svg>`, spin: () => `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="url(#gr-red)" stroke="#2a1440" stroke-width="4"/><path d="M30 50H54M42 38V62M62 40Q74 36 74 46 74 54 60 64H76" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>`, time: () => `<svg viewBox="0 0 100 100"><path d="M42 4H58V16H42Z" fill="url(#gl-sil)" stroke="#2a1440" stroke-width="4"/><circle cx="50" cy="56" r="38" fill="url(#gr-blue)" stroke="#2a1440" stroke-width="4"/><circle cx="50" cy="56" r="27" fill="#fff"/><path d="M50 38V56L62 64" fill="none" stroke="#2a1440" stroke-width="6" stroke-linecap="round"/></svg>`, party: () => `<svg viewBox="0 0 100 100"><use href="#gipw"/></svg>` };
 let wh = null;
 async function wheel() {
-  const me = run_, N = PZ.length, Z = 640, c = cvs(Z, Z), g = c.getContext('2d'), A = Math.PI * 2 / N;
+  const me = run_, N = PZ.length, Z = 640, q = Math.min(2, Math.max(1, D * .56)), c = cvs(Z * q, Z * q), g = c.getContext('2d'), A = Math.PI * 2 / N;
   show(`<h2>Roleta da Capi</h2><div class="gi-wp"><div class="gi-wt"><i class="gi-we"></i><div id="giWh"></div><i class="gi-wc">${pic(0, WILD)}</i></div><svg id="giPn" viewBox="0 -14 60 90" aria-hidden="true"><path d="M30 72L6 26A26 26 0 1 1 54 26Z" fill="url(#gl-red)" stroke="#2a1440" stroke-width="4" stroke-linejoin="round"/><circle cx="30" cy="24" r="9" fill="url(#gr-gold)" stroke="#2a1440" stroke-width="3"/></svg></div><p id="giWs">Toque no botão ou empurre a roleta com o dedo.</p><button class="btn w" data-gi="roll" id="giRl" disabled>Girar</button>`, 'whl');
-  const ims = {}; for (const k of Object.keys(PI)) { const s = PI[k]().replace(/class="[^"]*" /, ''); ims[k] = await img(k === 'party' ? svg(DATA.WILD, '0 0 100 100', 'width="180" height="180"') : s.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" ').replace('>', '>' + DATA.DEFS)); }
-  if (me !== run_ || !$('#giWh')) return; g.translate(Z / 2, Z / 2);
-  PZ.forEach(([k, t, col], i) => { g.save(); g.rotate(i * A - Math.PI / 2); g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 306, -A / 2, A / 2); g.closePath(); const G = g.createRadialGradient(0, 0, 60, 0, 0, 306); G.addColorStop(0, '#fff'); G.addColorStop(.16, col); G.addColorStop(1, col); g.fillStyle = G; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke(); g.rotate(Math.PI / 2); g.drawImage(ims[k], -44, -224, 88, 88); g.fillStyle = '#fff'; g.strokeStyle = 'rgba(42,20,64,.75)'; g.lineWidth = 8; g.lineJoin = 'round'; g.textAlign = 'center'; g.font = '800 31px Inter,system-ui,sans-serif'; g.strokeText(t, 0, -246); g.fillText(t, 0, -246); g.restore(); });
+  const ims = {}; for (const k of Object.keys(PI)) { const s = PI[k]().replace(/class="[^"]*" /, ''); ims[k] = await img(k === 'party' ? svg(DATA.WILD, '0 0 100 100', 'width="360" height="360"') : s.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" ').replace('>', '>' + DATA.DEFS)); }
+  await Promise.race([document.fonts.load('600 32px Fredoka'), wait(800)]).catch(() => {});
+  if (me !== run_ || !$('#giWh')) return; g.scale(q, q); g.translate(Z / 2, Z / 2);
+  PZ.forEach(([k, t, col], i) => { g.save(); g.rotate(i * A - Math.PI / 2); g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 306, -A / 2, A / 2); g.closePath(); const G = g.createRadialGradient(0, 0, 60, 0, 0, 306); G.addColorStop(0, '#fff'); G.addColorStop(.16, col); G.addColorStop(1, col); g.fillStyle = G; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke(); g.rotate(Math.PI / 2); g.drawImage(ims[k], -44, -224, 88, 88); g.fillStyle = '#fff'; g.strokeStyle = 'rgba(42,20,64,.75)'; g.lineWidth = 8; g.lineJoin = 'round'; g.textAlign = 'center'; g.font = '600 32px Fredoka,Inter,system-ui,sans-serif'; g.strokeText(t, 0, -246); g.fillText(t, 0, -246); g.restore(); });
   g.strokeStyle = '#ffbe26'; g.lineWidth = 16; g.beginPath(); g.arc(0, 0, 310, 0, 7); g.stroke(); for (let i = 0; i < N * 2; i++) { const a = i * A / 2 + A / 2 - Math.PI / 2; g.fillStyle = i % 2 ? '#fff' : '#fff6c4'; g.beginPath(); g.arc(Math.cos(a) * 310, Math.sin(a) * 310, 6.500, 0, 7); g.fill(); }
   const w = $('#giWh'); w.append(c); wh = { a: 0, el: w, done: false, y: null }; $('#giRl').disabled = false; $('#giRl').focus({ preventScroll: true });
   const ang = e => { const r = w.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2); };
@@ -405,9 +410,10 @@ document.addEventListener('click', e => {
 });
 
 // ---------- Ligação com o app ----------
-function entry() { load(); const n = next(); $('#giE').innerHTML = `<a class="gi-e" href="#giro"><i aria-hidden="true">${pic(0, 0)}${pic(0, WILD)}${pic(3, 4)}</i><span><b>Giro Vital</b><small>${done(1) ? `${THEMES[phase(n).th].name}, fase ${phase(n).st + 1}` : 'Gire e alinhe 3 iguais'}</small></span><em>Jogar</em></a>`; }
+function letter() { if ($('#giF')) return; const l = document.createElement('link'); l.id = 'giF'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap'; document.head.append(l); }
+function entry() { letter(); load(); const n = next(); $('#giE').innerHTML = `<a class="gi-e" href="#giro"><i aria-hidden="true">${pic(0, 0)}${pic(0, WILD)}${pic(3, 4)}</i><span><b>Giro Vital</b><small>${done(1) ? `${THEMES[phase(n).th].name}, fase ${phase(n).st + 1}` : 'Gire e alinhe 3 iguais'}</small></span><em>Jogar</em></a>`; }
 function home() {
-  const was = sOf; if (!R0) build(); load(); const b = $('#giSom'); if (b) { b.innerHTML = ic(somOn() ? 'sound' : 'mute', 22); b.setAttribute('aria-label', somOn() ? 'Desligar o som do jogo' : 'Ligar o som do jogo'); b.setAttribute('aria-pressed', somOn()); }
+  const was = sOf; letter(); if (!R0) build(); load(); const b = $('#giSom'); if (b) { b.innerHTML = ic(somOn() ? 'sound' : 'mute', 22); b.setAttribute('aria-label', somOn() ? 'Desligar o som do jogo' : 'Ligar o som do jogo'); b.setAttribute('aria-pressed', somOn()); }
   if (state === 'off' && $('#giV').hidden || was !== sOf) map(); fit(); run();
 }
 function stop() { if (drag) reels[drag.c].p = 3; drag = null; }

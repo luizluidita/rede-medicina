@@ -12,13 +12,13 @@
 .gi-ray{position:absolute;left:50%;top:36%;width:1100px;height:1100px;margin:-550px;border-radius:50%;opacity:.17;background:repeating-conic-gradient(#fff 0 8deg,transparent 8deg 22.5deg);-webkit-mask:radial-gradient(circle,#000 8%,transparent 62%);mask:radial-gradient(circle,#000 8%,transparent 62%);animation:giSpin 80s linear infinite}
 @keyframes giSpin{to{transform:rotate(360deg)}}
 #giFl i{position:absolute;opacity:.24;animation:giFloat 12s ease-in-out infinite alternate}#giFl svg{display:block;width:var(--z);height:var(--z)}
-@keyframes giFloat{from{transform:perspective(400px) translateY(-14px) rotateY(-50deg) rotate(-12deg)}to{transform:perspective(400px) translateY(26px) rotateY(50deg) rotate(14deg)}}
+@keyframes giFloat{from{transform:translateY(-14px) scaleX(.64) rotate(-12deg)}50%{transform:translateY(6px) scaleX(1)}to{transform:translateY(26px) scaleX(.64) rotate(14deg)}}
 #s-giro.fest .gi-bg{background:radial-gradient(120% 70% at 50% 34%,#ff7ad9,#8a1fd0 48%,#1d0852)}.fest .gi-ray{opacity:.42;animation-duration:9s}
 
 .gi-hud{flex:none;display:flex;gap:12px;align-items:center;padding:4px 14px;border-radius:99px;background:rgba(20,6,40,.62)}.gi-hud>small{flex:none;font-size:14px;font-weight:600;display:flex;align-items:center;gap:4px}.gi-hud>small svg{width:26px;height:27px}
 #giT small{display:block;font:500 14px/1.2 Inter,system-ui,sans-serif;opacity:.92}
 .gi-br{position:relative;flex:1;height:20px;border-radius:99px;background:rgba(255,255,255,.2);overflow:hidden;text-align:center}.gi-br i{position:absolute;inset:0 auto 0 0;width:0;border-radius:99px;background:linear-gradient(#ffe98a,#ffb31f 55%,#e07a00);transition:width .5s cubic-bezier(.3,1.4,.5,1)}.gi-br span{position:relative;font-size:13px;font-weight:800;line-height:20px;text-shadow:0 0 3px #2a1440,0 0 3px #2a1440,0 1px 2px #2a1440}
-.gi-sp{flex:none;display:flex;align-items:baseline;gap:5px}.gi-sp b{font:600 25px/1.1 Fraunces,Georgia,serif}.gi-sp small{font-size:14px}
+.gi-sp{flex:none;display:flex;align-items:baseline;gap:5px}.gi-sp b{font:600 25px/1.1 var(--gf)}.gi-sp small{font-size:14px}
 
 .gi-mc{flex:1;min-height:0;display:flex;flex-direction:column}
 .gi-top{flex:none;display:flex;align-items:flex-end;height:76px;padding:0 6px 0 12px;gap:4px;margin-bottom:-12px}
@@ -46,7 +46,7 @@
 .gi-go{position:relative;width:92px;height:92px;border:0;border-radius:50%;color:#fff;font-size:22px;font-weight:800;background:radial-gradient(circle at 38% 24%,#ffc4e4,#ff4fa3 42%,#a80f62);box-shadow:0 6px 0 #5e0536,0 12px 20px rgba(10,0,30,.45),inset 0 -6px 12px rgba(90,0,50,.45)}
 .gi-go svg{position:absolute;inset:-5px;transform:rotate(-90deg);fill:none;stroke:rgba(255,255,255,.35);stroke-width:7}#giRg{stroke:#fff;stroke-linecap:round;stroke-dashoffset:0}
 [data-st=idle] .gi-go{animation:giBeat 1.100s infinite ease-in-out}@keyframes giBeat{50%{transform:scale(1.060)}}.gi-go:active{transform:translateY(5px)!important;box-shadow:0 1px 0 #5e0536}
-[data-st=pick] .gi-go{font:600 38px/1 Fraunces,Georgia,serif;background:radial-gradient(circle at 38% 24%,#c9fff0,#12bfa0 46%,#04604f);box-shadow:0 6px 0 #033d33,0 12px 20px rgba(10,0,30,.45)}#giRg{opacity:0}[data-st=pick] #giRg{opacity:1}
+[data-st=pick] .gi-go{font:600 38px/1 var(--gf);background:radial-gradient(circle at 38% 24%,#c9fff0,#12bfa0 46%,#04604f);box-shadow:0 6px 0 #033d33,0 12px 20px rgba(10,0,30,.45)}#giRg{opacity:0}[data-st=pick] #giRg{opacity:1}
 .hot .gi-go{background:radial-gradient(circle at 38% 24%,#ffd0c4,#ef2f4b 46%,#7d0a28)!important;box-shadow:0 6px 0 #4a0418,0 0 26px #ff6a5c!important;animation:giBeat .5s infinite}
 [data-st=spin] .gi-go,[data-st=show] .gi-go,[data-st=push] .gi-go,[data-st=party] .gi-go{filter:saturate(.55) brightness(.86)}
 .gi-hp{border:0;color:#fff;background:rgba(20,6,40,.62);border-radius:18px;min-height:52px;padding:6px 12px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600}.gi-hp b{min-width:24px;text-align:center;background:#ffd23e;color:#24163c;border-radius:9px;font-size:15px;padding:1px 6px}.gi-hp:disabled{opacity:.62}
@@ -65,11 +65,12 @@
 .gi-big svg{width:132px;height:132px;animation:giPrize 1s cubic-bezier(.2,1.500,.4,1)}@keyframes giPrize{from{transform:perspective(500px) rotateY(400deg) scale(.1)}}
 .gi-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.gi-2 .btn{display:grid;justify-items:center;gap:0;line-height:1.2;padding:6px 8px}.gi-2 small{font-size:13px;font-weight:500;color:var(--mut)}
 
-.gi-wp{position:relative;width:min(100%,292px,46vh);margin:26px auto 14px;aspect-ratio:1;perspective:700px}
-.gi-wt{position:absolute;inset:0;transform:rotateX(24deg);transform-style:preserve-3d;filter:drop-shadow(0 16px 12px rgba(20,4,40,.4))}
-.gi-we{position:absolute;inset:0;border-radius:50%;background:#9c4703;box-shadow:0 4px 0 #8a3d03,0 8px 0 #7b3402,0 12px 0 #6a2b02,0 16px 0 #571f01}
+.gi-wp{position:relative;width:min(100%,292px,46vh);margin:26px auto 14px;aspect-ratio:1}
+/* achatada em 2D: com perspectiva o navegador amplia a roleta e ela embaça */
+.gi-wt{position:absolute;inset:0;transform:scaleY(.92)}
+.gi-we{position:absolute;inset:0;border-radius:50%;background:#9c4703;box-shadow:0 4px 0 #8a3d03,0 8px 0 #7b3402,0 12px 0 #6a2b02,0 16px 0 #571f01,0 30px 22px rgba(20,4,40,.4)}
 #giWh{position:absolute;inset:0;border-radius:50%;touch-action:none;cursor:grab;will-change:transform}#giWh canvas{display:block;width:100%;height:100%}
-.gi-wc{position:absolute;left:50%;top:50%;width:26%;aspect-ratio:1;transform:translate(-50%,-50%) translateZ(18px);pointer-events:none}.gi-wc svg{width:100%;height:100%;display:block}
+.gi-wc{position:absolute;left:50%;top:50%;width:26%;aspect-ratio:1;transform:translate(-50%,-52%);pointer-events:none}.gi-wc svg{width:100%;height:100%;display:block}
 #giPn{position:absolute;left:50%;top:-22px;width:44px;height:54px;margin-left:-22px;z-index:2;transform-origin:50% 30%;filter:drop-shadow(0 4px 3px rgba(20,4,40,.4))}
 
 .gi-st{display:inline-grid;justify-items:center;position:relative}.gi-fig{display:block;width:132px;height:132px;overflow:visible}.gi-st b{margin-top:-15px;padding:3px 12px;border-radius:99px;background:#fff;color:#24163c;border:2.500px solid #24163c;font:800 14px/1.2 Inter,system-ui,sans-serif;white-space:nowrap;z-index:1}
@@ -86,3 +87,7 @@
 @media(max-height:660px){.gi-top{height:62px}#giCa{width:76px;height:68px}.gi-cd{height:108px}.gi-ct{height:80px}.gi-go{width:82px;height:82px}.gi-ar{height:40px}}
 @media(prefers-reduced-motion:reduce){#s-giro *{animation-duration:.01s!important;animation-iteration-count:1!important}}
 .gi-ar [data-gi=down] svg{transform:rotate(180deg)}
+
+/* Letra do jogo: trocar aqui e no link em giro.js */
+#s-giro,#giE{--gf:Fredoka,Inter,system-ui,sans-serif}
+#s-giro h2,#s-giro h3,#s-giro .btn,#giE h2,#giE h3,.gi-sy,.gi-go,.gi-hp,.gi-hud>small,.gi-br b,.gi-cd b{font-family:var(--gf);letter-spacing:.005em}.gi-tm b,.gi-tm button{font-family:var(--gf)}#s-giro h2,.gi-sy,.gi-go,#s-giro .btn{font-weight:600}

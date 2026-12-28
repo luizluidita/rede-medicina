@@ -72,7 +72,7 @@ if (typeof module !== 'undefined') module.exports = GIRO;
 
 if (typeof window !== 'undefined') window.M_GIRO = K => {
 const { $, esc, ic } = K, { DATA, WILD, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, deal, bigAt, grown, fall, stars, health, total, site, party, pick, rnd } = GIRO, { THEMES, ASK, STICKERS, PHOTOS, PATIENTS, HOSP, patient, hospital, svg } = DATA;
-const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const MQ = matchMedia('(prefers-reduced-motion:reduce)'), calm = () => MQ.matches;
 const wait = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), num = n => n.toLocaleString('pt-BR');
 const PH = K.photos || (f => `giro/${f}.webp`);
 
@@ -131,18 +131,18 @@ function vibFlip() { try { localStorage.setItem('m_vib', vibOn() ? '0' : '1'); }
 // ---------- O que fica guardado neste aparelho ----------
 // st = estrelas de cada fase, seen = vezes que cada curiosidade apareceu, ph = fotos, fig = figurinhas (nomes), tips = dicas, up = ajudas para a próxima fase, day = dia da última roleta, hn = partes prontas do hospital, hd = dia da última parte, hits = acertos
 let S = null, sOf = '';
-// Conta do dono do app (só o resumo do código dela): vem com todas as figurinhas, fotos e ajudas. Não abre fases.
-const OWNER = 6127659579987551;
+// Conta do dono do app (só o resumo do código dela): vem com todas as figurinhas, fotos e ajudas, e com as fases abertas. As estrelas continuam só das fases vencidas.
+const OWNER = 6127659579987551; let boss = false;
 const sum = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of t) { a = Math.imul(a ^ c.charCodeAt(0), 2654435761); b = Math.imul(b ^ c.charCodeAt(0), 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return 4294967296 * (2097151 & b) + (a >>> 0); };
 const gift = () => { S.fig = STICKERS.map(f => f.name); S.ph = PHOTOS.map(p => p[0]); S.tips = Math.max(S.tips, 20); if (!S.gift) { S.gift = 1; S.up = { spin: 1, party: 1 }; } };
 const sKey = () => 'm_giro_' + (K.me() ? K.me().id : '');
-function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } fix(); S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; if (K.me() && sum(String(K.me().id)) === OWNER) gift(); }
+function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } fix(); S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; boss = !!K.me() && sum(String(K.me().id)) === OWNER; if (boss) gift(); }
 // Dado estragado volta ao valor inicial, em vez de travar o jogo
 function fix() { const D0 = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; for (const [k, v] of Object.entries(D0)) if (S[k] == null || typeof S[k] !== typeof v || Array.isArray(S[k]) !== Array.isArray(v)) S[k] = v; if (S.due && !PZ.some(p => p[0] === S.due)) S.due = ''; }
 // Outra aba deste aparelho gravou: usa o que ela guardou, para uma não apagar o progresso da outra
 let stale = false; addEventListener('storage', e => { if (S && e.key === sKey()) { S = null; load(); stale = true; } });
 const save = () => { try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
-const done = n => S.st[n] > 0, next = () => { for (let n = 1; n <= TOTAL; n++) if (!done(n)) return n; return TOTAL; }, open = n => n === 1 || done(n - 1) || done(n);
+const done = n => S.st[n] > 0, next = () => { for (let n = 1; n <= TOTAL; n++) if (!done(n)) return n; return TOTAL; }, open = n => boss || n === 1 || done(n - 1) || done(n);
 const today = () => new Date().toLocaleDateString('sv'), wheelOk = () => S.day !== today();
 const plot = () => site(S.st, S.hn, S.hd, today());
 const found = t => Object.keys(S.seen).filter(k => t == null || k.startsWith(t + '.')).length, NF = THEMES.reduce((a, t) => a + t.facts.flat().length, 0);
@@ -184,8 +184,10 @@ async function sprites(th) {
 // ---------- Tela ----------
 let R0 = null, cx, fc, W = 0, H = 0, CW = 1, CH = 1, D = 1, FD = 1, TOP = 4, RAD = 1, dirty = true, bw = 0, bh = 0, ox = 0, oy = 0;
 const STEP = 31 * Math.PI / 180, EDGE = 77 * Math.PI / 180;
+// Fachos de luz do palco, desenhados uma vez
+const lasers = () => document.querySelectorAll('#giH .gi-lz').forEach(c => { c.width = 95; c.height = 165; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 165); g.addColorStop(0, 'rgba(255,255,255,.42)'); g.addColorStop(.92, 'rgba(255,255,255,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(41.8, 0); x.lineTo(53.2, 0); x.lineTo(95, 165); x.lineTo(0, 165); x.fill(); });
 function build() {
-  $('#giH').innerHTML = `<div class="gi-bg" id="giBg" aria-hidden="true"><i class="gi-ray"></i><i class="gi-spd"></i><div id="giFl"></div><i class="gi-lz a"></i><i class="gi-lz b"></i><i class="gi-flr"></i></div>
+  $('#giH').innerHTML = `<div class="gi-bg" id="giBg" aria-hidden="true"><canvas class="gi-ray"></canvas><canvas class="gi-spd"></canvas><div id="giFl"></div><canvas class="gi-lz a"></canvas><canvas class="gi-lz b"></canvas><i class="gi-flr"></i></div>
   <section class="gi-hud"><small id="giG"></small><div class="gi-sp"><b id="giL"></b><small id="giL2"></small></div><div class="gi-br" id="giBr"><svg class="gi-ecg" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path id="giEc"/></svg><i></i><span id="giP"></span></div><div class="gi-pa" id="giPa" role="img"></div></section>
   <div class="gi-mc" id="giMc"><div class="gi-top"><div id="giCa" aria-hidden="true"></div><div class="gi-sy" id="giSy" aria-live="polite"></div></div>
     <div class="gi-pv"><div class="gi-bx" id="giBx"><div class="gi-lt" id="giLt" aria-hidden="true"></div>
@@ -195,7 +197,8 @@ function build() {
   <div class="gi-ct"><button class="gi-hp" data-gi="tip" id="giTp" aria-label="Usar uma dica"></button><button class="gi-go" data-gi="go" id="giGo"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle id="giRg" cx="60" cy="60" r="54" pathLength="100" stroke-dasharray="100 200"/></svg><span id="giGt">Girar</span></button><div class="gi-pt" id="giPt"></div></div>
   <canvas id="giX" aria-hidden="true"></canvas><div class="gi-ov" id="giV" role="dialog" aria-modal="true" aria-label="Giro Vital" hidden></div>`;
   R0 = $('#giC'); cx = R0.getContext('2d'); fc = $('#giX').getContext('2d');
-  $('#giLt').innerHTML = Array.from({ length: 26 }, (_, i) => { const p = i / 26 * 4, s = Math.floor(p), f = (p - s) * 100; return `<i style="${s === 0 ? `left:${f}%;top:0` : s === 1 ? `left:100%;top:${f}%` : s === 2 ? `left:${100 - f}%;top:100%` : `left:0;top:${100 - f}%`};animation-delay:${(i % 3) * -.4}s"></i>`; }).join('');
+  const lamp = i => { const p = i / 26 * 4, s = Math.floor(p), f = (p - s) * 100; return `<i style="${s === 0 ? `left:${f}%;top:0` : s === 1 ? `left:100%;top:${f}%` : s === 2 ? `left:${100 - f}%;top:100%` : `left:0;top:${100 - f}%`}"></i>`; }; $('#giLt').innerHTML = [0, 1, 2].map(k => `<p>${Array.from({ length: 26 }, (_, i) => (i % 3 === k ? lamp(i) : '')).join('')}</p>`).join('');
+  window.BONECA.rays($('.gi-ray'), 512, 22.5, [[0, 8, 1]], [[0, 1], [.113, 1], [.877, 0], [1, 0]]); window.BONECA.rays($('.gi-spd'), 1024, 11, [[0, .7, .75], [7, 7.4, .5]], [[0, 0], [.368, 0], [.622, 1], [1, 1]]); lasers();
   $('#giSom').insertAdjacentHTML('beforebegin', `<button class="gi-fb" id="giFb" data-gi="figs" type="button">Figurinhas</button>${canVib ? '<button class="ib" id="giVb" data-gi="vib" type="button"></button>' : ''}`);
   R0.addEventListener('pointerdown', grab); new ResizeObserver(fit).observe($('#giWn')); new ResizeObserver(fit).observe($('#giH'));
 }
@@ -215,7 +218,7 @@ let reels = [0, 1, 2].map(() => ({ arr: [0, 1, 2, 3, 4], p: 2, v: 0 })), popW = 
 const at = (a, i) => a[((i % a.length) + a.length) % a.length];
 const rest = c => { const n = [rnd(L.k), rnd(L.k)]; return { arr: [n[0], ...[...c].reverse(), n[1]], p: 3, v: 0 }; };
 function drawReel(r, c, w, h) {
-  const x0 = c * w, set = r.v > .012 ? SP.blur : SP.tile, st = r.v > .012 ? Math.ceil(D * 2) : 2, cy = h / 2, R = RAD * D, sh = set[0].height, sw = set[0].width;
+  const x0 = c * w, set = r.v > .012 ? SP.blur : SP.tile, st = r.v > .012 ? Math.ceil(D * 2) : Math.max(2, Math.round(D)), cy = h / 2, R = RAD * D, sh = set[0].height, sw = set[0].width;
   for (let y = 0; y < h; y += st) {
     const th = Math.asin(clamp((y + st / 2 - cy) / R, -1, 1)), q = r.p - th / STEP + .5, i = Math.floor(q), f = 1 - (q - i), co = Math.cos(th), k = .9 + .1 * co, d = st / (R * co * STEP) * sh;
     cx.drawImage(set[at(r.arr, i)], 0, clamp(f * sh - d / 2, 0, sh - d), sw, d, x0 + w * (1 - k) / 2, y, w * k, st);
@@ -270,10 +273,13 @@ function drawDrops(now) {
     if (y > -CH) cx.drawImage(SP.solo[q.s], CW * (q.c + .5) * D - w / 2, y * D - h / 2, w, h);
   }
 }
+let snap = null;
 function paint(now) {
   if (!SP || !W) return; dirty = false; if (fest) { drawFest(now); if (popW) drawPop(now); return; }
+  // Na comemoração os tambores estão parados: ficam guardados numa imagem, em vez de redesenhados a cada quadro
+  const hold = popW && !drops && !tense && !moves.size, key = hold && reels.map(r => r.p + ':' + r.arr).join('|') + spOf + R0.width + '/' + R0.height; if (hold && snap && snap.key === key) { cx.drawImage(snap, 0, 0); drawFlash(now); drawPop(now); return; }
   cx.fillStyle = '#1a0830'; cx.fillRect(0, 0, R0.width, R0.height); reels.forEach((r, c) => drawReel(r, c, R0.width / 3, R0.height));
-  if (!shade || shade.width !== R0.width || shade.height !== R0.height) shade = drawShade(R0.width, R0.height); if (drops) drawDrops(now); drawRims(); cx.drawImage(shade, 0, 0); drawFlash(now); if (tense) drawTense(now); if (popW) drawPop(now);
+  if (!shade || shade.width !== R0.width || shade.height !== R0.height) shade = drawShade(R0.width, R0.height); if (drops) drawDrops(now); drawRims(); cx.drawImage(shade, 0, 0); if (hold) { if (!snap || snap.width !== R0.width || snap.height !== R0.height) snap = cvs(R0.width, R0.height); snap.key = key; snap.getContext('2d').drawImage(R0, 0, 0); } drawFlash(now); if (tense) drawTense(now); if (popW) drawPop(now);
 }
 
 // ---------- Confete, faíscas e peças que voam ----------
@@ -301,16 +307,17 @@ function paintFx(now) {
 let where = ''; // parte do endereço depois de #giro/
 let inMap = false; // a tela inicial do jogo está aberta
 let raf = 0, last = 0, hadFx = false; const moves = new Set();
-function run() { if (!raf && K.cur() === 'giro') { last = performance.now(); raf = requestAnimationFrame(loop); } }
+let inLoop = false; // dentro do laço, `last` já é a hora deste quadro
+function run() { if (!raf && K.cur() === 'giro') { if (!inLoop) last = performance.now(); raf = requestAnimationFrame(loop); } }
 // Celular que não acompanha: baixa a nitidez um degrau por giro, em vez de travar
 let slow = 0, seen = 0, lower = false;
 function pace(ms) { seen++; if (ms > 24) slow++; if (seen < 50) return; if (slow > 25 && D > 2) { TOP = Math.ceil(D) - 1; lower = true; } seen = slow = 0; }
 function loop(now) {
-  raf = 0; const raw = now - last, dt = Math.min(60, raw); if (state === 'spin' && moves.size) pace(raw); last = now; for (const m of [...moves]) m(now, dt);
+  raf = 0; inLoop = true; const raw = Math.max(0, now - last), dt = Math.min(60, raw); if (state === 'spin' && moves.size) pace(raw); last = now; for (const m of [...moves]) m(now, dt);
   if (state === 'pick') clock(dt); if (moves.size || popW || fest || drops) dirty = true; if (dirty) paint(now);
   if (lower && !moves.size) { lower = false; fit(); }
   if (parts.length || hadFx) { hadFx = parts.length > 0; paintFx(now); }
-  if (moves.size || popW || fest || drops || parts.length || hadFx || state === 'pick') run();
+  if (moves.size || popW || fest || drops || parts.length || hadFx || state === 'pick') run(); inLoop = false;
 }
 // Anima de 0 a 1 em ms; f recebe o andamento
 const anim = (ms, f) => new Promise(ok => { let t0 = 0; const m = (now, dt) => { if (!t0) t0 = now; const u = clamp((now - t0) / ms, 0, 1); f(u, dt); if (u >= 1) { moves.delete(m); dirty = true; ok(); } }; moves.add(m); run(); });
@@ -534,12 +541,12 @@ const steps = () => { const t = THEMES[face], a = face * STEPS + 1, all = done(T
 const plate = () => { const a = face * STEPS + 1, on = open(a), g = [0, 1, 2, 3, 4].reduce((q, k) => q + (S.st[a + k] || 0), 0); return `<h2>${THEMES[face].name}</h2><small>Nível ${face + 1} de ${N4} ${on ? `${star(true)}${g} de 15` : `${ic('lock', 15)}${face ? `Vença ${THEMES[face - 1].name}` : ''}`}</small>`; };
 function stand(n) {
   now_ = n; face = phase(n).th; spot = face;
-  return `<section class="gi-pl" id="giPl" aria-label="Níveis"><i class="gi-lz a"></i><i class="gi-lz b"></i><div class="gi-dk" aria-hidden="true"><i id="giDk"></i></div>${THEMES.map((_, i) => `<div class="gi-di ${open(i * STEPS + 1) ? '' : 'lk'}" data-th="${i}">${DATA.stage(i, pic(i, 3), pic(i, 0))}</div>`).join('')}<div class="gi-gd" aria-hidden="true">${dance('hello')}</div>
+  return `<section class="gi-pl" id="giPl" aria-label="Níveis"><canvas class="gi-lz a"></canvas><canvas class="gi-lz b"></canvas><div class="gi-dk" aria-hidden="true"><i id="giDk"></i></div>${THEMES.map((_, i) => `<div class="gi-di ${open(i * STEPS + 1) ? '' : 'lk'}" data-th="${i}">${DATA.stage(i, pic(i, 3), pic(i, 0))}</div>`).join('')}<div class="gi-gd" aria-hidden="true">${dance('hello')}</div>
     <button class="gi-sd l" data-gi="lvl" data-d="-1" aria-label="Nível anterior">${ic('back', 24)}</button><button class="gi-sd r" data-gi="lvl" data-d="1" aria-label="Próximo nível">${ic('back', 24)}</button></section>
     <div class="gi-pn" id="giPn_" aria-live="polite">${plate()}</div><div class="gi-nd" id="giNd">${steps()}</div>`;
 }
 function lay() {
-  const p = $('#giPl'); if (!p) return; const w = p.clientWidth;
+  const p = $('#giPl'); if (!p) return; const w = p.clientWidth; if (!p.lz) { p.lz = 1; lasers(); }
   for (const e of p.querySelectorAll('.gi-di')) { const a = (+e.dataset.th - spot) * Math.PI * 2 / N4, z = Math.cos(a), k = (z + 1) / 2; e.style.transform = `translate(${(Math.sin(a) * w * .4).toFixed(1)}px,${(-84 * (1 - k)).toFixed(1)}px) scale(${(.34 + .66 * k).toFixed(3)})`; e.style.zIndex = Math.round(k * 10); e.style.setProperty('--dim', (.5 + .5 * k).toFixed(2)); }
   $('#giDk').style.transform = `rotate(${-spot * 360 / N4}deg)`;
 }

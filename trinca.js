@@ -271,7 +271,7 @@ const SND = {
 };
 function beep(k, a) {
   if (!somOn() || K.cur() !== 'trinca' || navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
-  try { if (!AC) audio(new (window.AudioContext || window.webkitAudioContext)()); if (AC.state === 'suspended') AC.resume(); if (k === 'org') orgSom(a); else SND[k](a); } catch { /* sem som */ }
+  try { if (!AC) audio(new (window.AudioContext || window.webkitAudioContext)()); if (AC.state !== 'running') AC.resume(); if (k === 'org') orgSom(a); else SND[k](a); } catch { /* sem som */ }
 }
 const shake = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* sem vibração */ } };
 
@@ -281,8 +281,16 @@ const shake = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch 
 // run = pontos e fases limpas de quem acabou de vencer, que continuam na próxima, game = partida em andamento, para continuar se o celular fechar o app. first (tema inicial, de antes do mapa) some na primeira abertura
 let S = null;
 const sKey = () => 'm_trinca_' + (K.me() ? K.me().id : '');
-function load() { S = { best: 0, far: 0, at: 0, star: {}, seen: {}, st: {}, md: null, day: 0, mi: [0, 0, 0], gift: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(sKey()) || '{}')); } catch { /* sem armazenamento */ } if (S.first != null) { delete S.first; for (let n = 1; n <= S.far; n++) S.star[n] = 1; if (S.game) S.game.lost = 1; } if (!S.at) S.at = S.far + 1; if (S.game && S.game.lost) { S.best = Math.max(S.best, S.game.pts); S.game = null; } if (!S.md) S.md = MEDALS.map(m => grade(m, stat(m[0]))); }
-const save = () => { try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
+const LOADED = () => ({ best: 0, far: 0, at: 0, star: {}, seen: {}, st: {}, md: null, day: 0, mi: [0, 0, 0], gift: 0 });
+const stored = () => { try { const o = JSON.parse(localStorage.getItem(sKey()) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; } };
+// Junta o que outra aba deste aparelho já conquistou: fica sempre o maior, para uma aba não apagar o progresso da outra
+function blend(o) {
+  for (const k of ['best', 'far']) if (o[k] > S[k]) S[k] = o[k]; for (const k of ['star', 'seen', 'st']) if (o[k] && typeof o[k] === 'object') for (const i in o[k]) if (o[k][i] > (S[k][i] || 0)) S[k][i] = o[k][i];
+  if (Array.isArray(o.md) && S.md) o.md.forEach((t, i) => { if (t > (S.md[i] || 0)) S.md[i] = t; });
+}
+addEventListener('storage', e => { if (S && e.key === sKey()) { blend(stored()); if (M) M.wake(); } });
+function load() { S = { ...LOADED(), ...stored() }; for (const [k, v] of Object.entries(LOADED())) if (v != null && (S[k] == null || typeof S[k] !== typeof v || Array.isArray(S[k]) !== Array.isArray(v))) S[k] = v; if (S.md && !Array.isArray(S.md)) S.md = null; if (S.game && !(Array.isArray(S.game.g) && S.game.g.length === N && S.game.g.every(Boolean) && Array.isArray(S.game.tally))) S.game = null; if (S.first != null) { delete S.first; for (let n = 1; n <= S.far; n++) S.star[n] = 1; if (S.game) S.game.lost = 1; } if (!S.at) S.at = S.far + 1; if (S.game && S.game.lost) { S.best = Math.max(S.best, S.game.pts); S.game = null; } if (!S.md) S.md = MEDALS.map(m => grade(m, stat(m[0]))); }
+const save = () => { blend(stored()); try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
 const num = n => n.toLocaleString('pt-BR');
 const today = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
 const stat = k => (k === 'far' || k === 'best' ? S[k] : k === 'card' ? found() : S.st[k] || 0);
@@ -421,7 +429,7 @@ function frame(now) {
     if (e.kick) { e.kick = Math.max(0, e.kick - dt * 3.2); act = true; } if (e.die) act = true; if (e.s || e.c) sp = true;
   }
   paint(now); if (!moving() && waits.length) { const l = waits; waits = []; l.forEach(f => f()); }
-  if (act || parts.length || sel >= 0 || cur >= 0 || hint) raf = requestAnimationFrame(frame); else if (sp && !soft) { if (!spT) spT = setTimeout(() => { spT = 0; if (!raf && B) { last = 0; raf = requestAnimationFrame(frame); } }, 40); }
+  if (act || parts.length || sel >= 0 || cur >= 0) raf = requestAnimationFrame(frame); else if (sp && !soft || hint) { if (!spT) spT = setTimeout(() => { spT = 0; if (!raf && B) { last = 0; raf = requestAnimationFrame(frame); } }, 40); }
 }
 let spT = 0, FN = 'Inter,sans-serif';
 const X = x => OX + (x + .5) * size, Y = y => OY + (y + .5) * size;
@@ -503,12 +511,13 @@ function fly(i, t, n, w = cw) {
 const PRAISE = ['', '', 'Boa!', 'Que reflexo!', 'Espetacular!', 'Lendário!'];
 
 // Guarda a partida a cada jogada. next = fase já vencida: continua na seguinte
-function keep(next) { S.run = next ? { pts, helps, clean } : null; S.game = next ? null : { g, n0, pts, got, left, tally, helps, aid, clean, want, tot, saved, lastBox }; save(); }
+function keep(next) { S.run = next ? { pts, helps, clean } : null; S.game = next ? null : { g: g.map(q => ({ ...q })), n0, pts, got, left, tally: [...tally], // cópia: sair no meio de uma jogada volta para antes dela
+    helps, aid, clean, want, tot, saved, lastBox }; save(); }
 // Partida que não vai continuar: os pontos dela ainda podem ser o recorde
 function drop0() { if (S.game && S.game.pts > S.best) S.best = S.game.pts; S.game = null; }
 function resume() {
   const s = S.game; if (!s) { start(S.at); return; } run++; on = true; news = []; newDay(); ({ n0, pts, helps, clean } = s); aid = s.aid || 0;
-  cw = themeOf(n0); L = phase(n0); ({ got, left, tally, want, tot, saved, lastBox } = s); g = revive(s.g); sel = cur = -1; parts = []; busy = true; hide(); untip(); field(); fit(); pour(); hud(); say(null, lack() + '.');
+  cw = themeOf(n0); L = phase(n0); ({ got, left, tally, want, tot, saved, lastBox } = s); tally = [...tally]; g = revive(s.g); sel = cur = -1; parts = []; busy = true; hide(); untip(); field(); fit(); pour(); hud(); say(null, lack() + '.');
   const me = run; settled().then(() => { if (me !== run) return; if (left <= 0) { ask(); return; } if (!moves(g).length) { g = remix(); place(); } busy = false; tips(); });
 }
 const remix = () => mix(g) || fresh(L.k, g.map(q => (q.x || q.p ? q : null)));
@@ -517,7 +526,7 @@ function start(n) {
   const r = S.run || { pts: 0, helps: 0, clean: 0 }; S.run = null; drop0(); run++; newDay(); on = true; ({ pts, helps, clean } = r); news = []; aid = 0; n0 = S.at = n;
   cw = themeOf(n0); L = phase(n0); got = 0; left = L.moves; tally = Array(6).fill(0); sel = cur = -1; parts = []; hide(); untip(); field();
   g = deal(n0, cw); saved = 0; tot = walls(); want = [0, 1, 2, 3, 4, 5].slice(0, L.k).sort(() => Math.random() - .5).slice(0, 2);
-  const nz = Math.min(4, streak(clean) + S.gift); S.gift = Math.max(0, S.gift - Math.max(0, nz - streak(clean))); save(); arm(g, nz); busy = true; fit(); pour(); hud();
+  const nz = Math.min(4, streak(clean) + S.gift); S.gift = Math.max(0, S.gift - Math.max(0, nz - streak(clean))); arm(g, nz); keep(); busy = true; fit(); pour(); hud();
   const [t, x] = aimOf(); if (S.far) say(L.m === 'pedido' ? want[0] : L.m === 'junte' ? 0 : null, x); else say(null, 'Troque duas peças vizinhas para alinhar 3 iguais. As que balançam mostram uma troca que dá certo.'); intro(t, nz); if (nz) beep('made');
   const me = run; settled().then(() => { if (me === run) { busy = false; keep(); tips(); } });
 }
@@ -559,7 +568,7 @@ async function open(c) {
 // Na primeira vez de cada peça que ajuda, um cartaz mostra o que ela faz
 async function teach([, t, s]) {
   const k = S.tu = S.tu || {}, q = s === 5 ? 1 : s; if (k[q]) return; k[q] = 1; save(); const o = $('#tvR'), me = run;
-  o.hidden = false; o.innerHTML = `<i></i><span class="up">${badge(t, cw, s)}</span><b>${HELP[s][0]}</b><small>${HELP[s][1][0].toUpperCase() + HELP[s][1].slice(1)}.<br>Junte com 2 iguais para usar.</small>`; beep('clue'); await wait(2300); if (me === run) o.hidden = true;
+  o.hidden = false; o.innerHTML = `<i></i><span class="up">${badge(t, cw, s)}</span><b>${HELP[s][0]}</b><small>${HELP[s][1][0].toUpperCase() + HELP[s][1].slice(1)}.<br>${s === 2 ? 'Troque com qualquer peça para usar.' : 'Junte com 2 iguais para usar.'}</small>`; beep('clue'); await wait(2300); if (me === run) o.hidden = true;
 }
 // Paciente que chegou embaixo sai do tabuleiro
 async function leave(ex) {
@@ -584,30 +593,38 @@ async function play(a, b) {
     const tm = explode(r, chain, !zap ? '' : r.dead.size === g.filter(q => !q.x).length ? 'Plantão total!' : chain === 1 && sp ? PAIR['' + g[a].s + g[b].s] || 'Combo!' : HELP[r.fired[0][1]][0] + '!', at);
     if (!zap && chain > 1) { quake(3 + chain * 3); shake(20 + chain * 8); shout(PRAISE[Math.min(chain, 5)], chain > 3); }
     if (r.made.length) { beep('made'); r.made.forEach(([p, , q]) => score(p % W, row(p) - .5, HELP[q][0] + '!', '#fff', true)); }
-    await wait(tm + (zap ? 190 : 150)); if (me !== run) return; const d = drop(g, r.dead, r.made, L.k, r.hits); g = d.g; fall(d.from); await settled(); if (me !== run) return;
+    await wait(tm + (zap ? 190 : 150)); if (me !== run) return; const d = drop(g, r.dead, r.made, L.k, r.hits); g = d.g; hud(); fall(d.from); await settled(); if (me !== run) return;
     if (r.made.length) { await teach(r.made[0]); if (me !== run) return; }
   }
   save(); if (toast) { say(null, toast); beep('star', 2); }
   if (done()) { won(); return; }
   const st = stem(g, L.k); st.forEach(i => { const e = V.get(g[i].id); e.t = g[i].t; e.kick = .8; flash(i, COL(e.t), 1.6); }); if (st.length) wake();
-  const nb = box(g); if (nb >= 0) { const e = V.get(g[nb].id); e.b = 1; e.kick = 1; flash(nb, '#c79dff', 2); }
+  const nb = box(g); if (nb >= 0) { const e = V.get(g[nb].id); e.b = 1; e.kick = 1; flash(nb, '#c79dff', 2); wake(); }
   if (left <= 0) { keep(); ask(); return; }
   if (!moves(g).length) { g = remix(); place(); say(null, 'Misturei as peças para você, sem gastar jogada.'); await wait(320); if (me !== run) return; }
   if (left < 4) beep('low'); busy = false; keep(); tips();
 }
 
 // ---------- Janelas ----------
-function show(h) { const v = $('#tvV'); v.innerHTML = `<div class="tv-bx">${h}</div>`; v.hidden = false; v.scrollTop = 0; const f = v.querySelector('.btn,.tv-op'); if (f) f.focus({ preventScroll: true }); }
-function hide() { const v = $('#tvV'); if (v) { v.hidden = true; v.innerHTML = ''; } }
+function show(h) { const v = $('#tvV'); v.innerHTML = `<div class="tv-bx">${h}</div>`; v.hidden = false; v.scrollTop = 0; vw++; $('#tvK').inert = true; const f = v.querySelector('.btn,.tv-op'); if (f) f.focus({ preventScroll: true }); }
+function hide() {
+  const v = $('#tvV'); if (!v) return; const had = v.contains(document.activeElement); if (!v.hidden) vw++; v.hidden = true; v.innerHTML = ''; $('#tvR').hidden = true; $('#tvK').inert = false;
+  if (had) { const b = $('#s-trinca').classList.contains('mapa') ? $('#tvK [data-tv="play"]') : B; if (b) b.focus({ preventScroll: true }); }
+}
+// Toque duplo: se a tela mudou no primeiro toque, o segundo, no mesmo lugar, não vale. vw muda quando uma janela ou o mapa abre ou fecha
+let vw = 0, tp = { t: -1e9, x: 0, y: 0, v: 0 }, ghost = false;
+addEventListener('pointerdown', e => { const n = performance.now(); ghost = n - tp.t < 420 && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) < 48 && vw !== tp.v; tp = { t: n, x: e.clientX, y: e.clientY, v: ghost ? tp.v : vw }; }, true);
+addEventListener('keydown', e => { if (e.key !== 'Escape' || K.cur() !== 'trinca') return; const b = [...document.querySelectorAll('#tvV [data-tv="fecha"],#tvV .btn.w[data-tv="menu"]')].pop(); if (b) b.click(); });
 // Fase vencida: cada jogada que sobrou vira uma peça de choque, estoura tudo, e a peça mais juntada conta uma curiosidade
 async function won() {
-  const me = run, o = tally.indexOf(Math.max(...tally)), n = left; clean++; bump('won'); bump('clean', clean); const st0 = S.star[n0] || 0, st1 = starsOf(n, aid); S.star[n0] = Math.max(st0, st1); fresh_ = n0 > S.far; if (fresh_) S.far = n0; S.at = n0 + 1; keep(1);
+  const me = run, o = tally.indexOf(Math.max(...tally)), n = left; clean++; bump('won'); bump('clean', clean); const st0 = S.star[n0] || 0, st1 = starsOf(n, aid); S.star[n0] = Math.max(st0, st1); fresh_ = n0 > S.far; if (fresh_) S.far = n0; S.at = n0 + 1; $('#tvMap').hidden = true; // na festa não há o que abrir no mapa
+  const f = fact(cw, o, S.seen), k = key(f.w, f.o, f.n), neu = !S.seen[k], pts0 = pts; S.seen[k] = (S.seen[k] || 0) + 1; if (neu) bump('card'); pts += n * 50; S.best = Math.max(S.best, pts); award(); keep(1); pts = pts0; // guarda tudo antes da animação: se o app fechar, nada se perde
   if (n || g.some(q => q.s)) {
     shout('Plantão extra!', true); await wait(520); if (me !== run) return; const r0 = $('#tvW').getBoundingClientRect(), l0 = $('#tvL').getBoundingClientRect();
     for (let j = 0; j < n; j++) { const [i] = arm(g, 1); left--; hud(); if (i === undefined || j > 9) continue; if (j % 3 === 2) g[i].s = 3; const e = V.get(g[i].id); fx({ k: 'bolt', x: l0.left - r0.left + l0.width / 2, y: l0.top - r0.top + 20, x2: X(i % W), y2: Y(row(i)), w: 3.4, c: '#ffe27a', n: j * 13, d: 300 }); const sn = g[i].s; setTimeout(() => { e.s = sn; e.kick = 1; wake(); }, 90); flash(i, '#fff', 1.8, 90); beep('up', j); await wait(Math.min(150, 900 / n)); if (me !== run) return; }
     await wait(260); if (me !== run) return; left = 0; pts += n * 50; const r = fire(g, g.map((_, i) => i).filter(i => g[i].s)), tm = explode(r, 1, `+${num(n * 50 + r.dead.size * 10)}`); await wait(tm + 380); if (me !== run) return;
   }
-  if (pts > S.best) S.best = pts; const f = fact(cw, o, S.seen), k = key(f.w, f.o, f.n), neu = !S.seen[k]; S.seen[k] = (S.seen[k] || 0) + 1; if (neu) bump('card'); award(); keep(1); hud();
+  if (pts > S.best) S.best = pts; award(); keep(1); hud();
   party(f, neu, st1);
 }
 let fresh_ = false; // a fase vencida abriu a próxima
@@ -628,10 +645,10 @@ function speech(els) {
 const words = s => s.split(' ').map(w => `<span>${w}</span>`).join(' ');
 function party(f, neu, st) {
   const c = WORLDS[f.w].clues[f.o][f.n], D = window.BONECA, me = run, soft = calm();
-  show(`<b class="tv-wt" aria-hidden="true">Fase ${n0}!</b><div class="tv-bl" data-tv="skip"><small>${neu ? 'Carta nova: ' : ''}${NAME(f.o, f.w)}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(c[2])}</h2><p>${words(c[3])}</p></div><div class="tv-st" data-tv="pet"><i></i>${D.dance(soft ? 'done' : 'win', `<svg x="-46" y="-46" width="92" height="92" viewBox="${f.o * 96} ${f.w * 96} 96 96"><image href="${SHEET}" width="576" height="576"/></svg>`)}</div>${tell()}<button class="btn w" data-tv="next">Próxima fase: ${place_(n0 + 1)}</button>`);
+  show(`<b class="tv-wt" aria-hidden="true">Fase ${n0}!</b><div class="tv-bl" data-tv="skip"><small>${neu ? 'Carta nova: ' : ''}${NAME(f.o, f.w)}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(c[2])}</h2><p>${words(c[3])}</p></div><div class="tv-st" data-tv="pet"><i><u></u></i>${D.dance(soft ? 'done' : 'win', `<svg x="-46" y="-46" width="92" height="92" viewBox="${f.o * 96} ${f.w * 96} 96 96"><image href="${SHEET}" width="576" height="576"/></svg>`)}</div>${tell()}<button class="btn w" data-tv="next">Próxima fase: ${place_(n0 + 1)}</button>`);
   const v = $('#tvV'), bx = v.querySelector('.tv-bx'), cv = document.createElement('canvas'); bx.classList.add('tv-win'); bx.style.setProperty('--c', WORLDS[f.w].col[f.o]); cv.className = 'tv-cf'; cv.setAttribute('aria-hidden', 'true'); v.append(cv);
   F = { me, bx, cv, d: D.doll(bx.querySelector('.gi-dc')), w: [...bx.querySelectorAll('.tv-bl span')], t: 0, say: -1, i: 0, p: [], ev: 0, last: 0 }; F.s = speech(F.w); beep('win'); shake([30, 50, 30, 50, 80]);
-  if (soft) { bx.classList.add('fala', 'pronto'); return; } requestAnimationFrame(festa);
+  if (soft) { F.say = 0; F.ev = FEST.length; bx.classList.add('sai', 'fala'); hush(); return; } requestAnimationFrame(festa);
 }
 // O que acontece em cada instante da comemoração
 const FEST = [[.04, () => beep('swap')], [.6, () => { bits(46); beep('land', 6); shake(40); }], [1, () => beep('auau')], [1.78, () => { bits(70); beep('boom'); shake([40, 30, 60]); }], [2.35, () => beep('auau')], [2.3, () => F.bx.classList.add('sai')], [2.75, () => talkOn()]];
@@ -660,15 +677,18 @@ function localQ() {
 async function ask() {
   const me = run; beep('lose'); shake(120); await wait(500); if (me !== run) return; show('<h2>Acabaram as jogadas!</h2><p>Preparando a sua pergunta…</p>');
   let q = null; try { q = await Promise.race([api('POST', '/trinca', { theme: cw, step: helps }), new Promise((_, no) => setTimeout(no, 8000))]); } catch { /* usa a do aparelho */ }
-  if (me !== run) return; Q = q && q.options ? q : localQ();
+  if (me !== run) return; Q = q && q.options ? q : localQ(); Q.t = performance.now();
   show(`<h2>Sua última chance!</h2><p class="tv-hp">Acerte e volte com mais ${BACK} jogadas. ${lack()}.</p><small class="tv-sj">${esc(Q.subject)}</small>${askH(Q.text)}<div class="tv-os" role="group" aria-labelledby="tvQ">${Q.options.map((o, i) => `<button class="tv-op" data-tv="op" data-o="${i}">${esc(o)}</button>`).join('')}</div><p class="err" id="tvQe" role="alert" hidden></p>`); beep('low');
 }
 // Pergunta de pistas ("Quem sou eu?"): uma pista por linha
 function askH(t) { const l = t.split('\n').map(x => x.trim()).filter(Boolean); return l.length < 2 ? `<p class="tv-q" id="tvQ">${esc(t)}</p>` : `<div id="tvQ"><p class="tv-q">Quem sou eu?</p><ol class="tv-pi">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>`; }
 async function answer(i) {
-  const me = run, q = Q, bs = [...document.querySelectorAll('.tv-op')]; if (!q || q.sent) return; q.sent = true; $('#tvQe').hidden = true; bs.forEach((b, k) => { b.disabled = true; b.classList.toggle('on', k === i); });
+  const me = run, q = Q, bs = [...document.querySelectorAll('.tv-op')]; if (!q || q.sent || performance.now() - q.t < 500) return; q.sent = true; // meio segundo de folga para quem ainda estava tocando nas peças
+  $('#tvQe').hidden = true; bs.forEach((b, k) => { b.disabled = true; b.classList.toggle('on', k === i); });
   let d = q; if (q.right == null) { try { d = await api('POST', '/trinca/answer', { opt: i }); } catch (e) { if (me !== run) return; q.sent = false; bs.forEach(b => { b.disabled = false; b.classList.remove('on'); }); const x = $('#tvQe'); x.textContent = e.message; x.hidden = false; return; } }
-  if (me !== run) return; const ok = d.right === i; Q = null; bs.forEach((b, k) => { b.classList.toggle('ok', k === d.right); b.classList.toggle('no', k === i && !ok); });
+  // Se a internet caiu na primeira vez, vale a resposta que o servidor já tinha guardado
+  if (me !== run) return; if (d.opt != null && d.opt !== i) { i = d.opt; bs.forEach((b, k) => b.classList.toggle('on', k === i)); } const ok = d.right === i;
+  Q = null; bs.forEach((b, k) => { b.classList.toggle('ok', k === d.right); b.classList.toggle('no', k === i && !ok); });
   if (ok) { beep('clue'); shake([25, 40, 25]); helps++; aid++; clean = 0; bump('back'); award(); left = BACK; keep(); } else { beep('bad'); shake(200); on = false; keep(); S.game.lost = 1; save(); }
   const x = document.querySelector('.tv-bx'); x.querySelector('h2').textContent = ok ? 'Você voltou!' : 'Game over'; x.querySelector('.tv-hp').textContent = ok ? `Mais ${BACK} jogadas para você.` : `A certa era: ${q.options[d.right]}.`;
   x.insertAdjacentHTML('beforeend', `${d.explain ? `<p class="tv-ex">${esc(d.explain)}</p>` : ''}<button class="btn w" data-tv="${ok ? 'back' : 'over'}">${ok ? 'Voltar ao jogo' : 'Ver meu resultado'}</button>`); const b = x.querySelector('.btn'); b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest' });
@@ -692,8 +712,9 @@ function badge(t, w, s, o) {
   return `<img src="${c.toDataURL()}" alt="" width="58" height="58">`;
 }
 function help() {
+  if (!IMG.naturalWidth) sheet().then(() => { if (IMG.naturalWidth && $('#tvV .tv-he')) help(); }); // os desenhos chegam depois
   const li = (i, b, t) => `<li>${i}<span><b>${b}</b>${t}</span></li>`, how = [, '4 em linha', '5 em linha', 'L ou T', 'quadrado de 4'];
-  show(`<h2>Peças que ajudam</h2><ul class="tv-ls tv-he">${li(pic(1, 5), 'Caixa surpresa', 'Sempre tem uma. Cada vez faz algo diferente!')}${[[1, 0], [4, 2], [3, 4], [2, 1]].map(([s, t]) => li(badge(t, 0, s), `${HELP[s][0]} <em>${how[s]}</em>`, s === 1 ? 'Limpa a linha ou a coluna, como a seta mostra.' : HELP[s][1][0].toUpperCase() + HELP[s][1].slice(1) + '.')).join('')}${li(badge(5, 0, 6), 'Célula-tronco', 'Vira outra peça a cada jogada.')}</ul><p>Troque duas delas entre si: o efeito é bem maior!</p>
+  show(`<h2>Peças que ajudam</h2><ul class="tv-ls tv-he">${li(pic(1, 5), 'Caixa surpresa', 'Sempre tem uma. Cada vez faz algo diferente!')}${[[1, 0], [4, 2], [3, 4], [2, 1]].map(([s, t]) => li(badge(t, 0, s), `${HELP[s][0]} <em>${how[s]}</em>`, s === 1 ? 'Limpa a linha ou a coluna, como a seta mostra.' : HELP[s][1][0].toUpperCase() + HELP[s][1].slice(1) + '.')).join('')}${li(badge(5, 0, 6), 'Célula-tronco', 'Vira outra peça a cada jogada.')}</ul><p>Troque uma dessas quatro com outra delas: o efeito é bem maior!</p>
     <h3>Para quebrar</h3><ul class="tv-ls tv-he">${li(badge(-1, 0, 0, 0), 'Placa de gordura', 'Exploda peças ao lado.')}${li(badge(0, 2, 0, 3), 'Gesso e muco', 'Prendem a peça. Junte com iguais.')}</ul><small class="tv-sj">Sons do coração e do sangue: CirCor DigiScope, PhysioNet (ODC-By 1.0).</small><button class="btn w" data-tv="menu">Voltar</button>`);
 }
 function medals() {
@@ -704,7 +725,7 @@ function cards(w = themeOf(S.at)) {
   show(`<h2>Minhas cartas</h2>${themes(w, 'cw')}<p>${found(w)} de ${X.clues.flat().length} em ${X.name}. Cada fase vencida abre uma.</p>${l.length ? `<ul class="tv-ls">${l.map(x => `<li>${pic(x.o, w)}<span><small>${NAME(x.o, w)}</small><b>${x.c[2]}</b>${x.c[3]}</span></li>`).join('')}</ul>` : ''}<button class="btn w" data-tv="menu">Voltar</button>`);
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-tv]'); if (!b || b.disabled) return; const w = +b.dataset.w;
+  const b = e.target.closest('[data-tv]'); if (!b || b.disabled || ghost && e.detail) return; const w = +b.dataset.w;
   switch (b.dataset.tv) {
   case 'next': beep('swap'); F = null; mapa(n0); break;
   case 'op': answer(+b.dataset.o); break;
@@ -731,11 +752,11 @@ document.addEventListener('click', e => {
 const mark = () => wake();
 let dr = null;
 function down(e) {
-  if (busy) return; const r = B.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / size), y = Math.floor((e.clientY - r.top) / size); if (x < 0 || y < 0 || x >= W || y >= H) return; const i = y * W + x; cur = -1;
+  if (busy || !e.isPrimary) return; const r = B.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / size), y = Math.floor((e.clientY - r.top) / size); if (x < 0 || y < 0 || x >= W || y >= H) return; const i = y * W + x; cur = -1;
   if (sel >= 0 && near(sel, i)) { dr = null; play(sel, i); return; } dr = { i, x: e.clientX, y: e.clientY, was: sel === i }; sel = i; mark();
 }
 addEventListener('pointermove', e => {
-  if (!dr || busy) return; const x = e.clientX - dr.x, y = e.clientY - dr.y, i = dr.i; if (Math.max(Math.abs(x), Math.abs(y)) < size * .36) return;
+  if (!dr || busy || !e.isPrimary) return; const x = e.clientX - dr.x, y = e.clientY - dr.y, i = dr.i; if (Math.max(Math.abs(x), Math.abs(y)) < size * .36) return;
   const j = Math.abs(x) > Math.abs(y) ? i + Math.sign(x) : i + Math.sign(y) * W; dr = null; if (near(i, j)) play(i, j); else { sel = -1; mark(); }
 });
 addEventListener('pointerup', () => { if (dr && dr.was) { sel = -1; mark(); } dr = null; }); addEventListener('pointercancel', () => { dr = null; });
@@ -751,23 +772,23 @@ let M = null, goto_ = 0;
 const place_ = n => WORLDS[themeOf(n)].places[(n - 1) % LEG], star3 = n => [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < n ? 'on' : ''}" aria-hidden="true"><path d="M12 2.500l2.900 6.200 6.800.800-5 4.600 1.300 6.700L12 17.500l-6 3.300 1.300-6.700-5-4.600 6.800-.800Z"/></svg>`).join('');
 const goalOf = n => { const p = phase(n), f = fatN(n, themeOf(n)); return p.m === 'junte' ? `Junte ${p.need} peças` : p.m === 'pedido' ? `Junte ${p.need} de cada peça do pedido` : p.m === 'limpe' ? (f ? `Quebre ${p.need} placas de gordura` : `Solte ${p.need} peças presas`) : `Salve ${p.need} pacientes`; };
 function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', far: () => S.far, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen })); }
-function field() { tellOff(); $('#tvK').hidden = true; $('#s-trinca').classList.remove('mapa'); $('#tvMap').hidden = false; $('#tvMn').hidden = true; theMap().match(n0); amb(cw); }
+function field() { tellOff(); vw++; if ($('#tvK').contains(document.activeElement)) B.focus({ preventScroll: true }); $('#tvK').hidden = true; $('#s-trinca').classList.remove('mapa'); $('#tvMap').hidden = false; $('#tvMn').hidden = true; theMap().match(n0); amb(cw); }
 const at_ = () => goto_ || S.at;
 // Cartão de baixo: a fase onde a Boneca está
 function card() {
-  const n = at_(), k = $('#tvK'), w = themeOf(n), a = (n - 1) - (n - 1) % LEG + 1, tot_ = [0, 1, 2, 3, 4, 5].reduce((t, i) => t + (S.star[a + i] || 0), 0), cont = S.game && S.game.n0 === n;
+  const n = at_(), k = $('#tvK'), w = themeOf(n), a = (n - 1) - (n - 1) % LEG + 1, tot_ = [0, 1, 2, 3, 4, 5].reduce((t, i) => t + (S.star[a + i] || 0), 0), cont = S.game && S.game.n0 === n, was = k.contains(document.activeElement) && document.activeElement.dataset.tv;
   k.innerHTML = `<div class="tv-kt"><b>${WORLDS[w].name}</b><span aria-label="${tot_} de 18 estrelas">${star3(3).split('</svg>')[0]}</svg>${tot_}/18</span></div><button class="btn sm tv-aq" data-tv="aqui" hidden>Voltar para a Boneca</button>
     <div class="tv-kb"><div class="tv-kn"><b><small>${n}</small>${place_(n)}</b><span>${S.star[n] ? `<i class="tv-s3" role="img" aria-label="${S.star[n]} de 3 estrelas">${star3(S.star[n])}</i>` : ''}${goalOf(n)}</span></div><button class="btn" data-tv="play">${cont ? 'Continuar' : 'Jogar'}</button>
-    <button class="sr" data-tv="antes" ${n < 2 ? 'disabled' : ''}>Voltar uma fase</button><button class="sr" data-tv="depois" ${n > S.far ? 'disabled' : ''}>Avançar uma fase</button></div>`; k.hidden = false; return k.querySelector('.tv-kb').offsetHeight + 12;
+    <button class="sr" data-tv="antes" ${n < 2 ? 'disabled' : ''}>Voltar uma fase</button><button class="sr" data-tv="depois" ${n > S.far ? 'disabled' : ''}>Avançar uma fase</button></div>`; k.hidden = false; if (was) { const b = k.querySelector(`[data-tv="${was}"]`); (b && !b.disabled && !b.hidden ? b : k.querySelector('[data-tv="play"]')).focus({ preventScroll: true }); } return k.querySelector('.tv-kb').offsetHeight + 12;
 }
 const PIN = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6.500V20l6-2.500 6 2.500 6-2.500V4l-6 2.500L9 4ZM9 4v13.500M15 6.500V20"/></svg>';
 let seenW = -1; // nome do tema e botão de voltar, conforme a parte do mapa que está na tela
 function seen(n, away) { const b = $('#tvK .tv-aq'); if (b && b.hidden === away) b.hidden = !away; const w = themeOf(n); if (w !== seenW) { seenW = w; amb(w); } }
 // Mostra o mapa. from = fase que a pessoa acabou de vencer: abre a próxima e a Boneca vai andando até ela
 function mapa(from) {
-  run++; on = false; busy = true; untip(); hide(); g = null; goto_ = 0; $('#s-trinca').classList.add('mapa'); $('#tvMap').hidden = true; $('#tvMn').hidden = false; if (from) S.at = from; const m = theMap(), h = card(); seenW = -1; m.open(S.at, h); amb(themeOf(S.at)); FX.clearRect(0, 0, 9999, 9999);
+  vw++; run++; on = false; busy = true; untip(); hide(); g = null; goto_ = 0; $('#s-trinca').classList.add('mapa'); $('#tvMap').hidden = true; $('#tvMn').hidden = false; if (from) S.at = from; const m = theMap(), h = card(); seenW = -1; m.open(S.at, h); amb(themeOf(S.at)); FX.clearRect(0, 0, 9999, 9999);
   if (!from) { if (S.far && (S.walk || 0) < 3) setTimeout(() => { if (!on && !m.moving() && $('#tvV').hidden && K.cur() === 'trinca') tellUp('Toque no mapa para ela andar'); }, 900); m.say('hello'); setTimeout(() => { if (!on && !m.moving()) m.say('ok'); }, 2600); return; }
-  const me = run, was = fresh_; fresh_ = false; m.say('yay'); m.pop(from); beep('star', 1); setTimeout(() => { if (me !== run) return; if (was) { m.pop(from + 1); beep('clue'); } if (!goto_) go(from + 1); }, was ? 1150 : 700);
+  const me = run, was = fresh_; fresh_ = false; m.say('yay'); m.pop(from); beep('star', 1); setTimeout(() => { if (me !== run) return; if (K.cur() !== 'trinca') { S.at = from + 1; save(); return; } if (was) { m.pop(from + 1); beep('clue'); } if (!goto_) go(from + 1); }, was ? 1150 : 700);
 }
 function toMap() { if (S.game) S.at = S.game.n0; else if (n0) S.at = Math.min(n0, S.far + 1); save(); mapa(); }
 // A Boneca caminha até a fase n
@@ -776,7 +797,7 @@ async function go(n) {
 }
 // Toque no mapa: n = parada tocada (ou nenhuma); d = lado do toque, à frente (1) ou atrás (-1) da Boneca
 function tap(n, d = 0) {
-  if (on || !$('#tvV').hidden) return; const me = at_(), top = S.far + 1; if (n == null) n = M.next(d, goto_); if (n < 1) { if (me > 1) n = 1; else { beep('back'); return; } }
+  if (on || ghost || !$('#tvV').hidden) return; const me = at_(), top = S.far + 1; if (n == null) n = M.next(d, goto_); if (n < 1) { if (me > 1) n = 1; else { beep('back'); return; } }
   if (n > top) { if (me < top) n = top; else { beep('back'); shake(40); M.say('ok'); nudge(); tellUp(`Vença a fase ${top} para seguir`); return; } }
   if (n === me) { if (M.moving()) return; M.say('yay'); beep('auau'); nudge(); M.look(n); return; } S.walk = (S.walk || 0) + 1; tellOff(); go(n);
 }
@@ -796,7 +817,7 @@ let ambW = -1, amN = null; const amB = {}, PRE = .25, BARS = [32, 64 * 60 / 108,
 function amb(w) {
   if (w >= 0) ambW = w; const want_ = ambW >= 0 && somOn() && musOn() && K.cur() === 'trinca' && !document.hidden; if (amN && (!want_ || amN.w !== ambW)) { const q = amN; amN = null; try { q.g.gain.cancelScheduledValues(AC.currentTime); q.g.gain.setTargetAtTime(0, AC.currentTime, .35); q.s.stop(AC.currentTime + 1.8); } catch { /* já parou */ } }
   if (!want_) return; if (amN) { amN.g.gain.setTargetAtTime(on ? .30 : .55, AC.currentTime, .5); return; } if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
-  try { if (!AC) audio(new (window.AudioContext || window.webkitAudioContext)()); if (AC.state === 'suspended') AC.resume(); } catch { return; }
+  try { if (!AC) audio(new (window.AudioContext || window.webkitAudioContext)()); if (AC.state !== 'running') AC.resume(); } catch { return; }
   const k = ambW; if (!amB[k]) { for (const o in amB) delete amB[o]; // guarda uma música por vez, para poupar memória
     amB[k] = (window.TV_SOM ? window.TV_SOM(k) : fetch(`trinca-som${k}.mp3`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })).then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no))); amB[k].catch(() => { setTimeout(() => { delete amB[k]; }, 5000); }); }
   amB[k].then(b => { if (amN || ambW !== k || !somOn() || !musOn() || K.cur() !== 'trinca' || document.hidden) return; const s = AC.createBufferSource(), v = AC.createGain(); s.buffer = b; s.loop = true; s.loopStart = PRE; s.loopEnd = PRE + BARS[k]; v.gain.value = 0; v.gain.setTargetAtTime(on ? .30 : .55, AC.currentTime, .7); s.connect(v).connect(AC.destination); s.start(0, PRE); amN = { w: k, s, g: v }; }).catch(() => { /* sem música */ });
@@ -804,12 +825,12 @@ function amb(w) {
 document.addEventListener('visibilitychange', () => { if (B) amb(-1); }); addEventListener('pointerup', () => { if (B && K.cur() === 'trinca' && !amN) setTimeout(() => amb(-1), 30); });
 
 function home() {
-  if (!B) build(); if (!S) load(); somShow(); $('#tvMap').innerHTML = PIN; $('#tvMn').innerHTML = ic('trophy', 22);
+  if (!B) build(); sheet(); if (!S) load(); somShow(); $('#tvMap').innerHTML = PIN; $('#tvMn').innerHTML = ic('trophy', 22);
   if (F && F.off) { F.off = false; requestAnimationFrame(festa); }
   if (on) { fit(); wake(); theMap().match(n0); amb(cw); if (!busy) tips(); } else if (!M || $('#tvK').hidden || !$('#s-trinca').classList.contains('mapa')) { if ($('#tvV').hidden || !n0) { newDay(); save(); mapa(); } } else { M.open(S.at, card()); amb(themeOf(S.at)); }
 }
 // Saiu da tela: a partida fica como estava e continua quando a pessoa volta
-function stop() { clearTimeout(tipT); clearTimeout(idleT); dr = null; goto_ = 0; if (M) M.stop(); if (B) setTimeout(() => amb(-1), 0); }
+function stop() { clearTimeout(tipT); clearTimeout(idleT); dr = null; if (goto_) { S.at = goto_; goto_ = 0; save(); } if (M) M.stop(); if (B) setTimeout(() => amb(-1), 0); setTimeout(() => { if (AC && AC.state === 'running' && K.cur() !== 'trinca') AC.suspend(); }, 2500); }
 window.M_TRINCA_ON = () => K.cur() === 'trinca' && on; // não atualizar o app no meio da partida
 return { entry, home, stop, reset() { stop(); run++; on = false; busy = true; g = null; Q = null; S = null; hide(); $('#tvE').innerHTML = ''; } };
 };

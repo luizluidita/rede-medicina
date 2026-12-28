@@ -188,8 +188,43 @@ const PHOTOS = [
   ['semmelweis', 'Ignaz Semmelweis', 'Por volta de 1860', 'O médico húngaro que mandou lavar as mãos antes dos partos, quando ainda nem se falava em micróbio.'],
   ['eter', 'A sala do éter', 'Boston, 1846 ou 1847', 'Encenação de uma das primeiras cirurgias com éter, no Hospital Geral de Massachusetts.']
 ];
+// Pergunta que dobra: uma para cada curiosidade, na mesma ordem de facts. [pergunta, certa, errada]. A resposta está no texto da curiosidade.
+const ASK = [
+  [
+    [['Do que foi feito o primeiro estetoscópio?', 'Papel enrolado', 'Osso oco'], ['Em grego, "stethos" quer dizer:', 'Peito', 'Ouvido'], ['Do que eram feitos os primeiros estetoscópios de tubo?', 'Madeira', 'Vidro'], ['O "tum-tá" do coração vem de quê?', 'Fechamento das valvas', 'Batida do músculo']],
+    [['Quem usou a varíola das vacas para proteger pessoas?', 'Jenner', 'Fleming'], ['Qual agulha é mais fina?', '25G', '18G'], ['Qual foi a primeira doença humana erradicada?', 'Varíola', 'Sarampo'], ['Wood e Pravaz criaram o quê, em 1853?', 'Seringa de agulha oca', 'Termômetro de bolso']],
+    [['Quanto tempo o termômetro antigo levava para medir?', 'Uns 20 minutos', 'Uns 2 minutos'], ['Por que o Brasil proibiu o termômetro de mercúrio?', 'O metal é tóxico', 'Ele mede errado'], ['Hoje, a média de temperatura das pessoas fica:', 'Pouco abaixo de 37 °C', 'Pouco acima de 37 °C'], ['Quem sobe o termostato do corpo na febre?', 'Hipotálamo', 'Fígado']],
+    [['Por que o nome da ambulância vem espelhado?', 'Para ler no retrovisor', 'Para brilhar à noite'], ['A "ambulância voadora" de Larrey era:', 'Uma carroça rápida', 'Um balão'], ['Qual número chama o SAMU, no Brasil?', '192', '141'], ['Na triagem, quem é atendido primeiro?', 'Quem corre mais risco', 'Quem chegou antes']],
+    [['Para quem Earle Dickson criou o curativo adesivo?', 'Para a esposa', 'Para soldados'], ['O que os egípcios antigos passavam nas feridas?', 'Mel', 'Vinagre'], ['O que forma a casquinha do machucado?', 'Plaquetas e fibrina', 'Suor e gordura'], ['Qual ferida fecha mais rápido?', 'A mantida úmida', 'A que seca ao ar']],
+    [['Na linha reta (assistolia), o que ajuda?', 'Compressão no peito', 'Choque'], ['Em 1947, onde Claude Beck deu o choque que salvou?', 'Direto no coração', 'Nas costas'], ['Quem pode usar o DEA?', 'Qualquer pessoa', 'Só médicos'], ['Quantas compressões por minuto na reanimação?', '100 a 120', '60 a 80']]
+  ],
+  [
+    [['Em qual guerra Florence ganhou o apelido da lâmpada?', 'Guerra da Crimeia', 'Primeira Guerra'], ['Pelos gráficos de Florence, o que matava mais soldados?', 'Doença evitável', 'Ferimento'], ['12 de maio é o aniversário de quem?', 'Florence Nightingale', 'Anna Nery'], ['Qual é a cor oficial da Enfermagem no Brasil?', 'Verde-esmeralda', 'Azul-safira']],
+    [['Em qual guerra Anna Nery foi voluntária?', 'Guerra do Paraguai', 'Guerra da Crimeia'], ['Por que a touca saiu de uso?', 'Não evitava infecção', 'Era cara demais'], ['Mary Seacole nasceu em qual país?', 'Jamaica', 'Inglaterra'], ['A Semana da Enfermagem termina em que dia?', '20 de maio', '31 de maio']],
+    [['Qual árvore já era usada contra a dor, antes da aspirina?', 'Salgueiro', 'Eucalipto'], ['Qual destes está nos cinco certos?', 'Via', 'Preço'], ['Partir um comprimido de liberação lenta pode:', 'Soltar a dose toda', 'Tirar todo o efeito'], ['Em latim, "placebo" quer dizer:', '"Eu agradarei"', '"Eu curarei"']],
+    [['Para quem Halsted encomendou luvas de borracha?', 'Para uma enfermeira', 'Para um paciente'], ['Usou luva. Precisa lavar as mãos?', 'Sim, antes e depois', 'Não, a luva basta'], ['Quem tem alergia ao látex pode usar luva de:', 'Nitrila', 'Borracha natural'], ['Ao tirar a luva, o certo é:', 'Virar do avesso', 'Puxar pelos dedos']],
+    [['Quanto sal tem 1 litro de soro a 0,9%?', '9 gramas', '90 gramas'], ['O soro na veia nasceu para tratar qual doença?', 'Cólera', 'Malária'], ['No soro para beber, a glicose ajuda a puxar o quê?', 'Sódio', 'Cálcio'], ['No equipo comum, 1 mL são quantas gotas?', '20', '60']],
+    [['Quem mandou lavar as mãos antes dos partos?', 'Semmelweis', 'Pasteur'], ['Quando a ideia de Semmelweis foi aceita?', 'Depois que ele morreu', 'No mesmo ano'], ['O que o sabão desmonta em muitos vírus?', 'A capa de gordura', 'O núcleo'], ['Quantos momentos de higiene das mãos a OMS lista?', '5', '10']]
+  ],
+  [
+    [['O que ia no bico da máscara do médico da peste?', 'Ervas', 'Carvão'], ['Quantos dias os navios esperavam em Veneza?', '40', '14'], ['Quem costuma passar a peste para as pessoas?', 'Pulga de roedores', 'Mosquito'], ['O mapa de John Snow achou a origem de qual doença?', 'Cólera', 'Peste']],
+    [['Quantas cobras tem o símbolo da medicina?', 'Uma', 'Duas'], ['"Higiene" vem do nome de quem?', 'Hígia', 'Hermes'], ['"Primeiro, não causar dano" está no Juramento de Hipócrates?', 'Não', 'Sim'], ['A taça com cobra é símbolo de qual área?', 'Farmácia', 'Odontologia']],
+    [['Quem também tirava dentes na Europa antiga?', 'O barbeiro', 'O padeiro'], ['De quem é a ideia "a dose faz o veneno"?', 'Paracelso', 'Hipócrates'], ['O quinino, contra a malária, vem de onde?', 'Casca da quina', 'Raiz de mandioca'], ['Para que se fazia sangria, antigamente?', 'Equilibrar os humores', 'Medir a pressão']],
+    [['Por que o raio se chama "X"?', 'Era desconhecido', 'Pela forma do tubo'], ['De quem é a mão de uma das primeiras radiografias?', 'Da esposa de Röntgen', 'De Marie Curie'], ['Quem ganhou o primeiro Nobel de Física?', 'Röntgen', 'Einstein'], ['O que Marie Curie levou em carros para a guerra?', 'Raio X', 'Vacinas']],
+    [['Qual era o trabalho de Leeuwenhoek?', 'Vendia tecidos', 'Era cirurgião'], ['O que Hooke olhava quando deu nome à célula?', 'Cortiça', 'Sangue'], ['Quem descreveu a doença, o parasita e o inseto, em 1909?', 'Carlos Chagas', 'Oswaldo Cruz'], ['O que Koch anunciou em 24 de março de 1882?', 'Bactéria da tuberculose', 'Vacina da raiva']],
+    [['O que foi usado na cirurgia pública de 1846, em Boston?', 'Éter', 'Morfina'], ['Robert Liston ficou famoso por operar:', 'Muito rápido', 'De olhos vendados'], ['O que a rainha Vitória usou no parto, em 1853?', 'Clorofórmio', 'Éter'], ['Em grego, "anestesia" quer dizer:', 'Sem sensação', 'Sono profundo']]
+  ],
+  [
+    [['Esticado, o DNA de uma célula teria quanto?', 'Uns 2 metros', 'Uns 2 centímetros'], ['O que a foto 51 ajudou a descobrir?', 'A dupla-hélice', 'O raio X'], ['O DNA de duas pessoas é igual em cerca de:', '99,9%', '75%'], ['O DNA das mitocôndrias vem quase sempre:', 'Da mãe', 'Do pai']],
+    [['Quanto tempo vive uma hemácia?', '120 dias', '12 dias'], ['O que a hemácia joga fora para levar mais oxigênio?', 'O núcleo', 'A hemoglobina'], ['Onde o corpo fabrica as hemácias?', 'Medula óssea', 'Coração'], ['Quem descreveu os grupos sanguíneos?', 'Landsteiner', 'Koch']],
+    [['Para cada célula humana, o corpo tem cerca de:', '1 bactéria', '100 bactérias'], ['O que Barry Marshall bebeu para provar sua ideia?', 'H. pylori', 'Penicilina'], ['Na coloração de Gram, as positivas ficam:', 'Roxas', 'Rosadas'], ['Qual vitamina as bactérias do intestino produzem?', 'Vitamina K', 'Vitamina C']],
+    [['O que matou as bactérias na placa de Fleming?', 'Um fungo', 'Um vírus'], ['Julius Petri era assistente de quem?', 'Koch', 'Fleming'], ['O que Fanny Hesse sugeriu para cultivar bactérias?', 'Ágar', 'Manteiga'], ['Antibiótico funciona contra a gripe?', 'Não, gripe é vírus', 'Sim, sempre']],
+    [['O que os bacteriófagos atacam?', 'Só bactérias', 'Só células humanas'], ['Por que a vacina da gripe é todo ano?', 'O vírus muda', 'Ela estraga rápido'], ['A Revolta da Vacina, em 1904, foi em qual cidade?', 'Rio de Janeiro', 'Salvador'], ['Qual aparelho mostra a maioria dos vírus?', 'Microscópio eletrônico', 'Lupa comum']],
+    [['O tubo de tampa roxa é usado em qual exame?', 'Hemograma', 'Exame de urina'], ['"Mellitus" quer dizer:', 'Doce como mel', 'Cheio de água'], ['Leonard Thompson foi o primeiro a receber o quê?', 'Insulina', 'Penicilina'], ['Quanto do sangue é plasma?', 'Cerca de 55%', 'Cerca de 10%']]
+  ]
+];
 const DEFS = defs();
 const svg = (inner, box = '0 0 100 100', at = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" ${at}>${DEFS}${inner}</svg>`;
-return { THEMES, STICKERS, PHOTOS, WILD, DEFS, WAS, REST, geo, face, boneca, fit, HAT, svg };
+return { THEMES, ASK, STICKERS, PHOTOS, WILD, DEFS, WAS, REST, geo, face, boneca, fit, HAT, svg };
 })();
 if (typeof module !== 'undefined') module.exports = GIRO_DADOS;

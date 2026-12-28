@@ -329,6 +329,7 @@ const routes = [
   ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],
   ['POST', /^\/posts\/(\d+)\/vote$/, async ([, id], b) => fixPost(await rpc('vote', { p_id: +id, p_option: b.option_id }))],
   ['POST', /^\/posts\/(\d+)\/save$/, async ([, id]) => fixPost(await rpc('toggle_save', { p_id: +id }))],
+  ['POST', /^\/posts\/(\d+)\/follow$/, async ([, id], b) => fixPost(await rpc('set_follow', { p_id: +id, p_on: !!b.on }))],
   ['POST', /^\/posts\/(\d+)\/comments-open$/, async ([, id], b) => fixPost(await rpc('set_comments_open', { p_id: +id, p_open: !!b.open }))],
   ['GET', /^\/posts\/(\d+)\/comments$/, ([, id]) => rpc('list_comments', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/comments$/, ([, id], b) => sendOnce('comment', id, b, () => ({ id: +id, text: b.text }), p => rpc('add_comment', { p_id: p.id, p_text: p.text }))],

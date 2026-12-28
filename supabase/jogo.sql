@@ -189,7 +189,7 @@ begin
   end loop;
 end $$;
 alter table public.notices drop constraint if exists notices_kind_check;
-alter table public.notices add constraint notices_kind_check check (kind in ('comment','like','order','payout','seal','duel','mention'));
+alter table public.notices add constraint notices_kind_check check (kind in ('comment','like','order','payout','seal','duel','mention','follow'));
 
 -- Números do jogo, todos aqui. Para ajustar, mude e rode de novo (as telas falam em "cerca de" 20, 19 e 17 segundos: jogo.js).
 create or replace function public._game_cfg() returns jsonb language sql immutable as $$ select '{
@@ -1042,6 +1042,16 @@ begin -- só para o app antigo guardado no celular: não há mais sorteio
 end $$;
 -- ---------- fim do jogo de quiz ----------
 
+-- Quem acompanha uma publicação recebe aviso a cada comentário novo.
+create table if not exists public.follows (
+  post_id bigint not null references public.posts(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  created_at bigint not null,
+  primary key (post_id, user_id)
+);
+alter table public.follows enable row level security;
+revoke all on public.follows from anon, authenticated;
+
 create or replace function public._post(p public.posts, viewer public.profiles, moderation boolean default false) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare out jsonb; author profiles; up int; dn int; my int; fo int; myfo boolean; v_mine bigint; v_done boolean; v_run boolean := _quiz_running(p);
@@ -1061,6 +1071,7 @@ begin
     'comment_count', (select count(*) from comments where post_id = p.id and not removed),
     'up', up, 'dn', dn, 'my', my, 'fofoca', fo, 'my_fofoca', myfo,
     'saved', exists(select 1 from saved where post_id = p.id and user_id = viewer.id),
+    'following', exists(select 1 from follows where post_id = p.id and user_id = viewer.id),
     'file', _file(p.file_path, p.file_name, p.file_size, p.file_mime),
     'hidden', p.hidden, 'hidden_reason', p.hidden_reason);
   if p.ask then
@@ -1174,18 +1185,19 @@ create or replace function public._notice(n public.notices) returns jsonb langua
 declare p posts; o orders; l listings; po payouts; u profiles; c int; who text; txt text; sub text := ''; url text; pic text; ic text;
 begin
   if n.kind = 'duel' then return _notice_duel(n); end if;
-  if n.kind = 'mention' then
+  if n.kind in ('mention','follow') then
     select * into p from posts where id = n.ref and not removed and not hidden;
     select count(distinct k.user_id) into c from comments k where k.post_id = p.id and not k.removed and k.user_id <> n.user_id and k.created_at >= n.since
-      and exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text);
+      and (n.kind = 'follow' or exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text));
     if p.id is null or c = 0 then return null; end if;
     select x.* into u from comments k join profiles x on x.id = k.user_id where k.post_id = p.id and not k.removed and k.user_id <> n.user_id and k.created_at >= n.since
-      and exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text) order by k.id desc limit 1;
+      and (n.kind = 'follow' or exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text)) order by k.id desc limit 1;
     who := u.name;
     if p.anon and u.id = p.user_id then who := 'Autor (anônimo)'; u := null; end if; -- nem o nome, nem a foto
     who := who || case when c = 2 then ' e mais 1 pessoa' when c > 2 then ' e mais ' || (c - 1) || ' pessoas' else '' end;
     ic := 'chat'; url := 'post/' || p.id; sub := left(regexp_replace(p.text, '\s+', ' ', 'g'), 90);
-    txt := case when c = 1 then 'marcou você em um comentário' else 'marcaram você nos comentários' end;
+    txt := case when n.kind = 'follow' then case when c = 1 then 'comentou' else 'comentaram' end || ' em uma publicação que você acompanha'
+      when c = 1 then 'marcou você em um comentário' else 'marcaram você nos comentários' end;
   elsif n.kind in ('comment','like') then
     select * into p from posts where id = n.ref and not removed and not hidden;
     if p.id is null then return null; end if;

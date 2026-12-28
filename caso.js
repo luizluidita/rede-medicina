@@ -6,7 +6,7 @@
 window.M_CASO = K => {
 const { $, esc, ic, api, go, toast, fail, skel, empty, errH } = K;
 const fx = (k, ...a) => { const f = K.fx(); if (f) f[k](...a); };
-const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const MQ = matchMedia('(prefers-reduced-motion:reduce)'), calm = () => MQ.matches;
 const num = n => Number(n || 0).toLocaleString('pt-BR');
 const TR = { base: ['Início do curso', '1º ao 5º semestre'], clin: ['Clínico', '6º semestre em diante'] };
 const ST = ['Estável', 'Em observação', 'Atenção', 'Grave', 'Crítico'];

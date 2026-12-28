@@ -54,6 +54,8 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - A partida fica guardada no aparelho a cada jogada (`game`, em `keep` e `resume` no trinca.js): se o celular fechar o app, o mapa oferece "Continuar".
 - Mapa (`trinca-mapa.js`): a Boneca caminha de fase em fase, de costas quando avança e de frente quando volta. O chão é uma imagem por tema (`trinca-chao*.webp`) vista em perspectiva por WebGL, com saída em canvas comum quando o aparelho não tem; os órgãos estão em `trinca-marcos*.webp`. De perto, o mesmo mapa é o fundo da partida, parado. Feitos em `arte/plantao/chao.py` e `marcos.py`.
 - Cada fase dá de 1 a 3 estrelas (`starsOf`). Quem perde tenta a mesma fase de novo.
+- Vibração (Android; site não vibra no iPhone): um ritmo por peça em `BUZ` no trinca.js; liga e desliga no menu do troféu (`m_vib` = 0, vale para todos os jogos).
+- Voltas pares do mapa: uma doença por lugar (`ILLS` no trinca-dados.js), com os causadores em `trinca-germes.webp` (`arte/plantao/germes.py`).
 - Som: o botão passa por música e sons, só sons (`m_mus` = 0) e nada (`m_som` = 0). A música de cada tema (`trinca-som*.mp3`) sai de `arte/plantao/musica.py`; fontes e licenças em `arte/plantao/FONTES-SONS.md`.
 - Sem ranking: ranking é só do jogo de quiz.
 - Visual em 3D fingido: peças já vêm prontas em imagem (`trinca-pecas.webp`), feitos em `arte/plantao` (`celulas.py` e `orgaos.py`: tecidos e ossos realistas, sem rostinho; `render.py --antigo` refaz o desenho brilhante de antes). Nos ossos, a forma é a real e a cor muda de peça para peça, para dar para jogar. O palco (queda, raios, explosões) é um canvas só, que para de desenhar com o tabuleiro parado e baixa a nitidez em celular lento.

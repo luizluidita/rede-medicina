@@ -43,7 +43,7 @@ test('resposta certa resolve metade do que falta, e vence quando falta 1', () =>
 });
 test('voltas: cada uma tem prêmio e aperta um pouco; doenças só nas voltas pares', () => {
   assert.deepStrictEqual([1, 24, 25, 48, 49].map(T.lapOf), [0, 0, 1, 1, 2]); const need = n => T.phase(n).need, W = require('../../giro-dados.js').WEAR; assert.ok(need(49) > need(25) && need(25) > need(21) && need(97) === need(145)); assert.strictEqual(W.length, 8); assert.ok(W.every(w => ['cp', 'ht', 'ct'].includes(w[1])));
-  T.ILLS.forEach((d, i) => { assert.ok(d.name && d.fact && d.fact.length < 125 && ['vírus', 'bactéria', 'parasita'].includes(d.kind), d.name); assert.strictEqual(d.g, i); });
+  assert.strictEqual(T.ILLS.length, T.TURN); T.ILLS.forEach((d, i) => { assert.ok(d.name && d.fact && d.fact.length < 125 && ['vírus', 'bactéria', 'parasita', 'fungo', 'pedra da vesícula'].includes(d.kind), d.name); assert.strictEqual(d.g, i); });
 });
 test('dificuldade: começo fácil, depois aperta, e jogar bem ajuda', () => {
   const pc = (n, s) => { let v = 0; for (let i = 0; i < 40; i++) v += stage(n, s); return v / 40; }, a = [1, 2, 3, 4, 7, 10, 13, 16].map(n => [n, pc(n, 0), pc(n, 1)]);

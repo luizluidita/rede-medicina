@@ -282,7 +282,11 @@ function beep(k, a) {
   if (!somOn() || K.cur() !== 'trinca' || navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   try { if (!AC) audio(new (window.AudioContext || window.webkitAudioContext)()); if (AC.state !== 'running') AC.resume(); if (k === 'org') orgSom(a); else SND[k](a); } catch { /* sem som */ }
 }
-const shake = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* sem vibração */ } };
+// Vibração do celular (Android; o iPhone não deixa um site vibrar). Liga e desliga no menu, e vale para todos os jogos. Cada peça tem o seu ritmo, junto com a animação
+const shake = p => { try { if (navigator.vibrate && localStorage.getItem('m_vib') !== '0') navigator.vibrate(p); } catch { /* sem vibração */ } };
+const canVib = () => typeof navigator.vibrate === 'function' && !/iP(hone|ad|od)/.test(navigator.userAgent), vibOn = () => { try { return localStorage.getItem('m_vib') !== '0'; } catch { return true; } };
+const BUZ = { choque: [30, 25, 30, 25, 30, 25, 80], coringa: [60, 90, 60, 90, 150], capsula: [160], ambulancia: [45, 60, 45, 60, 45, 60, 45, 60, 100], dupla: [80, 40, 80, 40, 220], caixa: [18, 45, 18, 45, 18, 45, 18, 45, 18, 45, 18, 45, 18, 45], abriu: [70], nasceu: [28, 40, 45], vento: [320], quebra: [35], nao: [30, 50, 30], perdeu: [220], salvo: [40, 50, 90], ganhou: [50, 60, 50, 60, 50, 60, 260], pouso: [70], festa: [90, 50, 160] };
+const buz = (k, d = 0) => { if (d) { const me = run; setTimeout(() => { if (me === run) shake(BUZ[k]); }, d); } else shake(BUZ[k]); };
 
 // ---------- O que fica guardado neste aparelho ----------
 // best = recorde de pontos, far = última fase vencida, at = parada onde a Boneca está, star = estrelas de cada fase, seen = vezes que cada curiosidade apareceu, st = números das
@@ -557,9 +561,9 @@ function explode(r, chain, cry, at = {}) {
     if (near1[i] !== undefined) { const e = V.get(g[i].id); if (e) { e.x0 = e.x; e.y0 = e.y; e.tx = near1[i] % W; e.ty = row(near1[i]); e.mode = 'tw'; e.t0 = performance.now(); e.d = 170; } die(i, 130, false, true); max = Math.max(max, 130); } else die(i, d, big);
     if (L.m === 'junte' || L.m === 'pedido' && want.includes(t)) fly(i, t, n++); });
   for (const i of r.hits) { const d = at[i] ?? 90 * w; max = Math.max(max, d); crack(i, d); }
-  const broke = r.hits.filter(i => g[i].l || g[i].hp < 2).length, v = l.length * 10 * chain + broke * 50; if (r.hits.length) beep('crack');
+  const broke = r.hits.filter(i => g[i].l || g[i].hp < 2).length, v = l.length * 10 * chain + broke * 50; if (r.hits.length) { beep('crack'); if (!zap) buz('quebra'); }
   const cx = l.reduce((a, i) => a + i % W, 0) / l.length, cy = l.reduce((a, i) => a + Math.floor(i / W), 0) / l.length; if (l.length) score(cx, cy, '+' + num(v), T().col[g[l[0]].t], big);
-  got += broke * 3; bump('fire', zap); pts += v; hud(); if (zap) { if (r.fired.some(f => f[1] === 4)) beep('car'); if (r.fired.some(f => f[1] % 4 < 3 && f[1] !== 4)) beep('zap', zap); beep('boom'); shake([40, 30, 60]); quake(18); shout(cry, true); } else beep('pop', [chain - 1 + (l.length > 3 ? 1 : 0), l.length > 5]); return max;
+  got += broke * 3; bump('fire', zap); pts += v; hud(); if (zap) { if (r.fired.some(f => f[1] === 4)) beep('car'); if (r.fired.some(f => f[1] % 4 < 3 && f[1] !== 4)) beep('zap', zap); beep('boom'); const f_ = r.fired.map(f => f[1] % 4); buz(zap > 2 || cry.startsWith('Combo') || Object.values(PAIR).includes(cry) ? 'dupla' : f_.includes(3) ? 'capsula' : f_.includes(2) ? 'coringa' : f_.includes(0) ? 'ambulancia' : 'choque'); quake(18); shout(cry, true); } else beep('pop', [chain - 1 + (l.length > 3 ? 1 : 0), l.length > 5]); return max;
 }
 const STUCK = () => `Peça presa no ${cw === 1 ? 'muco' : 'gesso'}! Solte juntando com iguais ou com uma explosão.`;
 const PAIR = { 11: 'Choque duplo!', 15: 'Choque duplo!', 51: 'Choque duplo!', 55: 'Choque duplo!', 33: 'Cápsula dupla!', 44: 'Comboio!' };
@@ -571,15 +575,15 @@ function intro(t, nz) {
 // Caixa surpresa: treme, abre e mostra o que saiu. Devolve o estouro que ela causou, se houver, e a hora de cada casa
 const BOXI = { corre: () => pic(2, 5), frota: () => pic(2, 4), tinta: () => pic(4, 5), vento: () => pic(5, 5), mais: () => pic(3, 5), kit: () => badge(1, 0, 2) }, BOXT = { corre: 'O glóbulo branco corre atrás das iguais e come tudo!', frota: 'Quatro ambulâncias a caminho!', tinta: 'Uma peça virou outra. Olha a reação!', vento: 'O espirro leva três linhas embora!', mais: 'Você ganhou 3 jogadas.', kit: 'Três peças especiais para você usar.' };
 async function open(c) {
-  const me = run, l = BOXES.filter(b => b[0] !== lastBox), k = window.TV_BOX || (lastBox !== 'corre' && Math.random() < .3 ? 'corre' : l[Math.floor(Math.random() * l.length)][0]), o = $('#tvR'); lastBox = k; bump('box'); beep('box');
+  const me = run, l = BOXES.filter(b => b[0] !== lastBox), k = window.TV_BOX || (lastBox !== 'corre' && Math.random() < .3 ? 'corre' : l[Math.floor(Math.random() * l.length)][0]), o = $('#tvR'); lastBox = k; bump('box'); beep('box'); buz('caixa');
   o.hidden = false; o.innerHTML = `<i></i><span class="sh">${pic(1, 5)}</span>`; await wait(620); if (me !== run) { o.hidden = true; return null; }
-  o.innerHTML = `<i></i><span class="up">${BOXI[k]()}</span><b>${BOXES.find(b => b[0] === k)[1]}</b>`; beep('clue'); shake(40); say(null, BOXT[k]); await wait(900); o.hidden = true; if (me !== run) return null;
+  o.innerHTML = `<i></i><span class="up">${BOXI[k]()}</span><b>${BOXES.find(b => b[0] === k)[1]}</b>`; beep('clue'); buz('abriu'); say(null, BOXT[k]); await wait(900); o.hidden = true; if (me !== run) return null;
   const z = surprise(g, c, k), at = {}, slow1 = calm() ? 0 : 1;
   if (z.more) { left += z.more; hud(); $('#tvL').animate([{ transform: 'scale(1.7)' }, { transform: 'none' }], { duration: 420 }); beep('star', 2); return null; }
   if (k === 'kit') { z.at.forEach((i, j) => { const e = V.get(g[i].id); e.s = g[i].s; e.kick = 1; flash(i, '#fff', 1.6, j * 90); }); wake(); beep('made'); await wait(420); return null; }
   if (k === 'tinta') { z.at.forEach((i, j) => { fx({ k: 'bolt', x: X(c % W), y: Y(row(c)), x2: X(i % W), y2: Y(row(i)), w: 3, c: '#ff5a7a', n: i * 7, d: 420 }, j * 35); }); beep('zap', 3); await wait(330); if (me !== run) return null; g = z.g; z.at.forEach(i => { const e = V.get(g[i].id); if (e) { e.t = g[i].t; e.kick = 1; } }); wake(); await wait(380); return null; }
-  if (k === 'vento') { z.at.forEach(i => { at[i] = slow1 * (80 + i % W * 70); }); for (const d of [-1, 0, 1]) fx({ k: 'car', im: 'wind', z: 1.5, x: OX - size * 1.5, y: Y(z.y + d) + size * .4, x2: OX + (W + 2) * size, y2: Y(z.y + d) + size * .4, d: 760 }, (d + 1) * 60); beep('wind'); }
-  if (z.path) { const leg = 135, p = [c, ...z.path]; z.path.forEach((i, j) => { at[i] = slow1 * (j + 1) * leg; }); fx({ k: 'run', at: p.map(i => [X(i % W), Y(row(i))]), leg, d: leg * (p.length + .5) }); if (slow1) z.path.forEach((_, j) => setTimeout(() => { if (me === run) beep('nhac', j); }, (j + 1) * leg)); }
+  if (k === 'vento') { z.at.forEach(i => { at[i] = slow1 * (80 + i % W * 70); }); for (const d of [-1, 0, 1]) fx({ k: 'car', im: 'wind', z: 1.5, x: OX - size * 1.5, y: Y(z.y + d) + size * .4, x2: OX + (W + 2) * size, y2: Y(z.y + d) + size * .4, d: 760 }, (d + 1) * 60); beep('wind'); buz('vento', 60); }
+  if (z.path) { const leg = 135, p = [c, ...z.path]; z.path.forEach((i, j) => { at[i] = slow1 * (j + 1) * leg; }); fx({ k: 'run', at: p.map(i => [X(i % W), Y(row(i))]), leg, d: leg * (p.length + .5) }); if (slow1) z.path.forEach((_, j) => setTimeout(() => { if (me === run) { beep('nhac', j); shake(30); } }, (j + 1) * leg)); }
   return { r: z.r, at };
 }
 // Na primeira vez de cada peça que ajuda, um cartaz mostra o que ela faz
@@ -590,7 +594,7 @@ async function teach([, t, s]) {
 // Paciente que chegou embaixo sai do tabuleiro
 async function leave(ex) {
   for (const i of ex) { saved++; pts += 500; score(i % W, row(i), '+500', '#5dffab', true); flash(i, '#5dffab', 2.6); fx({ k: 'ring', x: X(i % W), y: Y(row(i)), r: size * 1.8, w: size * .25, c: '#5dffab', d: 460 }); V.delete(g[i].id); fly(i, 0, 0, 5); }
-  hud(); beep('win1'); shake([30, 40, 60]); shout('Salvo!', true); await wait(320); const d = drop(g, new Set(ex), [], L.k); g = d.g; fall(d.from); await settled();
+  hud(); beep('win1'); buz('salvo'); shout('Salvo!', true); await wait(320); const d = drop(g, new Set(ex), [], L.k); g = d.g; fall(d.from); await settled();
 }
 const done = () => (L.m === 'junte' ? got >= L.need : L.m === 'pedido' ? want.every(t => tally[t] >= L.need) : L.m === 'limpe' ? !walls() : saved >= L.need);
 // A reação em cadeia, até o tabuleiro parar. a e b = casas da troca; sem elas, só o que já estiver alinhado. Falso = a partida mudou no meio
@@ -604,18 +608,18 @@ async function react(me, a, b) {
     }
     chain++; boxes.push(...r.boxes); const zap = r.fired.length, sp = first1 && chain === 1 && g[a].s && g[b].s; got += r.dead.size; bump('got', r.dead.size); bump('w' + cw, r.dead.size); bump('made', r.made.length); bump('ch', chain);
     const tm = explode(r, chain, !zap ? '' : r.dead.size === g.filter(q => !q.x).length ? 'Plantão total!' : sp ? PAIR['' + g[a].s + g[b].s] || 'Combo!' : HELP[r.fired[0][1]][0] + '!', at);
-    if (!zap && chain > 1) { quake(3 + chain * 3); shake(20 + chain * 8); shout(PRAISE[Math.min(chain, 5)], chain > 3); }
-    if (r.made.length) { beep('made'); r.made.forEach(([p, , q]) => score(p % W, row(p) - .5, HELP[q][0] + '!', '#fff', true)); }
+    if (!zap && chain > 1) { quake(3 + chain * 3); shake(25 + Math.min(chain, 8) * 14); shout(PRAISE[Math.min(chain, 5)], chain > 3); }
+    if (r.made.length) { beep('made'); if (!zap) buz('nasceu', 170); r.made.forEach(([p, , q]) => score(p % W, row(p) - .5, HELP[q][0] + '!', '#fff', true)); }
     await wait(tm + (zap ? 190 : 150)); if (me !== run) return false; const d = drop(g, r.dead, r.made, L.k, r.hits); g = d.g; hud(); fall(d.from); await settled(); if (me !== run) return false;
     if (r.made.length) { await teach(r.made[0]); if (me !== run) return false; }
   }
 }
 async function play(a, b) {
   if (busy || !on || !near(a, b)) return;
-  if (g[a].l || g[b].l) { sel = -1; for (const i of [a, b]) if (g[i].l) V.get(g[i].id).kick = 1; wake(); beep('back'); say(g[a].l ? g[a].t : g[b].t, STUCK()); return; }
+  if (g[a].l || g[b].l) { sel = -1; for (const i of [a, b]) if (g[i].l) V.get(g[i].id).kick = 1; wake(); beep('back'); buz('nao'); say(g[a].l ? g[a].t : g[b].t, STUCK()); return; }
   busy = true; sel = -1; mark(); untip(); const me = run, m = tryMove(g, a, b); beep('swap');
   sw(g, a, b); slide(a, b); await wait(175); if (me !== run) return;
-  if (!m.length) { sw(g, a, b); slide(a, b); beep('back'); await wait(190); if (me !== run) return; busy = false; tips(); return; }
+  if (!m.length) { sw(g, a, b); slide(a, b); beep('back'); buz('nao'); await wait(190); if (me !== run) return; busy = false; tips(); return; }
   left--; hud(); beep('org', m[0]); say(m[0], T().fact[m[0]]); toast = ''; if (g[a].s && g[b].s) bump('pair'); if (!await react(me, a, b)) return;
   save(); if (toast) { say(null, toast); beep('star', 2); }
   if (done()) { won(); return; }
@@ -666,7 +670,7 @@ function speech(els) {
 const words = s => s.split(' ').map(w => `<span>${w}</span>`).join(' ');
 function party(f, neu, st) {
   const c = WORLDS[f.w].clues[f.o][f.n], ill = illOf(n0), go_ = n0 % TURN === 0 && owed() ? 'Ir até a chegada' : `Próxima fase: ${place_(n0 + 1)}`;
-  if (ill) { feast('Curou!', `<small>${WORLDS[themeOf(n0)].places[(n0 - 1) % LEG]}, ${ill.kind}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(ill.name)}</h2><p>${words(ill.fact)}</p>`, `<svg x="-41" y="-42" width="84" height="84" viewBox="${ill.g * 300} 0 300 300"><image href="trinca-germes.webp" width="1800" height="300"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_); return; }
+  if (ill) { feast(ill.won || 'Curou!', `<small>${WORLDS[themeOf(n0)].places[(n0 - 1) % LEG]}, ${ill.kind}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(ill.name)}</h2><p>${words(ill.fact)}</p>`, `<svg x="-41" y="-42" width="84" height="84" viewBox="${ill.g * 300} 0 300 300"><image href="trinca-germes.webp" width="${ILLS.length * 300}" height="300"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_); return; }
   feast(`Fase ${n0}!`, `<small>${neu ? 'Carta nova: ' : ''}${NAME(f.o, f.w)}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(c[2])}</h2><p>${words(c[3])}</p>`,
     `<svg x="-46" y="-46" width="92" height="92" viewBox="${f.o * 96} ${f.w * 96} 96 96"><image href="${SHEET}" width="576" height="576"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_);
 }
@@ -675,11 +679,11 @@ function feast(title, text, item, col, tv, label) {
   const D = window.BONECA, me = run, soft = calm(), w = wear();
   show(`<b class="tv-wt" aria-hidden="true">${title}</b><div class="tv-bl" data-tv="skip">${text}</div><div class="tv-st" data-tv="pet"><i><u></u></i>${D.dance(soft ? 'done' : 'win', item, false, w)}</div>${tell()}<button class="btn w" data-tv="${tv}">${label}</button>`);
   const v = $('#tvV'), bx = v.querySelector('.tv-bx'), cv = document.createElement('canvas'); bx.classList.add('tv-win'); bx.style.setProperty('--c', col); cv.className = 'tv-cf'; cv.setAttribute('aria-hidden', 'true'); v.append(cv);
-  F = { me, bx, cv, d: D.doll(bx.querySelector('.gi-dc'), w), w: [...bx.querySelectorAll('.tv-bl span')], t: 0, say: -1, i: 0, p: [], ev: 0, last: 0 }; F.s = speech(F.w); beep('win'); shake([30, 50, 30, 50, 80]);
+  F = { me, bx, cv, d: D.doll(bx.querySelector('.gi-dc'), w), w: [...bx.querySelectorAll('.tv-bl span')], t: 0, say: -1, i: 0, p: [], ev: 0, last: 0 }; F.s = speech(F.w); beep('win'); buz('ganhou');
   if (soft) { F.say = 0; F.ev = FEST.length; bx.classList.add('sai', 'fala'); hush(); return; } requestAnimationFrame(festa);
 }
 // O que acontece em cada instante da comemoração
-const FEST = [[.04, () => beep('swap')], [.6, () => { bits(46); beep('land', 6); shake(40); }], [1, () => beep('auau')], [1.78, () => { bits(70); beep('boom'); shake([40, 30, 60]); }], [2.35, () => beep('auau')], [2.3, () => F.bx.classList.add('sai')], [2.75, () => talkOn()]];
+const FEST = [[.04, () => beep('swap')], [.6, () => { bits(46); beep('land', 6); buz('pouso'); }], [1, () => beep('auau')], [1.78, () => { bits(70); beep('boom'); buz('festa'); }], [2.35, () => beep('auau')], [2.3, () => F.bx.classList.add('sai')], [2.75, () => talkOn()]];
 function talkOn() { if (!F || F.say >= 0) return; F.say = 0; F.ev = FEST.length; F.bx.classList.add('sai', 'fala'); F.d.go('talk'); }
 function hush() { if (!F) return; F.w.forEach(e => e.classList.add('on')); F.i = F.s.l.length; F.d.mouth(.2, 21); F.d.go('done'); F.bx.classList.add('pronto'); }
 function bits(n) { const w = F.cv.clientWidth, h = F.cv.clientHeight; for (let i = 0; i < n; i++) { const L = i % 2; F.p.push({ x: L ? -8 : w + 8, y: h * (.5 + Math.random() * .3), vx: (L ? 1 : -1) * (90 + Math.random() * 420), vy: -(260 + Math.random() * 620), a: Math.random() * 6, s: Math.random() * 6, q: 5 + Math.random() * 7, z: 7 + Math.random() * 7, c: COL(i % 6), r: i % 3 }); } }
@@ -703,7 +707,7 @@ function localQ() {
   return { text: l.c[1].replace(/[.?]?$/, '?'), options: os.map(o => NAME(o)), subject: T().name, right: os.indexOf(l.o), explain: l.c[3] };
 }
 async function ask() {
-  const me = run; beep('lose'); shake(120); await wait(500); if (me !== run) return; show('<h2>Acabaram as jogadas!</h2><p>Preparando a sua pergunta…</p>');
+  const me = run; beep('lose'); buz('perdeu'); await wait(500); if (me !== run) return; show('<h2>Acabaram as jogadas!</h2><p>Preparando a sua pergunta…</p>');
   let q = null; try { q = await Promise.race([api('POST', '/trinca', { theme: cw, step: helps }), new Promise((_, no) => setTimeout(no, 8000))]); } catch { /* usa a do aparelho */ }
   if (me !== run) return; Q = q && q.options ? q : localQ(); Q.t = performance.now();
   show(`<h2>Sua última chance!</h2><p class="tv-hp">${rest() < 2 ? `${lack()}. Acerte e vença a fase!` : `${lack()}. Acerte e ganhe metade disso, mais ${BACK} jogadas.`}</p><small class="tv-sj">${esc(Q.subject)}</small>${askH(Q.text)}<div class="tv-os" role="group" aria-labelledby="tvQ">${Q.options.map((o, i) => `<button class="tv-op" data-tv="op" data-o="${i}">${esc(o)}</button>`).join('')}</div><p class="err" id="tvQe" role="alert" hidden></p>`); beep('low');
@@ -746,7 +750,7 @@ function menu() {
   newDay(); save(); const ms = missions(S.day);
   show(`<h2>Plantão de Três</h2><div class="tv-sc"><span><b>${num(S.best)}</b><small>recorde</small></span><span><b>${S.far}</b><small>${S.far === 1 ? 'fase vencida' : 'fases vencidas'}</small></span></div>
     <h3>Missões de hoje</h3><ul class="tv-ms">${ms.map((m, i) => `<li class="${S.mi[i] >= m[2] ? 'ok' : ''}"><span>${m[1]}</span><b>${S.mi[i] >= m[2] ? ic('check', 20) + '<span class="sr">feita</span>' : S.mi[i] + '/' + m[2]}</b><i style="width:${S.mi[i] / m[2] * 100}%"></i></li>`).join('')}</ul><small class="tv-sj">Cada missão dá uma peça de choque.</small>
-    <button class="btn gh" data-tv="help">Peças que ajudam</button><button class="btn gh" data-tv="roupas">Roupas da Boneca: ${S.pz} de ${WEAR.length}</button><div class="tv-2"><button class="btn gh" data-tv="medals">Medalhas<small>${nMed()} de ${MEDALS.length * 3}</small></button><button class="btn gh" data-tv="cards">Cartas<small>${found()} de ${NCL}</small></button></div><button class="btn w" data-tv="fecha">Voltar ao mapa</button>`);
+    <button class="btn gh" data-tv="help">Peças que ajudam</button><button class="btn gh" data-tv="roupas">Roupas da Boneca: ${S.pz} de ${WEAR.length}</button><div class="tv-2"><button class="btn gh" data-tv="medals">Medalhas<small>${nMed()} de ${MEDALS.length * 3}</small></button><button class="btn gh" data-tv="cards">Cartas<small>${found()} de ${NCL}</small></button></div>${canVib() ? `<button class="btn gh" data-tv="vibra" role="switch" aria-checked="${vibOn()}">Vibração: ${vibOn() ? 'ligada' : 'desligada'}</button>` : ''}<button class="btn w" data-tv="fecha">Voltar ao mapa</button>`);
 }
 // Desenho de uma peça com o seu enfeite, para a tela de ajuda
 function badge(t, w, s, o) {
@@ -787,6 +791,7 @@ document.addEventListener('click', e => {
   case 'aqui': M.look(S.at); break;
   case 'som': somNext(); break;
   case 'menu': tellOff(); menu(); break;
+  case 'vibra': { const o = !vibOn(); try { localStorage.setItem('m_vib', o ? '1' : '0'); } catch { /* sem armazenamento */ } dispatchEvent(new Event('m-vib')); if (o) buz('nasceu'); const b = $('#tvV [data-tv="vibra"]'); b.textContent = `Vibração: ${o ? 'ligada' : 'desligada'}`; b.setAttribute('aria-checked', o); break; }
   case 'cards': cards(); break;
   case 'medals': medals(); break;
   case 'help': help(); break;
@@ -848,14 +853,14 @@ function seen(n, away) { const b = $('#tvK .tv-aq'); if (b && b.hidden === away)
 function mapa(from) {
   vw++; run++; on = false; busy = true; untip(); hide(); g = null; goto_ = 0; ending = false; $('#s-trinca').classList.add('mapa'); $('#tvMap').hidden = true; $('#tvMn').hidden = false; if (from) S.at = from; const m = theMap(), h = card(); seenW = -1; m.open(S.at, h); amb(themeOf(S.at)); FX.clearRect(0, 0, 9999, 9999);
   if (!from && owed()) { prize(); return; }
-  if (!from) { if (S.far && (S.walk || 0) < 3) setTimeout(() => { if (!on && !m.moving() && $('#tvV').hidden && K.cur() === 'trinca') tellUp('Toque no mapa para ela andar'); }, 900); m.say('hello'); setTimeout(() => { if (!on && !m.moving()) m.say('ok'); }, 2600); return; }
+  if (!from) { if (S.far && S.at % TURN && (S.walk || 0) < 3) setTimeout(() => { if (!on && !m.moving() && $('#tvV').hidden && K.cur() === 'trinca') tellUp('Toque no mapa para ela andar'); }, 900); m.say('hello'); setTimeout(() => { if (!on && !m.moving()) m.say('ok'); }, 2600); return; }
   const me = run, was = fresh_; fresh_ = false; m.say('yay'); m.pop(from); beep('star', 1); if (from % TURN === 0 && owed()) { arrival(from); return; } setTimeout(() => { if (me !== run) return; if (K.cur() !== 'trinca') { S.at = from + 1; save(); return; } if (was) { m.pop(from + 1); beep('clue'); } if (!goto_) go(from + 1); }, was ? 1150 : 700);
 }
 function toMap() { if (S.game) S.at = S.game.n0; else if (n0) S.at = Math.min(n0, S.far + 1); save(); mapa(); }
 // Última fase da volta: ela caminha até o portal e ganha o prêmio; a volta seguinte começa num mapa novo
 let ending = false;
 async function arrival(n) {
-  const m = theMap(), me = run; ending = true; $('#tvK').hidden = $('#tvMn').hidden = true; await wait(1300); if (me !== run || !await m.walk(n + .82) || me !== run) return; m.say('win'); m.pop(n + .82); beep('win1'); shake([30, 40, 60]); await wait(1500); if (me !== run || K.cur() !== 'trinca') return; prize();
+  const m = theMap(), me = run; ending = true; $('#tvK').hidden = $('#tvMn').hidden = true; await wait(1300); if (me !== run || !await m.walk(n + .82) || me !== run) return; m.say('win'); m.pop(n + .82); beep('win1'); buz('ganhou'); await wait(1500); if (me !== run || K.cur() !== 'trinca') return; prize();
 }
 // A Boneca caminha até a fase n
 async function go(n) {

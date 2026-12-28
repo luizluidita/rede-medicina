@@ -65,7 +65,7 @@ function beep(k, a) {
   try { if (!AC) audio(new (window.AudioContext || window.webkitAudioContext)()); if (AC.state === 'suspended') AC.resume(); if (k === 'hurry') HURG.gain.setValueAtTime(1, AC.currentTime); SND[k](a); } catch { /* sem som */ }
 }
 const calmDown = () => { try { if (AC) HURG.gain.setTargetAtTime(0, AC.currentTime, .015); } catch { /* sem som */ } }; // respondeu: o alarme para na hora
-const shake = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* sem vibração */ } };
+const shake = p => { try { if (navigator.vibrate && localStorage.getItem('m_vib') !== '0') navigator.vibrate(p); } catch { /* sem vibração */ } };
 addEventListener('m-som', () => { try { som = localStorage.getItem('m_som') !== '0'; } catch { /* sem armazenamento */ } }); // mudou no Plantão de Três
 const somB = () => document.querySelectorAll('[data-j="som"]').forEach(b => { b.innerHTML = ic(som ? 'sound' : 'mute', 22); b.setAttribute('aria-label', som ? 'Desligar o som do jogo' : 'Ligar o som do jogo'); b.setAttribute('aria-pressed', som); });
 

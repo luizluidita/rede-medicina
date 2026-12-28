@@ -50,6 +50,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Fase vencida: a Boneca (`boneca.js`, a mesma do Giro Vital) comemora e conta a curiosidade da peça mais juntada, com a boca seguindo as letras do texto (`speech` no trinca.js). Tocar no balão mostra tudo de uma vez. Acabaram as jogadas: uma pergunta do banco do quiz. Acertou, volta com mais 6 jogadas; errou, é game over. Sem internet ou no máximo de perguntas do dia, a pergunta sai das curiosidades do próprio jogo.
 - Peças especiais trocadas entre si dão uma explosão maior. Jogadas que sobram viram choques no fim da fase, e fases vencidas em seguida sem pergunta fazem a próxima começar com peças de choque.
 - 10 medalhas (bronze, prata e ouro) e 3 missões por dia, iguais para todos; cada missão dá uma peça de choque. Ficam no aparelho, como o recorde.
+- A partida fica guardada no aparelho a cada jogada (`game`, em `keep` e `resume` no trinca.js): se o celular fechar o app, a tela inicial oferece "Continuar a fase".
 - Sem ranking: ranking é só do jogo de quiz.
 - Visual em 3D fingido: peças e cenários já vêm prontos em imagem (`trinca-pecas.webp`, `trinca-cena*.webp`), feitos em `arte/plantao` (`celulas.py` e `orgaos.py`: tecidos e ossos realistas, sem rostinho; `render.py --antigo` refaz o desenho brilhante de antes). Nos ossos, a forma é a real e a cor muda de peça para peça, para dar para jogar. O palco (queda, raios, explosões) é um canvas só, que para de desenhar com o tabuleiro parado e baixa a nitidez em celular lento.
 - Cada tema tem cenário e dois formatos de tabuleiro (`MAPS`). Placas de gordura aparecem no Corpo e no Sangue da fase 3 em diante e quebram com explosão ao lado.
@@ -67,6 +68,8 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Na publicação, a figurinha é a última linha do texto (`Figurinha: <nome>`), como no chat: não muda o banco. O servidor não confere se a pessoa ganhou a figurinha.
 - Dificuldade (simulada em `giro.test.js`): cerca de 65% de chance de vencer a 1ª fase de primeira e 10% a última. Quem perde tenta de novo com até 2 giros a mais.
 - A primeira fase vencida **do dia** dá uma volta na roleta. As 8 fatias têm a mesma chance (2 figurinhas, 1 foto, 3 ajudas, 2 sem nada) e **só dão prêmio de brincadeira**. Desconto nunca sai da roleta.
+- O prêmio da roleta é sorteado no começo do giro e fica guardado (`due`) até aparecer: quem sai no meio recebe ao voltar. Quem vence e volta sem girar encontra a roleta na tela inicial do jogo.
+- Falhas já corrigidas do Giro e do Plantão (celular deitado, partida e prêmio perdidos): `node supabase/test/local/e2e-jogos-bugs.js`, com `trinca.sql` no banco e o servidor no ar.
 - Regras e telas em `giro.js` e `giro.css`; textos e desenhos em `giro-dados.js`; fotos de domínio público (Wikimedia Commons) em `giro/`. Tudo fica guardado no aparelho (`m_giro_<id>`), sem banco de dados: se um dia valer desconto, o servidor precisa conferir.
 - A figurinha vai no chat como texto (`Figurinha: Oi!`), que o app troca pelo desenho. Por isso o nome de uma figurinha publicada não pode mudar.
 - Testes: `node --test supabase/test/giro.test.js` e, com `schema.sql` e `demo.sql` no banco local e o servidor no ar, `node supabase/test/local/e2e-giro.js` e `e2e-figurinhas.js`.

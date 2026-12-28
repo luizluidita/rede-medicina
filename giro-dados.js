@@ -278,10 +278,6 @@ const ORDER = [1, 9, 10, 5, 8, 7, 2, 0, 4, 3, 6, 11]; // de trás para a frente
 const hospital = n => `<svg class="gi-hs" viewBox="0 0 340 226" aria-hidden="true"><defs><linearGradient id="gh-s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6cc4f5"/><stop offset="1" stop-color="#e3f7ff"/></linearGradient></defs><rect width="340" height="226" fill="url(#gh-s)"/><g fill="#fff" opacity=".85"><path d="M36 52a13 13 0 0 1 24-7 11 11 0 0 1 18 10H36ZM264 46a11 11 0 0 1 21-6 9 9 0 0 1 15 9H264Z"/></g><path d="M0 192Q170 180 340 192V226H0Z" fill="#7ed957" stroke="${O}" stroke-width="3.400"/><path d="M152 194H188L204 226H136Z" fill="#f3e2c8" opacity=".9"/>${ORDER.filter(i => i <= n && i < HOSP.length).map(i => `<g data-p="${i}" ${i === n ? 'class="gi-gho"' : ''}>${part(i)}</g>`).join('')}</svg>`;
 const DEFS = defs();
 const svg = (inner, box = '0 0 100 100', at = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" ${at}>${DEFS}${inner}</svg>`;
-<<<<<<< HEAD
-return { THEMES, ASK, STICKERS, PHOTOS, WILD, DEFS, WAS, REST, geo, face, boneca, costas, fit, HAT, svg };
-=======
-return { THEMES, ASK, STICKERS, PHOTOS, PATIENTS, patient, HOSP, hospital, WILD, DEFS, WAS, REST, geo, face, boneca, fit, HAT, svg };
->>>>>>> origin/main
+return { THEMES, ASK, STICKERS, PHOTOS, PATIENTS, patient, HOSP, hospital, WILD, DEFS, WAS, REST, geo, face, boneca, costas, fit, HAT, svg };
 })();
 if (typeof module !== 'undefined') module.exports = GIRO_DADOS;

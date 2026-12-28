@@ -1,10 +1,12 @@
 'use strict';
 // A Boneca, chihuahua médica, em movimento: usada pelo Giro Vital (giro.js) e pelo Plantão de Três (trinca.js). O desenho fica no giro-dados.js.
 window.BONECA = (() => {
-const DATA = GIRO_DADOS, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const DATA = GIRO_DADOS, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), MQ = matchMedia('(prefers-reduced-motion:reduce)'), calm = () => MQ.matches; // uma consulta só: criar outra a cada quadro pesa
 // Cada jeito: rosto e uma função do tempo que diz para onde o corpo vai. Molas levam até lá, por isso orelhas e braços atrasam um pouco.
 const MOOD = { ok: { o: 'ok' }, hello: { o: 'open' }, joy: { e: 'joy', o: 'open' }, star: { e: 'star', o: 'open' }, sad: { e: 'sad', o: 'sad' }, wow: { e: 'wow', o: 'oh' }, party: { o: 'open', h: DATA.HAT.shades }, spin: { o: 'open' },
   win: { e: 'star', o: 'open' }, talk: { o: 'talk' }, done: { o: 'talk' }, walk: { e: 'joy', o: 'open' }, yay: { e: 'joy', o: 'open' } };
+// Muda o atributo só quando o valor muda: escrever de novo o mesmo valor também faz o navegador trabalhar
+const put = (e, k, v) => { const o = e._v || (e._v = {}); if (o[k] !== v) { o[k] = v; e.setAttribute(k, v); } }, css = (e, k, v) => { const o = e._v || (e._v = {}); if (o[k] !== v) { o[k] = v; e.style[k] = v; } };
 const jump = c => (c < .2 ? [0, 1 - .16 * Math.sin(c / .2 * Math.PI / 2)] : c < .72 ? [-150 * (c - .2) / .52 * (1 - (c - .2) / .52), 1 + .1 * Math.abs(1 - 2 * (c - .2) / .52)] : c < .82 ? [0, .82] : [0, 1]); // [altura, esticar]
 const swing = a => { const w = Math.sin(a * 11); return { hr: -7 + w * 1.6, rx: 262 + w * 15, ry: 158 - Math.abs(w) * 4, br: -3, el: -5, er: 5, tw: 1.5, wag: 13 }; };
 const hop = a => { const c = a % .98, [y, sq] = jump(c), up = c > .14 && c < .78, n = Math.floor(a / .98) % 2; return { y, sq, lx: up ? 38 : 84, ly: up ? 170 : 256, rx: up ? 262 : 216, ry: up ? 170 : 256, hr: up ? (n ? 7 : -7) : 0, hy: c > .7 && c < .84 ? 9 : 0, tw: 1.8, wag: 19 }; };
@@ -52,15 +54,15 @@ function doll(svg, w = {}) {
   function draw() {
     const br = Math.sin(now * 2.5), w = Math.sin(tail) * P.tw.x, w2 = Math.sin(tail - .8) * 24 * P.tw.x, up = clamp(P.tw.x, 0, 1), p = { y, sy: P.sq.x * (1 + br * .009), sx: 1 + (1 - P.sq.x) * .55 - br * .004, tx: 246 + w * 10, ty: 306 - 34 * up, ex: 250 + w2, ey: 304 - 74 * up };
     for (const k in HOME) p[k] = P[k].x; p.hy -= br * 1.6; const G = DATA.geo(bk ? DATA.behind(p) : p);
-    for (const k in F) for (const e of F[k]) e.setAttribute('transform', k === 'rt' && fl ? `translate(0 ${y.toFixed(1)}) rotate(${fl.toFixed(1)} 150 214) translate(0 ${(-y).toFixed(1)}) ${G[k]}` : G[k]); for (const k in Q) for (const e of Q[k]) e.setAttribute('d', G[k]);
-    f1.setAttribute('transform', `translate(0 ${(-Math.max(0, ft) * 20).toFixed(1)})`); f2.setAttribute('transform', `translate(0 ${(-Math.max(0, -ft) * 20).toFixed(1)})`);
-    sh.setAttribute('rx', Math.max(20, 66 + Math.min(0, y) * .22)); sh.setAttribute('opacity', y > 8 ? 0 : Math.max(.05, .22 + y * .0014));
+    for (const k in F) for (const e of F[k]) put(e, 'transform', k === 'rt' && fl ? `translate(0 ${y.toFixed(1)}) rotate(${fl.toFixed(1)} 150 214) translate(0 ${(-y).toFixed(1)}) ${G[k]}` : G[k]); for (const k in Q) for (const e of Q[k]) put(e, 'd', G[k]);
+    put(f1, 'transform', `translate(0 ${(-Math.max(0, ft) * 20).toFixed(1)})`); put(f2, 'transform', `translate(0 ${(-Math.max(0, -ft) * 20).toFixed(1)})`);
+    put(sh, 'rx', Math.max(20, 66 + Math.min(0, y) * .22)); put(sh, 'opacity', y > 8 ? 0 : Math.max(.05, .22 + y * .0014));
     let b = 1; if (now > nb) { const q = (now - nb) / .17; b = q < 1 ? Math.abs(1 - 2 * q) : 1; if (q >= 1) nb = now + (Math.random() < .2 ? .12 : 1.8 + Math.random() * 2.6); } const off = b < .2;
-    for (const e of bl) { e.setAttribute('transform', `translate(0 140) scale(1 ${Math.max(.06, b).toFixed(2)}) translate(0 -140)`); e.style.opacity = off ? 0 : 1; } for (const e of ld) e.style.display = off ? '' : 'none';
-    for (const e of gl) e.setAttribute('transform', `translate(${(P.gx.x * (e.classList.contains('bo-gm') ? -.35 : .35)).toFixed(1)} ${(P.gy.x * .35).toFixed(1)})`);
-    if (cp) cp.setAttribute('transform', `translate(150 212) skewX(${clamp(-p.br * .9 - P.hr.v * .04 + Math.sin(now * 2.7) * 2, -14, 14).toFixed(1)}) scale(${(1 + Math.sin(now * 3.4) * .025 + Math.max(0, -y) * .0006).toFixed(3)} ${clamp(1 + y * .0012, .72, 1).toFixed(3)}) translate(-150 -212)`); // a capa e as asas balançam e abrem no pulo
-    if (it) it.setAttribute('transform', `translate(${p.lx.toFixed(1)} ${(p.ly - 34).toFixed(1)}) rotate(${(p.hr * .8).toFixed(1)})`); if (m1) { const o = Math.max(0, P.mo.x), w = Math.max(6, P.mw.x), h = o * 25, b = 180.5 + h; m1.setAttribute('d', `M${(150 - w).toFixed(1)} 177Q150 184 ${(150 + w).toFixed(1)} 177C${(150 + w).toFixed(1)} ${(181 + h * 1.34).toFixed(1)} ${(150 - w).toFixed(1)} ${(181 + h * 1.34).toFixed(1)} ${(150 - w).toFixed(1)} 177Z`); m2.style.opacity = h > 7 ? 1 : 0; m2.setAttribute('d', `M${(150 - w * .56).toFixed(1)} ${(b - h * .16).toFixed(1)}Q150 ${(b - h * .72).toFixed(1)} ${(150 + w * .56).toFixed(1)} ${(b - h * .16).toFixed(1)}Q150 ${(b + 2).toFixed(1)} ${(150 - w * .56).toFixed(1)} ${(b - h * .16).toFixed(1)}Z`); }
-    const q = m === 'sad' ? (now - t0) % 1.5 / 1.5 : 1; tr.setAttribute('opacity', m === 'sad' ? Math.min(1, (1 - q) * 3).toFixed(2) : 0); tr.setAttribute('transform', `translate(${(-4 * q).toFixed(1)} ${(26 * q * q).toFixed(1)})`);
+    for (const e of bl) { put(e, 'transform', `translate(0 140) scale(1 ${Math.max(.06, b).toFixed(2)}) translate(0 -140)`); css(e, 'opacity', off ? '0' : '1'); } for (const e of ld) css(e, 'display', off ? '' : 'none');
+    for (const e of gl) put(e, 'transform', `translate(${(P.gx.x * (e.classList.contains('bo-gm') ? -.35 : .35)).toFixed(1)} ${(P.gy.x * .35).toFixed(1)})`);
+    if (cp) put(cp, 'transform', `translate(150 212) skewX(${clamp(-p.br * .9 - P.hr.v * .04 + Math.sin(now * 2.7) * 2, -14, 14).toFixed(1)}) scale(${(1 + Math.sin(now * 3.4) * .025 + Math.max(0, -y) * .0006).toFixed(3)} ${clamp(1 + y * .0012, .72, 1).toFixed(3)}) translate(-150 -212)`); // a capa e as asas balançam e abrem no pulo
+    if (it) put(it, 'transform', `translate(${p.lx.toFixed(1)} ${(p.ly - 34).toFixed(1)}) rotate(${(p.hr * .8).toFixed(1)})`); if (m1) { const o = Math.max(0, P.mo.x), w = Math.max(6, P.mw.x), h = o * 25, b = 180.5 + h; put(m1, 'd', `M${(150 - w).toFixed(1)} 177Q150 184 ${(150 + w).toFixed(1)} 177C${(150 + w).toFixed(1)} ${(181 + h * 1.34).toFixed(1)} ${(150 - w).toFixed(1)} ${(181 + h * 1.34).toFixed(1)} ${(150 - w).toFixed(1)} 177Z`); css(m2, 'opacity', h > 7 ? '1' : '0'); put(m2, 'd', `M${(150 - w * .56).toFixed(1)} ${(b - h * .16).toFixed(1)}Q150 ${(b - h * .72).toFixed(1)} ${(150 + w * .56).toFixed(1)} ${(b - h * .16).toFixed(1)}Q150 ${(b + 2).toFixed(1)} ${(150 - w * .56).toFixed(1)} ${(b - h * .16).toFixed(1)}Z`); }
+    const q = m === 'sad' ? (now - t0) % 1.5 / 1.5 : 1; put(tr, 'opacity', m === 'sad' ? Math.min(1, (1 - q) * 3).toFixed(2) : 0); put(tr, 'transform', `translate(${(-4 * q).toFixed(1)} ${(26 * q * q).toFixed(1)})`);
   }
   const step = dt => { for (let r = Math.min(dt, .05); r > 0; r -= 1 / 120) tick(Math.min(r, 1 / 120)); draw(); }, still = () => { for (let i = 0; i < 24; i++) step(.05); };
   if (calm()) still();
@@ -69,5 +71,12 @@ function doll(svg, w = {}) {
     mouth(o, w) { P.mo.t = o; P.mw.t = w; }, nod(v) { P.hy.v += v; P.sq.v -= v * .004; },
     go(k, again) { if (m !== k) { m = svg.dataset.m = k; fc.innerHTML = DATA.face(guise(k, w)); refs(); t0 = now; } else if (again) t0 = now; if (calm()) still(); } };
 }
-return { dance, doll, calm };
+// Luz que gira ou corre atrás das figuras: desenhada uma vez numa imagem pequena, que a placa de vídeo só estica. Com máscara em CSS, a tela inteira era refeita a cada quadro.
+// beams = [[começo, fim, força], ...] em graus, repetidos a cada `turn` graus; fade = [[distância do centro de 0 a 1, força], ...]
+function rays(c, z, turn, beams, fade, color = '#fff') {
+  c.width = c.height = z; const x = c.getContext('2d'), m = z / 2, g = x.createRadialGradient(m, m, 0, m, m, m); x.fillStyle = color;
+  for (let a = 0; a < 360; a += turn) for (const [p, q, f] of beams) { x.globalAlpha = f; x.beginPath(); x.moveTo(m, m); x.arc(m, m, m, (a + p - 90) * Math.PI / 180, (a + q - 90) * Math.PI / 180); x.fill(); }
+  x.globalAlpha = 1; for (const [at, f] of fade) g.addColorStop(at, `rgba(0,0,0,${f})`); x.globalCompositeOperation = 'destination-in'; x.fillStyle = g; x.fillRect(0, 0, z, z);
+}
+return { dance, doll, calm, rays };
 })();

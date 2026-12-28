@@ -210,7 +210,7 @@ const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, HELP, phase, board, fatN
 let cw = 0;
 const T = () => WORLDS[cw], COL = t => T().col[t], low = (t, w = cw) => WORLDS[w].pieces[t], NAME = (t, w = cw) => { const n = low(t, w).slice(2); return n[0].toUpperCase() + n.slice(1); }; // "o coração" -> "Coração"
 const NCL = WORLDS.reduce((a, w) => a + w.clues.flat().length, 0);
-const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const MQ = matchMedia('(prefers-reduced-motion:reduce)'), calm = () => MQ.matches;
 const wait = ms => new Promise(r => setTimeout(r, calm() ? ms / 2 : ms));
 
 // ---------- Som ----------
@@ -409,6 +409,8 @@ function pill(p, z) {
 function arrow(p, z) { const c = cvs(p), x = c.getContext('2d'), m = p / 2; x.lineJoin = x.lineCap = 'round'; for (const d of [-1, 1]) for (const [q, w] of [['#0a2b66', .12], ['#fff27a', .06]]) { x.strokeStyle = x.fillStyle = q; x.lineWidth = z * w; x.beginPath(); x.moveTo(m + d * z * .42, m - z * .13); x.lineTo(m + d * z * .56, m); x.lineTo(m + d * z * .42, m + z * .13); x.closePath(); x.stroke(); x.fill(); } return c; }
 function dna(p, z) { const c = cvs(p), x = c.getContext('2d'), m = p / 2; x.lineCap = 'round'; for (const [q, w] of [[0, .12], [1, .075]]) for (let i = 0; i < 6; i++) { x.strokeStyle = q ? COL(i) : '#1a0f30'; x.lineWidth = z * w; x.beginPath(); x.arc(m, m, z * .49, i * 1.047, i * 1.047 + .72); x.stroke(); } return c; }
 function halo(p, z) { const c = cvs(p), x = c.getContext('2d'), m = p / 2, a = x.createRadialGradient(m, m, z * .3, m, m, z * .62); a.addColorStop(0, 'rgba(120,225,255,0)'); a.addColorStop(.62, 'rgba(120,225,255,.75)'); a.addColorStop(.74, 'rgba(255,255,255,.95)'); a.addColorStop(.84, 'rgba(90,190,255,.6)'); a.addColorStop(1, 'rgba(90,190,255,0)'); x.fillStyle = a; x.fillRect(0, 0, p, p); return c; }
+// Pontos que sobem do tabuleiro: escritos uma vez e só esticados depois
+const label = (t, f, w) => { const id = t + f + w, o = cuts.txt || (cuts.txt = {}); if (o[id]) return o[id]; if (Object.keys(o).length > 40) cuts.txt = {}; const z = DPR * 1.15, F_ = `800 ${w}px ${FN}`; FX.font = F_; const b = FX.measureText(t).width + w * .5, c = cvs(b * z, w * 1.5 * z), x = c.getContext('2d'); x.scale(z, z); x.font = F_; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineWidth = w * .24; x.strokeStyle = '#2a0f52'; x.strokeText(t, b / 2, w * .75); x.fillStyle = f; x.fillText(t, b / 2, w * .75); c.w = b; return (cuts.txt[id] = c); };
 const glow = c => cuts.glow[c] || (cuts.glow[c] = (() => { const d = cvs(96), x = d.getContext('2d'), a = x.createRadialGradient(48, 48, 0, 48, 48, 48); a.addColorStop(0, '#fff'); a.addColorStop(.25, c); a.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = a; x.fillRect(0, 0, 96, 96); return d; })());
 const blob = c => cuts.blob[c] || (cuts.blob[c] = (() => { const d = cvs(32), x = d.getContext('2d'); x.fillStyle = c; x.beginPath(); x.arc(16, 16, 14, 0, 7); x.fill(); let a = x.createRadialGradient(12, 10, 2, 16, 16, 15); a.addColorStop(0, 'rgba(255,255,255,.75)'); a.addColorStop(.4, 'rgba(255,255,255,0)'); a.addColorStop(1, 'rgba(20,0,40,.5)'); x.fillStyle = a; x.beginPath(); x.arc(16, 16, 14, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.ellipse(11, 9, 3.6, 2.4, -.6, 0, 7); x.fill(); return d; })());
 // Tabuleiro com moldura em relevo, no formato da fase
@@ -438,11 +440,11 @@ function fall(from) {
 function pour() { V = new Map(); g.forEach((q, i) => { if (q.x === 1) return; if (q.x) { newV(q, i); return; } newV(q, i, row(i) - H - .5); }); fall({}); }
 const moving = () => { for (const e of V.values()) if (e.mode) return true; return false; };
 const settled = () => new Promise(ok => { waits.push(ok); wake(); });
-const wake = () => { if (!raf && B) { last = 0; raf = requestAnimationFrame(frame); } };
+const wake = () => { rest_ = false; if (!raf && B) { last = 0; raf = requestAnimationFrame(frame); } };
 function frame(now) {
-  raf = 0; if (K.cur() !== 'trinca' || !g) return; if (last && !lite) { slow = now - last > 30 ? slow + 1 : Math.max(0, slow - .5); if (slow > 24) { slow = 0; lite = ++lvl === SHARP.length - 1; fit(); cancelAnimationFrame(raf); raf = 0; } } const dt = last ? Math.min(.034, (now - last) / 1000) : .016; last = now; let act = false, sp = false; const soft = calm();
+  raf = 0; if (K.cur() !== 'trinca' || !g) return; if (rest_ && last && now - last < 30) { raf = requestAnimationFrame(frame); return; } if (!rest_ && last && !lite) { slow = now - last > 30 ? slow + 1 : Math.max(0, slow - .5); if (slow > 24) { slow = 0; lite = ++lvl === SHARP.length - 1; fit(); cancelAnimationFrame(raf); raf = 0; } } const dt = last ? Math.min(.034, (now - last) / 1000) : .016; last = now; let act = false, sp = false; const soft = calm();
   for (const e of V.values()) {
-    if (e.mode === 'tw') { const k = Math.min(1, (now - e.t0) / e.d), q = 1 - (1 - k) ** 3; e.x = e.x0 + (e.tx - e.x0) * q; e.y = e.y0 + (e.ty - e.y0) * q; if (k >= 1) { e.mode = ''; e.x = e.tx; e.y = e.ty; } act = true; }
+    if (e.mode === 'tw') { const k = Math.max(0, Math.min(1, (now - e.t0) / e.d)), q = 1 - (1 - k) ** 3; e.x = e.x0 + (e.tx - e.x0) * q; e.y = e.y0 + (e.ty - e.y0) * q; if (k >= 1) { e.mode = ''; e.x = e.tx; e.y = e.ty; } act = true; }
     else if (e.mode === 'fall') {
       act = true; if (now >= e.dly) { e.vy += 62 * dt; e.y += e.vy * dt; if (e.y >= e.ty) { const v = e.vy; e.y = e.ty; if (v > 6 && !soft && !e.hop) { e.vy = -v * .17; e.hop = 1; e.vs += Math.min(v, 20) * .42; if (now - landAt > 55) { landAt = now; beep('land', Math.min(1, v / 20)); } } else { e.vy = 0; e.hop = 0; e.mode = ''; } } }
     }
@@ -450,9 +452,9 @@ function frame(now) {
     if (e.kick) { e.kick = Math.max(0, e.kick - dt * 3.2); act = true; } if (e.die) act = true; if (e.s || e.c) sp = true;
   }
   paint(now); if (!moving() && waits.length) { const l = waits; waits = []; l.forEach(f => f()); }
-  if (act || parts.length || sel >= 0 || cur >= 0) raf = requestAnimationFrame(frame); else if (sp && !soft || hint) { if (!spT) spT = setTimeout(() => { spT = 0; if (!raf && B) { last = 0; raf = requestAnimationFrame(frame); } }, 40); }
+  rest_ = !(act || parts.length || sel >= 0 || cur >= 0); if (!rest_ || sp && !soft || hint) raf = requestAnimationFrame(frame);
 }
-let spT = 0, FN = 'Inter,sans-serif';
+let rest_ = false, FN = 'Inter,sans-serif';
 const X = x => OX + (x + .5) * size, Y = y => OY + (y + .5) * size;
 function paint(now) {
   const cv = $('#tvX'); FX.clearRect(0, 0, cv.width, cv.height); if (!cuts) return; const z = size * cuts.k, soft = calm(), tm = now / 1000;
@@ -492,7 +494,7 @@ function paint(now) {
     else if (p.k === 'run') { if (!cuts) continue; const j = Math.min(p.at.length - 2, Math.floor(s * 1000 / p.leg)), q = Math.min(1, s * 1000 / p.leg - j), [a, b] = [p.at[j], p.at[j + 1]], l = b[0] < a[0]; FX.globalAlpha = Math.min(1, (1 - k) * 8); FX.save(); FX.translate(a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q - Math.abs(Math.sin(q * 6.28)) * size * .16); FX.scale(l ? -1 : 1, 1); FX.rotate(.16 * Math.sin(q * 6.28)); const u = 1 + .14 * Math.sin(q * 6.28); im(cuts.run, 0, 0, z * 1.45 * u, z * 1.45 / u); FX.restore(); }
     else if (p.k === 'blob') { FX.globalAlpha = Math.min(1, (1 - k) * 2.5); im(blob(p.c), p.x + p.vx * s, p.y + p.vy * s + 620 * s * s, p.w * (1 - k * .5)); }
     else if (p.k === 'bit') { FX.globalAlpha = 1 - k * k; FX.save(); FX.translate(p.x + p.vx * s, p.y + p.vy * s + 520 * s * s); FX.rotate(p.a + s * 9); FX.scale(1, Math.cos(p.a + s * 11)); FX.fillStyle = p.c; FX.fillRect(-p.w / 2, -p.w / 3, p.w, p.w / 1.5); FX.restore(); }
-    else if (p.k === 'num') { const q = Math.min(1, k * 5); FX.globalAlpha = Math.min(1, (1 - k) * 3); FX.font = `800 ${p.w * (q < 1 ? .4 + q * .75 : 1.15 - Math.min(.15, (k - .2)))}px ${FN}`; FX.textAlign = 'center'; FX.textBaseline = 'middle'; FX.lineJoin = 'round'; FX.lineWidth = p.w * .24; FX.strokeStyle = '#2a0f52'; const y = p.y - k * size * .8; FX.strokeText(p.c, p.x, y); FX.fillStyle = p.f; FX.fillText(p.c, p.x, y); }
+    else if (p.k === 'num') { const q = Math.min(1, k * 5); FX.globalAlpha = Math.min(1, (1 - k) * 3); const c = label(p.c, p.f, p.w), w = c.w * (q < 1 ? .4 + q * .75 : 1.15 - Math.min(.15, k - .2)); im(c, p.x, p.y - k * size * .8, w, w * c.height / c.width); }
   }
   FX.globalAlpha = 1;
 }
@@ -574,10 +576,11 @@ function intro(t, nz) {
 }
 // Caixa surpresa: treme, abre e mostra o que saiu. Devolve o estouro que ela causou, se houver, e a hora de cada casa
 const BOXI = { corre: () => pic(2, 5), frota: () => pic(2, 4), tinta: () => pic(4, 5), vento: () => pic(5, 5), mais: () => pic(3, 5), kit: () => badge(1, 0, 2) }, BOXT = { corre: 'O glóbulo branco corre atrás das iguais e come tudo!', frota: 'Quatro ambulâncias a caminho!', tinta: 'Uma peça virou outra. Olha a reação!', vento: 'O espirro leva três linhas embora!', mais: 'Você ganhou 3 jogadas.', kit: 'Três peças especiais para você usar.' };
+const sun = (o, h) => { o.innerHTML = '<i><canvas></canvas></i>' + h; window.BONECA.rays(o.querySelector('canvas'), 512, 24, [[0, 10, .34]], [[0, 1], [.141, 1], [.85, 0], [1, 0]], 'rgb(255,214,90)'); };
 async function open(c) {
   const me = run, l = BOXES.filter(b => b[0] !== lastBox), k = window.TV_BOX || (lastBox !== 'corre' && Math.random() < .3 ? 'corre' : l[Math.floor(Math.random() * l.length)][0]), o = $('#tvR'); lastBox = k; bump('box'); beep('box'); buz('caixa');
-  o.hidden = false; o.innerHTML = `<i></i><span class="sh">${pic(1, 5)}</span>`; await wait(620); if (me !== run) { o.hidden = true; return null; }
-  o.innerHTML = `<i></i><span class="up">${BOXI[k]()}</span><b>${BOXES.find(b => b[0] === k)[1]}</b>`; beep('clue'); buz('abriu'); say(null, BOXT[k]); await wait(900); o.hidden = true; if (me !== run) return null;
+  o.hidden = false; sun(o, `<span class="sh">${pic(1, 5)}</span>`); await wait(620); if (me !== run) { o.hidden = true; return null; }
+  sun(o, `<span class="up">${BOXI[k]()}</span><b>${BOXES.find(b => b[0] === k)[1]}</b>`); beep('clue'); buz('abriu'); say(null, BOXT[k]); await wait(900); o.hidden = true; if (me !== run) return null;
   const z = surprise(g, c, k), at = {}, slow1 = calm() ? 0 : 1;
   if (z.more) { left += z.more; hud(); $('#tvL').animate([{ transform: 'scale(1.7)' }, { transform: 'none' }], { duration: 420 }); beep('star', 2); return null; }
   if (k === 'kit') { z.at.forEach((i, j) => { const e = V.get(g[i].id); e.s = g[i].s; e.kick = 1; flash(i, '#fff', 1.6, j * 90); }); wake(); beep('made'); await wait(420); return null; }
@@ -589,7 +592,7 @@ async function open(c) {
 // Na primeira vez de cada peça que ajuda, um cartaz mostra o que ela faz
 async function teach([, t, s]) {
   const k = S.tu = S.tu || {}, q = s === 5 ? 1 : s; if (k[q]) return; k[q] = 1; save(); const o = $('#tvR'), me = run;
-  o.hidden = false; o.innerHTML = `<i></i><span class="up">${badge(t, cw, s)}</span><b>${HELP[s][0]}</b><small>${HELP[s][1][0].toUpperCase() + HELP[s][1].slice(1)}.<br>${s === 2 ? 'Troque com qualquer peça para usar.' : 'Junte com 2 iguais para usar.'}</small>`; beep('clue'); await wait(2300); if (me === run) o.hidden = true;
+  o.hidden = false; sun(o, `<span class="up">${badge(t, cw, s)}</span><b>${HELP[s][0]}</b><small>${HELP[s][1][0].toUpperCase() + HELP[s][1].slice(1)}.<br>${s === 2 ? 'Troque com qualquer peça para usar.' : 'Junte com 2 iguais para usar.'}</small>`); beep('clue'); await wait(2300); if (me === run) o.hidden = true;
 }
 // Paciente que chegou embaixo sai do tabuleiro
 async function leave(ex) {
@@ -677,8 +680,8 @@ function party(f, neu, st) {
 // A Boneca entra pulando e fala o texto. item = peça na pata; tv e label = o botão
 function feast(title, text, item, col, tv, label) {
   const D = window.BONECA, me = run, soft = calm(), w = wear();
-  show(`<b class="tv-wt" aria-hidden="true">${title}</b><div class="tv-bl" data-tv="skip">${text}</div><div class="tv-st" data-tv="pet"><i><u></u></i>${D.dance(soft ? 'done' : 'win', item, false, w)}</div>${tell()}<button class="btn w" data-tv="${tv}">${label}</button>`);
-  const v = $('#tvV'), bx = v.querySelector('.tv-bx'), cv = document.createElement('canvas'); bx.classList.add('tv-win'); bx.style.setProperty('--c', col); cv.className = 'tv-cf'; cv.setAttribute('aria-hidden', 'true'); v.append(cv);
+  show(`<b class="tv-wt" aria-hidden="true">${title}</b><div class="tv-bl" data-tv="skip">${text}</div><div class="tv-st" data-tv="pet"><i><canvas></canvas></i>${D.dance(soft ? 'done' : 'win', item, false, w)}</div>${tell()}<button class="btn w" data-tv="${tv}">${label}</button>`);
+  const v = $('#tvV'), bx = v.querySelector('.tv-bx'), cv = document.createElement('canvas'); D.rays(bx.querySelector('.tv-st canvas'), 512, 30, [[0, 12, 1]], [[0, 1], [.17, 1], [.877, 0], [1, 0]]); bx.classList.add('tv-win'); bx.style.setProperty('--c', col); cv.className = 'tv-cf'; cv.setAttribute('aria-hidden', 'true'); v.append(cv);
   F = { me, bx, cv, d: D.doll(bx.querySelector('.gi-dc'), w), w: [...bx.querySelectorAll('.tv-bl span')], t: 0, say: -1, i: 0, p: [], ev: 0, last: 0 }; F.s = speech(F.w); beep('win'); buz('ganhou');
   if (soft) { F.say = 0; F.ev = FEST.length; bx.classList.add('sai', 'fala'); hush(); return; } requestAnimationFrame(festa);
 }

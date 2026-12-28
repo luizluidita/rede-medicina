@@ -77,7 +77,7 @@ test('treino: a certa só depois de responder, vale a primeira; anulada não con
   const { id } = await as(adm, 'reval_start', { p_exam: '2099-1', p_mode: 'treino' }); // a administração entra sem comprar
   assert.strictEqual((await as(adm, 'reval_start', { p_exam: '2099-1', p_mode: 'treino' })).id, id);
   assert.ok((await as(adm, 'reval_get', { p_run: id })).questions.every(q => !('right' in q)));
-  assert.deepStrictEqual(await as(adm, 'reval_answer', { p_run: id, p_n: 1, p_opt: 2 }), { opt: 2, right: 0 }); assert.deepStrictEqual(await as(adm, 'reval_answer', { p_run: id, p_n: 1, p_opt: 0 }), { opt: 2, right: 0 });
+  assert.deepStrictEqual(await as(adm, 'reval_answer', { p_run: id, p_n: 1, p_opt: 2 }), { opt: 2, right: 0, talk: 0 }); assert.deepStrictEqual(await as(adm, 'reval_answer', { p_run: id, p_n: 1, p_opt: 0 }), { opt: 2, right: 0, talk: 0 });
   await as(adm, 'reval_answer', { p_run: id, p_n: 2, p_opt: 1 }); assert.strictEqual((await as(adm, 'reval_answer', { p_run: id, p_n: 4, p_opt: 1 })).right, null);
   const g = await as(adm, 'reval_get', { p_run: id }); assert.deepStrictEqual(g.questions.map(q => 'right' in q), [true, true, false, true]);
   await rejects(as(ana, 'reval_get', { p_run: id }), /./); for (const o of [4, -1, null]) await rejects(as(adm, 'reval_answer', { p_run: id, p_n: 3, p_opt: o }), /inválida/);
@@ -91,4 +91,29 @@ test('prova: não mostra a certa antes do fim, deixa trocar e fecha sozinha no f
   assert.deepStrictEqual(await as(adm, 'reval_answer', { p_run: id, p_n: 2, p_opt: 1 }), { done: true });
   const x = (await as(adm, 'reval_home')).exams[0]; assert.deepStrictEqual([x.last.hits, x.last.valid, x.runs.length], [1, 3, 0]);
   assert.notStrictEqual((await as(adm, 'reval_start', { p_exam: '2099-1', p_mode: 'prova' })).id, id);
+});
+test('comentários: só quem tem o pacote e já viu a resposta; reenvio não repete; só o autor ou a moderação apaga', async () => {
+  const buy = async (u, k) => db.query("insert into app_sales(user_id, product, amount, hash, status, created_at, paid_at) values ($1, 'revalida', 1990, $2, 'paid', _now(), _now())", [u, k]);
+  const caio = await signup('caio'), leo = await signup('leo'), mia = await signup('mia'); await buy(caio, 'p801-aaaaaaaaaaaaaaaaaaaaaaaa'); await buy(leo, 'p802-aaaaaaaaaaaaaaaaaaaaaaaa');
+  const run_ = async (u, m) => (await as(u, 'reval_start', { p_exam: '2099-1', p_mode: m })).id, say = (u, r, n, t, k) => as(u, 'reval_comment', { p_run: r, p_n: n, p_text: t, p_key: k || 'k' + Math.random() }), list = (u, r, n) => as(u, 'reval_comments', { p_run: r, p_n: n });
+  const c = await run_(caio, 'treino'), l = await run_(leo, 'prova');
+  // Antes de responder: nem lê, nem escreve, nem sabe quantos há.
+  await rejects(list(caio, c, 1), /Responda a questão/); await rejects(say(caio, c, 1, 'oi'), /Responda a questão/);
+  await as(caio, 'reval_answer', { p_run: c, p_n: 1, p_opt: 0 }); assert.deepStrictEqual(await list(caio, c, 1), []);
+  await say(caio, c, 1, 'A pista está no exame', 'k1'); await say(caio, c, 1, 'A pista está no exame', 'k1'); assert.strictEqual((await list(caio, c, 1)).length, 1);
+  await rejects(say(caio, c, 1, ' \u200b '), /Escreva/); await rejects(say(caio, c, 1, 'x'.repeat(1001)), /máximo/); await rejects(say(caio, c, 2, 'oi'), /Responda a questão/); await rejects(list(caio, c, 99), /não encontrada/);
+  // Prova em andamento: fechada mesmo na questão respondida.
+  assert.ok(!('talk' in await as(leo, 'reval_answer', { p_run: l, p_n: 1, p_opt: 0 }))); await rejects(list(leo, l, 1), /entregar a prova/); await rejects(say(leo, l, 1, 'oi'), /entregar a prova/); assert.ok(!JSON.stringify(await as(leo, 'reval_get', { p_run: l })).includes('talk'));
+  const f = await as(leo, 'reval_finish', { p_run: l }); assert.deepStrictEqual(f.questions.map(q => q.talk), [1, 0, 0, 0]);
+  const x = (await list(leo, l, 1))[0]; assert.deepStrictEqual([x.text, x.mine, x.author.id], ['A pista está no exame', false, caio]); assert.ok(!JSON.stringify(x).includes('@r.com'));
+  // Quem não comprou não entra, nem pela prova de outra pessoa; a tabela é fechada.
+  await rejects(list(mia, l, 1), /depois da compra/); await rejects(say(mia, l, 1, 'oi'), /depois da compra/); await rejects(list(caio, l, 1), /não encontrada/);
+  await db.query('begin; set local role authenticated'); await rejects(db.query('select * from reval_comments'), /permission denied/); await db.query('rollback');
+  await rejects(as(leo, 'reval_comment_delete', { p_id: x.id }), /não encontrado/); await say(leo, l, 1, 'Concordo');
+  await as(caio, 'reval_comment_delete', { p_id: x.id }); assert.deepStrictEqual((await list(caio, c, 1)).map(y => y.text), ['Concordo']);
+  await as(adm, 'reval_comment_delete', { p_id: (await list(leo, l, 1))[0].id }); assert.deepStrictEqual(await list(leo, l, 1), []);
+  assert.strictEqual((await db.query("select count(*)::int n from audit_log where action = 'remove_reval_comment'")).rows[0].n, 1);
+  // Recarregar a prova não apaga a conversa; estorno fecha.
+  await say(caio, c, 1, 'De novo'); await db.query(read('revalida.sql')); await db.query(sql(EX)); assert.strictEqual((await list(caio, c, 1)).length, 1);
+  await db.query("update app_sales set status = 'reversed' where user_id = $1", [caio]); await rejects(list(caio, c, 1), /depois da compra/);
 });

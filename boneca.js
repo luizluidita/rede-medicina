@@ -22,7 +22,7 @@ const talk = a => { const [rx, ry, hr, br] = HANDS[Math.floor(a / 1.25) % HANDS.
 const done = a => { const c = a % 6; return { ...(c > .5 && c < 2.6 ? swing(a) : { hr: Math.sin(a * 1.5) * 4 }), lx: 50, ly: 206 + Math.sin(a * 2.4) * 6, tw: 1.3, wag: 10 }; };
 const ACT = {
   // Andando: um passo de cada pé (ft), braços trocados e corpo balançando
-  walk: a => { const w = Math.sin(a * 11); return { y: -Math.abs(w) * 9, ft: w, br: w * 4, hr: -w * 5, lx: 86 + w * 9, ly: 260 - w * 16, rx: 214 + w * 9, ry: 260 + w * 16, tw: 1.6, wag: 17 }; },
+  walk: a => { const w = Math.sin(a * 11); return { y: -Math.abs(w) * 9, ft: w, br: w * 4, hr: -w * 5, lx: 103 + w * 9, ly: 262 - w * 13, rx: 197 + w * 9, ry: 262 + w * 13, tw: 1.6, wag: 17 }; },
   win, talk, done, yay: a => (a < 1.96 ? hop(a) : done(a)),
   ok: a => { const c = a % 9; return c > 4 && c < 6 ? { hr: 13, hx: 4, el: 12, er: 16, tw: 1.2, wag: 9 } : c > 7.2 ? swing(a) : {}; },
   hello: a => (a % 5 < 2.4 ? swing(a) : {}), joy: hop, star: hop,
@@ -31,11 +31,12 @@ const ACT = {
   spin: a => { const w = Math.sin(a * 13); return { y: -Math.abs(w) * 7, hy: 4, hr: 4 + w * 2, br: w * 2, lx: 72 + w * 10, ly: 226 - w * 22, rx: 228 + w * 10, ry: 226 + w * 22, tw: 1.6, wag: 17 }; },
   party: a => { const w = Math.sin(a * 7.6), l = w > 0; return { y: -Math.abs(Math.cos(a * 7.6)) * 12, br: w * 7, hr: -w * 9, hx: w * 5, lx: l ? 44 : 62, ly: l ? 164 : 236, rx: l ? 238 : 256, ry: l ? 236 : 164, tw: 1.8, wag: 18 }; }
 };
-const STIFF = { hr: [120, 13], hy: [190, 15], hx: [120, 14], br: [130, 13], sq: [330, 15], el: [130, 8], er: [110, 7.5], lx: [150, 15], ly: [150, 15], rx: [150, 15], ry: [150, 15], gx: [200, 24], gy: [200, 24], tw: [60, 14], mo: [1500, 62], mw: [1100, 56] }, HOME = { hr: 0, hy: 0, hx: 0, br: 0, sq: 1, el: 0, er: 0, lx: 94, ly: 273, rx: 206, ry: 273, tw: 1 };
-// bk = de costas
-const dance = (m, item = '', bk) => `<svg class="gi-dc" data-m="${m}" viewBox="-10 -16 324 357" aria-hidden="true">${bk ? DATA.costas(MOOD[m]) : DATA.boneca({ ...MOOD[m], shadow: true, mid: item && `<g class="bo-it">${item}</g>` })}</svg>`;
-function doll(svg) {
-  const all = c => [...svg.querySelectorAll('.bo-' + c)], one = c => all(c)[0], P = {}, F = { rt: all('rt'), hd: all('hd'), el: all('el'), er: all('er'), pl: all('pl'), pr: all('pr') }, Q = { al: all('al'), ar: all('ar'), tl: all('tl'), tt: all('tt') }, sh = one('sh'), f1 = one('fl'), f2 = one('fr'), fc = one('fc'), it = one('it');
+const STIFF = { hr: [120, 13], hy: [190, 15], hx: [120, 14], br: [130, 13], sq: [330, 15], el: [130, 8], er: [110, 7.5], lx: [150, 15], ly: [150, 15], rx: [150, 15], ry: [150, 15], ln: [150, 15], gx: [200, 24], gy: [200, 24], tw: [60, 14], mo: [1500, 62], mw: [1100, 56] }, HOME = { hr: 0, hy: 0, hx: 0, br: 0, sq: 1, el: 0, er: 0, lx: 101, ly: 277, rx: 199, ry: 277, ln: 66, tw: 1 };
+// bk = de costas; w = roupa que ela está usando: { h, hb, cape, ct }, de WEAR no giro-dados.js
+const guise = (m, w = {}) => ({ ...MOOD[m], h: (MOOD[m].h || '') + (w.h || '') });
+const dance = (m, item = '', bk, w = {}) => `<svg class="gi-dc" data-m="${m}" viewBox="-10 -16 324 357" aria-hidden="true">${bk ? DATA.costas({ ...w, ...guise(m, w) }) : DATA.boneca({ ...w, ...guise(m, w), shadow: true, mid: item && `<g class="bo-it">${item}</g>` })}</svg>`;
+function doll(svg, w = {}) {
+  const all = c => [...svg.querySelectorAll('.bo-' + c)], one = c => all(c)[0], P = {}, F = { rt: all('rt'), hd: all('hd'), el: all('el'), er: all('er'), pl: all('pl'), pr: all('pr') }, Q = { al: all('al'), ao: all('ao'), ar: all('ar'), aq: all('aq'), tl: all('tl'), tt: all('tt') }, sh = one('sh'), f1 = one('fl'), f2 = one('fr'), fc = one('fc'), it = one('it'), cp = one('cp'), bk = fc.style.display === 'none';
   for (const k in STIFF) P[k] = { x: HOME[k] || 0, v: 0, t: HOME[k] || 0 }; P.mw.x = P.mw.t = 17;
   let m = svg.dataset.m, t0 = 0, now = Math.random() * 3, nb = now + 1.5, look = 0, tail = 0, py = 0, y = 0, fl = 0, ft = 0, m1, m2, bl, ld, gl, tr;
   const refs = () => { bl = all('bl'); ld = all('ld'); gl = all('gl'); tr = one('tr'); m1 = one('m1'); m2 = one('m2'); }; refs(); t0 = now;
@@ -50,13 +51,14 @@ function doll(svg) {
   }
   function draw() {
     const br = Math.sin(now * 2.5), w = Math.sin(tail) * P.tw.x, w2 = Math.sin(tail - .8) * 24 * P.tw.x, up = clamp(P.tw.x, 0, 1), p = { y, sy: P.sq.x * (1 + br * .009), sx: 1 + (1 - P.sq.x) * .55 - br * .004, tx: 246 + w * 10, ty: 306 - 34 * up, ex: 250 + w2, ey: 304 - 74 * up };
-    for (const k in HOME) p[k] = P[k].x; p.hy -= br * 1.6; const G = DATA.geo(p);
+    for (const k in HOME) p[k] = P[k].x; p.hy -= br * 1.6; const G = DATA.geo(bk ? DATA.behind(p) : p);
     for (const k in F) for (const e of F[k]) e.setAttribute('transform', k === 'rt' && fl ? `translate(0 ${y.toFixed(1)}) rotate(${fl.toFixed(1)} 150 214) translate(0 ${(-y).toFixed(1)}) ${G[k]}` : G[k]); for (const k in Q) for (const e of Q[k]) e.setAttribute('d', G[k]);
     f1.setAttribute('transform', `translate(0 ${(-Math.max(0, ft) * 20).toFixed(1)})`); f2.setAttribute('transform', `translate(0 ${(-Math.max(0, -ft) * 20).toFixed(1)})`);
     sh.setAttribute('rx', Math.max(20, 66 + Math.min(0, y) * .22)); sh.setAttribute('opacity', y > 8 ? 0 : Math.max(.05, .22 + y * .0014));
     let b = 1; if (now > nb) { const q = (now - nb) / .17; b = q < 1 ? Math.abs(1 - 2 * q) : 1; if (q >= 1) nb = now + (Math.random() < .2 ? .12 : 1.8 + Math.random() * 2.6); } const off = b < .2;
     for (const e of bl) { e.setAttribute('transform', `translate(0 140) scale(1 ${Math.max(.06, b).toFixed(2)}) translate(0 -140)`); e.style.opacity = off ? 0 : 1; } for (const e of ld) e.style.display = off ? '' : 'none';
     for (const e of gl) e.setAttribute('transform', `translate(${(P.gx.x * (e.classList.contains('bo-gm') ? -.35 : .35)).toFixed(1)} ${(P.gy.x * .35).toFixed(1)})`);
+    if (cp) cp.setAttribute('transform', `translate(150 212) skewX(${clamp(-p.br * .9 - P.hr.v * .04 + Math.sin(now * 2.7) * 2, -14, 14).toFixed(1)}) scale(${(1 + Math.sin(now * 3.4) * .025 + Math.max(0, -y) * .0006).toFixed(3)} ${clamp(1 + y * .0012, .72, 1).toFixed(3)}) translate(-150 -212)`); // a capa e as asas balançam e abrem no pulo
     if (it) it.setAttribute('transform', `translate(${p.lx.toFixed(1)} ${(p.ly - 34).toFixed(1)}) rotate(${(p.hr * .8).toFixed(1)})`); if (m1) { const o = Math.max(0, P.mo.x), w = Math.max(6, P.mw.x), h = o * 25, b = 180.5 + h; m1.setAttribute('d', `M${(150 - w).toFixed(1)} 177Q150 184 ${(150 + w).toFixed(1)} 177C${(150 + w).toFixed(1)} ${(181 + h * 1.34).toFixed(1)} ${(150 - w).toFixed(1)} ${(181 + h * 1.34).toFixed(1)} ${(150 - w).toFixed(1)} 177Z`); m2.style.opacity = h > 7 ? 1 : 0; m2.setAttribute('d', `M${(150 - w * .56).toFixed(1)} ${(b - h * .16).toFixed(1)}Q150 ${(b - h * .72).toFixed(1)} ${(150 + w * .56).toFixed(1)} ${(b - h * .16).toFixed(1)}Q150 ${(b + 2).toFixed(1)} ${(150 - w * .56).toFixed(1)} ${(b - h * .16).toFixed(1)}Z`); }
     const q = m === 'sad' ? (now - t0) % 1.5 / 1.5 : 1; tr.setAttribute('opacity', m === 'sad' ? Math.min(1, (1 - q) * 3).toFixed(2) : 0); tr.setAttribute('transform', `translate(${(-4 * q).toFixed(1)} ${(26 * q * q).toFixed(1)})`);
   }
@@ -65,7 +67,7 @@ function doll(svg) {
   return { svg, step, mood: () => m,
     // Boca: abertura de 0 a 1 e metade da largura; nod = um aceno curto com a cabeça, na sílaba forte
     mouth(o, w) { P.mo.t = o; P.mw.t = w; }, nod(v) { P.hy.v += v; P.sq.v -= v * .004; },
-    go(k, again) { if (m !== k) { m = svg.dataset.m = k; fc.innerHTML = DATA.face(MOOD[k]); refs(); t0 = now; } else if (again) t0 = now; if (calm()) still(); } };
+    go(k, again) { if (m !== k) { m = svg.dataset.m = k; fc.innerHTML = DATA.face(guise(k, w)); refs(); t0 = now; } else if (again) t0 = now; if (calm()) still(); } };
 }
 return { dance, doll, calm };
 })();

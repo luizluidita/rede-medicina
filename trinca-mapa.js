@@ -16,6 +16,7 @@ let GC = $('.tm-g'), gl = null, prog, U_ = {}, tex = {}, flat = null; const OC =
 let W = 0, H = 0, Z = 1, vh = 0, mid = 0, foot = 0, dpr = 1, y0 = 0, base = 0, slip = 0, free = false; // free = a pessoa arrastou o mapa no meio da caminhada; slip = ajuste de altura que ainda falta deslizar
 // Z = zoom da tela; vh = altura em passos; y0 e mid = onde a Boneca fica na tela
 let on = false, mode = 'mapa', raf = 0, last = 0, tm = 0, pos = 130, cam = 130, goal = null, trip = null, parts = [], arrive = {}, still = 0, need = true;
+const TURN = LEG * 4; let lap = 0; // o mapa mostra uma volta de cada vez, da largada à chegada
 const mine = () => K.far() + 1; // fase da vez
 function size() {
   const w = K.root.clientWidth, h = K.root.clientHeight; if (!w || !h) return; const d = Math.min(2, devicePixelRatio || 1); if (w !== W || h !== H || d !== dpr) { W = w; H = h; dpr = d; for (const c of [GC, OC]) { c.width = Math.round(w * d); c.height = Math.round(h * d); } }
@@ -28,7 +29,7 @@ const uAt = y => { const s = Math.max(.2, (y - y0 + HT) / HT); return F / s - F 
 // ---------- Chão ----------
 const VS = '#version 300 es\nin vec2 a;out vec2 p;void main(){p=a*.5+.5;gl_Position=vec4(a,0.,1.);}';
 const FS = `#version 300 es
-precision highp float;in vec2 p;out vec4 o;uniform vec2 R;uniform float cam,cx,mx,y0,t,dim;uniform ivec2 w;uniform vec3 fa,fb;uniform sampler2D A,B;
+precision highp float;in vec2 p;out vec4 o;uniform vec2 R;uniform float cam,cx,mx,y0,t,dim;uniform ivec2 w;uniform vec3 fa,fb;uniform float sk,hl;uniform sampler2D A,B;
 const float L=${LEN}.,V=${OV}.,W=${WID}.,F=${F}.,H=${HT}.;
 float path(float u){return 78.*sin(u*6.2831853/780.)+24.*sin(u*6.2831853/520.+1.);}
 vec2 uv(float x,float u){return vec2(x/W+.5,(L-u)/(L+V));}
@@ -47,14 +48,15 @@ vec4 ground(int k,int th,float x,float u){
 void main(){
   float y=R.y*(1.-p.y),s=max((y-y0+H)/H,.12),d=F/s,u=cam+d-F,x=(p.x*R.x-mx)/s+cx; vec3 c;
   float al=smoothstep(L-3.,L-150.,u);c=mix(ground(1,w.y,x,u-L).rgb,ground(0,w.x,x,min(u,L)).rgb,al);
-  vec3 fg=mix(fb,fa,al);float r=length(vec2(x-path(cam),(u-cam)*.8));
+  vec3 fg=mix(fb,fa,al);
+  if(sk>0.){float w1=sin(x*.021+sin(u*.013)*2.1)*sin(u*.017+sin(x*.011)*1.7+t*.12),q=smoothstep(hl-40.,hl+190.,u)*sk;c=mix(c,vec3(dot(c,vec3(.36,.42,.22)))*mix(vec3(.78,.92,.42),vec3(.62,.40,.86),smoothstep(-.35,.45,w1))*1.35,q*(.50+.28*abs(w1)));fg=mix(fg,vec3(.10,.13,.07),q*.8);}float r=length(vec2(x-path(cam),(u-cam)*.8));
   c*=mix(.66,1.12,exp(-r*r/150000.));float fog=smoothstep(480.,1130.,u-cam);c=mix(c,fg,fog*.92);
   float ed=smoothstep(.62,1.,abs(p.x-.5)*2.);c*=1.-.42*ed;c*=1.-.25*smoothstep(.75,1.,1.-p.y);c=mix(c,fg*.8,dim);o=vec4(c,1.);}`;
 function setup() {
   gl = GC.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' }); if (!gl) return false;
   const sh = (t, s) => { const q = gl.createShader(t); gl.shaderSource(q, s); gl.compileShader(q); return q; }; prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; return false; } gl.useProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); const a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-  for (const k of ['R', 'cam', 'cx', 'mx', 'y0', 't', 'dim', 'w', 'fa', 'fb', 'A', 'B']) U_[k] = gl.getUniformLocation(prog, k); return true;
+  for (const k of ['R', 'cam', 'cx', 'mx', 'y0', 't', 'dim', 'w', 'fa', 'fb', 'sk', 'hl', 'A', 'B']) U_[k] = gl.getUniformLocation(prog, k); return true;
 }
 // Sem WebGL (ou se o aparelho desistir dele no meio): outro canvas, com o chão em faixas
 function plain() { gl = null; tex = {}; const c = cvs(GC.width, GC.height); c.className = 'tm-g'; GC.replaceWith(c); GC = c; flat = c.getContext('2d'); need = true; }
@@ -73,15 +75,18 @@ function paint() {
   const low = uAt(vh), r = Math.max(0, Math.floor(low / LEN)), a = r % 4, b = (r + 1) % 4, base = r * LEN;
   if (gl) {
     gl.viewport(0, 0, GC.width, GC.height); gl.activeTexture(gl.TEXTURE0); const ta = texture(a); gl.bindTexture(gl.TEXTURE_2D, ta); gl.activeTexture(gl.TEXTURE1); const tb = uAt(0) > base + LEN - OV ? texture(b) : tex[b] || ta; gl.bindTexture(gl.TEXTURE_2D, tb); gl.uniform1i(U_.A, 0); gl.uniform1i(U_.B, 1);
-    gl.uniform2f(U_.R, W / Z, vh); gl.uniform1f(U_.cam, cam - base); gl.uniform1f(U_.cx, camX()); gl.uniform1f(U_.mx, mid); gl.uniform1f(U_.y0, y0); gl.uniform1f(U_.t, calm() ? 0 : tm % 4000); gl.uniform1f(U_.dim, mode === 'jogo' ? .30 : 0); gl.uniform2i(U_.w, a, b); gl.uniform3fv(U_.fa, FOG[a]); gl.uniform3fv(U_.fb, FOG[b]); gl.drawArrays(gl.TRIANGLES, 0, 3); return;
+    gl.uniform2f(U_.R, W / Z, vh); gl.uniform1f(U_.cam, cam - base); gl.uniform1f(U_.cx, camX()); gl.uniform1f(U_.mx, mid); gl.uniform1f(U_.y0, y0); gl.uniform1f(U_.t, calm() ? 0 : tm % 4000); gl.uniform1f(U_.dim, mode === 'jogo' ? .30 : 0); gl.uniform2i(U_.w, a, b); gl.uniform1f(U_.sk, lap % 2 ? 1 : 0); gl.uniform1f(U_.hl, at(mine()) - base); gl.uniform3fv(U_.fa, FOG[a]); gl.uniform3fv(U_.fb, FOG[b]); gl.drawArrays(gl.TRIANGLES, 0, 3); return;
   }
   const x = flat, k = dpr * Z; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = css(FOG[a]); x.fillRect(0, 0, GC.width, GC.height); x.setTransform(k, 0, 0, k, 0, 0); const st = 2 / Z;
   for (const [i, bs] of [[load(`trinca-chao${b}.webp`), base + LEN], [load(`trinca-chao${a}.webp`), base]]) { if (!ready(i)) continue; const q = i.naturalHeight / (LEN + OV); for (let y = 0; y < vh; y += st) { const s = (y - y0 + HT) / HT, u1 = uAt(y) - bs, u2 = uAt(y + st) - bs; if (s < .1 || u1 > LEN || u2 < -OV) continue; x.drawImage(i, 0, (LEN - u1) * q, i.naturalWidth, Math.max(.5, (u1 - u2) * q), mid + (-WID / 2 - camX()) * s, y, WID * s, st + .4); } }
-  const g = x.createLinearGradient(0, 0, 0, vh); g.addColorStop(0, css(FOG[a])); g.addColorStop(.35, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W / Z, vh); if (mode === 'jogo') { x.fillStyle = 'rgba(20,4,30,.3)'; x.fillRect(0, 0, W / Z, vh); }
+  const g = x.createLinearGradient(0, 0, 0, vh); g.addColorStop(0, css(FOG[a])); g.addColorStop(.35, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W / Z, vh); if (lap % 2) { x.fillStyle = 'rgba(70,96,30,.34)'; x.fillRect(0, 0, W / Z, P(at(mine()) + 60, 0).y); } if (mode === 'jogo') { x.fillStyle = 'rgba(20,4,30,.3)'; x.fillRect(0, 0, W / Z, vh); }
 }
 
 // ---------- Paradas e órgãos ----------
 const cut = {}; // órgão pronto; dark = a versão apagada, das fases que ainda não abriram
+function germ(g, dark) {
+  const id = 'g' + g + (dark ? 'd' : ''); if (cut[id]) return cut[id]; const i = load('trinca-germes.webp'); if (!ready(i)) return null; const z = i.naturalHeight, c = cvs(z, z), x = c.getContext('2d'); x.drawImage(i, g * z, 0, z, z, 0, 0, z, z); if (dark) { x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(26,12,48,.62)'; x.fillRect(0, 0, z, z); } return (cut[id] = c);
+}
 function organ(w, k, dark) {
   const id = w + '.' + k + (dark ? 'd' : ''); if (cut[id]) return cut[id]; const i = load(`trinca-marcos${w}.webp`); if (!ready(i)) return null; const z = i.naturalWidth / 3, c = cvs(z, z), x = c.getContext('2d'); x.drawImage(i, k % 3 * z, Math.floor(k / 3) * z, z, z, 0, 0, z, z);
   if (dark) { x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(26,12,48,.74)'; x.fillRect(0, 0, z, z); } return (cut[id] = c);
@@ -105,12 +110,27 @@ function mark(n) {
   const z = 146 * s; O.fillStyle = 'rgba(10,2,22,.40)'; O.beginPath(); O.ellipse(p.x + 5 * s, p.y, z * .40 * (1 - lift * .012), z * .12, 0, 0, 7); O.fill();
   if (!shut) { const g = O.createRadialGradient(p.x, p.y - z * .5, 0, p.x, p.y - z * .5, z * .72); g.addColorStop(0, 'rgba(255,240,220,.34)'); g.addColorStop(1, 'rgba(255,240,220,0)'); O.fillStyle = g; O.fillRect(p.x - z, p.y - z * 1.3, z * 2, z * 1.6); }
   if (i) O.drawImage(i, p.x - z * a / 2, p.y - z * b * .97 - lift * s, z * a, z * b);
-  if (mode === 'jogo') return; const t = names[w][k], fs = Math.max(11.5, 15 * s); O.font = `600 ${fs}px ${K.font()}`; O.textAlign = 'center'; O.textBaseline = 'middle'; const tw = O.measureText(t).width + fs * 1.3, X = clamp(p.x, tw / 2 + 5, W / Z - tw / 2 - 5), Y = p.y + 12 * s; O.fillStyle = shut ? 'rgba(40,26,66,.88)' : 'rgba(255,255,255,.95)'; O.beginPath(); O.roundRect(X - tw / 2, Y - fs * .8, tw, fs * 1.6, fs * .8); O.fill(); O.fillStyle = shut ? '#cfc6e4' : '#3a1446'; O.fillText(t, X, Y + fs * .06);
+  if (K.ill(n) && (shut || !K.stars(n))) germs(n, p, s, shut);
+  if (mode === 'jogo') return; const t = shut || !K.stars(n) ? K.name(n) : names[w][k], fs = Math.max(11.5, 15 * s); O.font = `600 ${fs}px ${K.font()}`; O.textAlign = 'center'; O.textBaseline = 'middle'; const tw = O.measureText(t).width + fs * 1.3, X = clamp(p.x, tw / 2 + 5, W / Z - tw / 2 - 5), Y = p.y + 12 * s; O.fillStyle = shut ? 'rgba(40,26,66,.88)' : 'rgba(255,255,255,.95)'; O.beginPath(); O.roundRect(X - tw / 2, Y - fs * .8, tw, fs * 1.6, fs * .8); O.fill(); O.fillStyle = shut ? '#cfc6e4' : '#3a1446'; O.fillText(t, X, Y + fs * .06);
+}
+// Volta das doenças: o causador ronda o lugar até a fase ser vencida
+function germs(n, p, s, shut) {
+  const i = germ(K.ill(n).g, shut); if (!i) return; for (const [a, b, z, v] of [[-52, 96, 62, 0], [50, 58, 50, 2.1], [30, 128, 38, 4.2]]) { const t = calm() ? v : tm * .9 + v, X = p.x + (a + 9 * Math.sin(t * 1.3)) * s, Y = p.y - (b + 8 * Math.sin(t * 1.9)) * s, r = z * s; O.save(); O.translate(X, Y); O.rotate(.35 * Math.sin(t * .7)); O.drawImage(i, -r / 2, -r / 2, r, r); O.restore(); }
 }
 // Nome do tema pintado no chão, na entrada de cada região
-function title(r) { const u = r * LEN + 52, p = P(u, path(u)), s = p.s; if (p.y > vh + 40) return; O.save(); O.translate(p.x, p.y); O.scale(s, s * s * TILT); O.font = `700 46px ${K.font()}`; O.textAlign = 'center'; O.textBaseline = 'middle'; O.lineJoin = 'round'; O.lineWidth = 11; O.strokeStyle = 'rgba(30,6,44,.72)'; const t = K.themes[r % 4]; O.strokeText(t, 0, 0); O.fillStyle = '#fff'; O.fillText(t, 0, 0); O.restore(); }
+function title(r) { const u = r * LEN + 52, p = P(u, path(u)), s = p.s; if (p.y > vh + 40) return; O.save(); O.translate(p.x, p.y); O.scale(s, s * s * TILT); O.font = `700 46px ${K.font()}`; O.textAlign = 'center'; O.textBaseline = 'middle'; O.lineJoin = 'round'; O.lineWidth = 11; O.strokeStyle = 'rgba(30,6,44,.72)'; const t = K.themes[r % 4], l = r % 4 || r < 4 ? '' : `Volta ${r / 4 + 1}`; O.strokeText(t, 0, 0); O.fillStyle = '#fff'; O.fillText(t, 0, 0); if (l) { O.font = `700 34px ${K.font()}`; O.strokeText(l, 0, 44); O.fillStyle = '#ffd735'; O.fillText(l, 0, 44); } O.restore(); }
+// Fim do caminho: um portal de chegada depois da última fase da volta, com o prêmio embaixo até a pessoa ganhar. O que vem depois some na luz
+function gate() {
+  const n = (lap + 1) * TURN, u = at(n) + 222, x0 = path(u), p = P(u, x0), s = p.s, w = 128 * s, h = 190 * s, py = p.y, hw = w + 24 * s; p.x = hw * 2 > W / Z ? mid : clamp(p.x, hw, W / Z - hw); if (py < -30 || py > vh + 240 * s) return; const got = K.got(n);
+  const lg = O.createLinearGradient(0, py - 330 * s, 0, py + 26 * s); lg.addColorStop(0, 'rgba(255,214,120,0)'); lg.addColorStop(.35, 'rgba(255,226,150,.75)'); lg.addColorStop(.7, 'rgba(255,246,214,.92)'); lg.addColorStop(.88, 'rgba(255,240,190,.45)'); lg.addColorStop(1, 'rgba(255,240,190,0)'); O.fillStyle = lg; O.fillRect(0, py - 330 * s, W / Z, 356 * s);
+  if (!calm()) { O.save(); O.translate(p.x, py - h * .55); O.rotate(tm * .12); O.fillStyle = 'rgba(255,255,255,.35)'; for (let i = 0; i < 12; i++) { O.rotate(.5236); O.beginPath(); O.moveTo(0, 0); O.lineTo(-20 * s, -210 * s); O.lineTo(20 * s, -210 * s); O.fill(); } O.restore(); }
+  for (const d of [-1, 1]) { const X = p.x + d * w; O.fillStyle = 'rgba(10,2,22,.35)'; O.beginPath(); O.ellipse(X, py, 30 * s, 9 * s, 0, 0, 7); O.fill(); const g = O.createLinearGradient(X - 13 * s, 0, X + 13 * s, 0); g.addColorStop(0, '#ff9fd0'); g.addColorStop(.4, '#ee1d86'); g.addColorStop(1, '#8d0b55'); O.fillStyle = g; O.beginPath(); O.roundRect(X - 13 * s, py - h, 26 * s, h, 9 * s); O.fill(); O.fillStyle = 'rgba(255,255,255,.85)'; for (let k = 0; k < 4; k++) { O.beginPath(); O.moveTo(X - 13 * s, py - (18 + k * 44) * s); O.lineTo(X + 13 * s, py - (32 + k * 44) * s); O.lineTo(X + 13 * s, py - (48 + k * 44) * s); O.lineTo(X - 13 * s, py - (34 + k * 44) * s); O.fill(); } O.fillStyle = '#ffd735'; O.beginPath(); O.arc(X, py - h - 8 * s, 17 * s, 0, 7); O.fill(); O.strokeStyle = '#96560a'; O.lineWidth = 3 * s; O.stroke(); }
+  const by = py - h - 6 * s, bh = 62 * s, q = 15.5 * s; O.fillStyle = '#fff'; O.strokeStyle = '#4a1240'; O.lineWidth = 4 * s; O.beginPath(); O.roundRect(p.x - w - 4 * s, by, w * 2 + 8 * s, bh, 12 * s); O.fill(); O.stroke(); O.save(); O.clip(); O.fillStyle = '#2a1440'; for (let r = 0; r < 4; r++) for (let c = 0; c < 18; c++) if ((r + c) % 2 && (r === 0 || r === 3)) O.fillRect(p.x - w - 4 * s + c * q, by + r * q, q, q); O.restore();
+  O.font = `700 ${32 * s}px ${K.font()}`; O.textAlign = 'center'; O.textBaseline = 'middle'; O.fillStyle = '#e8157f'; O.lineWidth = 7 * s; O.strokeStyle = '#fff'; O.lineJoin = 'round'; O.strokeText('CHEGADA', p.x, by + bh * .53); O.fillText('CHEGADA', p.x, by + bh * .53);
+  if (got) return; const z = 112 * s, X = p.x + side(n) * 58 * s, b = calm() ? 0 : Math.abs(Math.sin(tm * 2.6)) * 9 * s; O.fillStyle = 'rgba(10,2,22,.35)'; O.beginPath(); O.ellipse(X, py + 6 * s, z * .36, z * .1, 0, 0, 7); O.fill(); K.gift(O, X - z / 2, py + 6 * s - z * .93 - b, z);
+}
 function over() {
-  O.setTransform(dpr * Z, 0, 0, dpr * Z, 0, 0); O.clearRect(0, 0, W / Z, vh); const lo = Math.max(1, Math.floor((uAt(vh + 150) - 130) / GAP) + 1), hi = Math.floor((uAt(0) - 130) / GAP) + 1;
+  O.setTransform(dpr * Z, 0, 0, dpr * Z, 0, 0); O.clearRect(0, 0, W / Z, vh); const lo = Math.max(lap * TURN + 1, Math.floor((uAt(vh + 150) - 130) / GAP) + 1), hi = Math.min((lap + 1) * TURN, Math.floor((uAt(0) - 130) / GAP) + 1); if (mode !== 'jogo') gate();
   for (let n = hi; n >= lo; n--) { const u = at(n), a = mode === 'jogo' ? 1 : clamp((yOf(s_(u)) - 66 / Z) / 60, 0, 1); if (!a) continue; O.globalAlpha = a; mark(n); if (mode === 'jogo') continue; node(n); }
   if (mode !== 'jogo') for (let n = hi; n >= lo; n--) if (spot(n) === 0) { O.globalAlpha = clamp((yOf(s_(at(n) - 78)) - 66 / Z) / 60, 0, 1); title(Math.floor((n - 1) / LEG)); } O.globalAlpha = 1; // por cima dos órgãos, para ler inteiro
   parts = parts.filter(p => tm < p.t0 + p.d); for (const p of parts) { const q = (tm - p.t0) / p.d; if (q < 0) continue; const g = P(p.u, p.x), s = g.s, X = g.x + p.vx * q * s, Y = g.y - (p.h + p.vy * q - p.g * q * q) * s; O.globalAlpha = p.k === 'ring' ? 1 - q : Math.min(1, (1 - q) * 2); if (p.k === 'star') star5(O, X, Y, p.r * s, p.c); else if (p.k === 'ring') { O.strokeStyle = p.c; O.lineWidth = 7 * s * (1 - q); O.beginPath(); O.ellipse(X, Y, p.r * s * q, p.r * s * s * TILT * q, 0, 0, 7); O.stroke(); } else { O.fillStyle = p.c; O.beginPath(); O.arc(X, Y, p.r * s * (p.k === 'dust' ? .5 + q : 1), 0, 7); O.fill(); } } O.globalAlpha = 1;
@@ -121,7 +141,7 @@ function burst(n, u = at(n), x = path(u), h = 10) { for (let i = 0; i < 26; i++)
 // ---------- Boneca ----------
 // Duas: de frente, quando para ou volta, e de costas, quando avança. Ao virar, a troca acontece no meio do giro
 let dolls = null, back = false, turn = 0, lean = 0;
-function dress() { if (dolls) return; DOG.innerHTML = D.dance('hello') + D.dance('walk', '', true); dolls = [...DOG.children].map(e => D.doll(e)); dolls[1].svg.style.display = 'none'; }
+function dress() { if (dolls) return; const w = K.wear(); DOG.innerHTML = D.dance('hello', '', false, w) + D.dance('walk', '', true, w); dolls = [...DOG.children].map(e => D.doll(e, w)); dolls[back ? 0 : 1].svg.style.display = 'none'; }
 const say = m => { dress(); dolls[0].go(m); };
 let side_ = false; // para que lado ela deve ficar
 function face(b) { side_ = b; if (b !== back && turn <= 0) turn = 1; }
@@ -154,9 +174,9 @@ function frame(now) {
   const act = trip || drag || Math.abs(vel) > 4 || goal != null || parts.length || turn > 0 || slip; if (!act && last && now - last < 30) { raf = requestAnimationFrame(frame); return; } // parado, desenha pela metade
   const dt = last ? Math.min(.05, (now - last) / 1000) : .016; last = now; tm += dt; const sp = stride(dt); if (slip) { slip *= Math.exp(-dt * 9); if (Math.abs(slip) < .4) slip = 0; y0 = base + slip; need = true; }
   if ((trip || sp) && !free && !(drag && drag.mv)) { cam += (pos - cam) * Math.min(1, dt * 7); vel = 0; } else if (goal != null && !(drag && drag.mv)) { cam += (goal - cam) * Math.min(1, dt * 6); if (Math.abs(goal - cam) < 1) { cam = goal; goal = null; } } else if (!drag && Math.abs(vel) > 4) { cam += vel * dt; vel *= Math.exp(-dt * 3.2); }
-  cam = clamp(cam, 90, top()); ground(); over(); dog(dt, sp); K.seen(Math.max(1, Math.round((cam - 130) / GAP) + 1), Math.abs(cam - pos) > 320 || P(pos, 0).y * Z > (W > H * 1.2 ? H : H - foot) + 12); if (!calm() || act || need) { need = false; raf = requestAnimationFrame(frame); }
+  cam = clamp(cam, at(lap * TURN + 1) - 40, top()); ground(); over(); dog(dt, sp); K.seen(clamp(Math.round((cam - 130) / GAP) + 1, lap * TURN + 1, (lap + 1) * TURN), Math.abs(cam - pos) > 320 || P(pos, 0).y * Z > (W > H * 1.2 ? H : H - foot) + 12); if (!calm() || act || need) { need = false; raf = requestAnimationFrame(frame); }
 }
-const top = () => at(mine()) + 620; // dá para espiar um pouco à frente
+const top = () => Math.min(at(mine()) + 620, Math.max(at((lap + 1) * TURN) + 130, pos)); // dá para espiar um pouco à frente
 
 // ---------- Toque ----------
 let drag = null, vel = 0; const E = K.root;
@@ -170,12 +190,12 @@ addEventListener('pointerup', e => {
 });
 addEventListener('pointercancel', () => { drag = null; }); new ResizeObserver(() => { size(); wake(); }).observe(E);
 
-const api = { LEG, world, spot, walk, burst, say, wake,
-  open(n, h) { on = true; mode = 'mapa'; foot = h; E.dataset.m = 'mapa'; if (trip) trip.ok(false); trip = null; vel = v = 0; goal = null; pos = cam = at(n); side_ = free = false; slip = 0; size(); dress(); if (back) { back = false; dolls[0].svg.style.display = ''; dolls[1].svg.style.display = 'none'; } turn = 0; load(`trinca-marcos${world(n + 1)}.webp`); wake(); },
+const api = { redress() { dolls = null; dress(); wake(); }, LEG, world, spot, walk, burst, say, wake,
+  open(n, h) { on = true; mode = 'mapa'; foot = h; lap = Math.floor((n - 1) / TURN); E.dataset.m = 'mapa'; if (trip) trip.ok(false); trip = null; vel = v = 0; goal = null; pos = cam = at(n); side_ = free = false; slip = 0; size(); dress(); if (back) { back = false; dolls[0].svg.style.display = ''; dolls[1].svg.style.display = 'none'; } turn = 0; load(`trinca-marcos${world(n + 1)}.webp`); wake(); },
   // Fundo da partida: o mesmo lugar do mapa, visto de perto
-  match(n) { if (trip) trip.ok(false); trip = null; v = slip = 0; mode = 'jogo'; on = true; E.dataset.m = 'jogo'; goal = at(n) - 20; if (Math.abs(cam - goal) > 900) cam = goal - 260; size(); wake(); },
+  match(n) { if (trip) trip.ok(false); trip = null; v = slip = 0; mode = 'jogo'; lap = Math.floor((n - 1) / TURN); on = true; E.dataset.m = 'jogo'; goal = at(n) - 20; if (Math.abs(cam - goal) > 900) cam = goal - 260; size(); wake(); },
   pop(n) { arrive[n] = tm; burst(n); }, look(n) { free = false; goal = at(n); wake(); }, foot(h) { if (h !== foot) { const o = y0; foot = h; slip = 0; size(); slip = calm() ? 0 : o - base; y0 = base + slip; wake(); } }, stop() { on = false; drag = null; }, moving: () => !!trip,
   // Parada seguinte para o lado d; andando, conta do destino (mesmo lado) ou de onde ela está (meia-volta)
-  next(d, to) { const q = (pos - 130) / GAP + 1, r = Math.round(q), same = to && Math.sign(to - q) === d; return same ? to + d : Math.abs(q - r) < .04 ? r + d : d > 0 ? Math.ceil(q) : Math.floor(q); }, at: () => Math.round((pos - 130) / GAP) + 1, st: () => ({ pos, cam, back, v, gl: !!gl, at: P(pos, path(pos)), Z }) };
+  next(d, to) { const q = (pos - 130) / GAP + 1, r = Math.round(q), same = to && Math.sign(to - q) === d; return same ? to + d : Math.abs(q - r) < .04 ? r + d : d > 0 ? Math.ceil(q) : Math.floor(q); }, at: () => Math.min(Math.round((pos - 130) / GAP) + 1, (lap + 1) * TURN), st: () => ({ pos, cam, back, v, gl: !!gl, at: P(pos, path(pos)), Z }) };
 return api;
 };

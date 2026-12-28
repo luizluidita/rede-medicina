@@ -123,4 +123,14 @@ return [
         [3, 'Quem tem o núcleo em forma de rim', 'Procure o feijão!', 'O núcleo dobrado, em C ou em rim, ajuda a não confundir com o linfócito.']]] }
 ];
 })();
+// Volta das doenças: uma por parada do mapa, na mesma ordem dos lugares. g = desenho no trinca-germes.webp. Onde não há doença ainda, vale o lugar comum
+// Fontes: OMS (meningite), Manual MSD (conjuntivite viral), PMC7900915 (SARS-CoV-2 e ACE2), CDC (Chagas), StatPearls NBK519537 (pielonefrite), Lecturio (osteomielite)
+TRINCA_DADOS.ILLS = [
+  { name: 'Meningite', kind: 'bactéria', g: 0, fact: 'O meningococo inflama as meninges, as capas do cérebro. Existe vacina, e é caso de emergência!' },
+  { name: 'Conjuntivite', kind: 'vírus', g: 1, fact: 'O adenovírus causa até 90% das conjuntivites virais. Passa fácil de uma pessoa para outra: lave bem as mãos!' },
+  { name: 'Covid-19', kind: 'vírus', g: 2, fact: 'As espículas do coronavírus se prendem ao receptor ACE2. No pulmão, ele aparece mais nos pneumócitos tipo II.' },
+  { name: 'Doença de Chagas', kind: 'parasita', g: 3, fact: 'O Trypanosoma cruzi vem nas fezes do barbeiro. Anos depois, pode deixar o coração grande e fraco.' },
+  { name: 'Pielonefrite', kind: 'bactéria', g: 4, fact: 'A Escherichia coli é a causa mais comum. Quase sempre ela sobe da bexiga até o rim.' },
+  { name: 'Osteomielite', kind: 'bactéria', g: 5, fact: 'O Staphylococcus aureus é o causador mais comum. Chega ao osso por uma ferida, uma cirurgia ou pelo sangue.' }
+];
 if (typeof module !== 'undefined') module.exports = TRINCA_DADOS;

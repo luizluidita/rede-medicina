@@ -16,7 +16,7 @@ const mk = k => ({ t: rnd(k), s: 0, id: ++uid });
 const MODES = ['junte', 'pedido', 'limpe', 'resgate'];
 const phase = n => {
   const m = MODES[(n - 1) % 4], v = Math.floor((n - 1) / 4); // v = quantas voltas pelos quatro modos
-  return { m, k: n < 4 ? 5 : 6, moves: m === 'resgate' ? 22 : 14, need: m === 'junte' ? (n < 4 ? 45 : Math.min(48 + n * 8, 180)) : m === 'pedido' ? Math.min(12 + v * 2, 20) : m === 'limpe' ? Math.min(7 + v * 2, 12) : Math.min(2 + v, 5) };
+  return { m, k: n < 4 ? 5 : 6, moves: m === 'resgate' ? 25 : 14, need: m === 'junte' ? (n < 4 ? 45 : Math.min(48 + n * 8, 120)) : m === 'pedido' ? Math.min(12 + v * 2, 16) : m === 'limpe' ? Math.min(6 + v, 9) : Math.min(2 + (v >> 1), 3) };
 };
 // Tabuleiros: . = fora, X = casa. Cada coluna é um trecho contínuo, para as peças caírem sem pular buracos
 const MAPS = {
@@ -48,7 +48,7 @@ function lock(g, n) {
 // Tabuleiro pronto da fase, com as peças presas e pelo menos 3 jogadas
 function deal(n, w) {
   const L = phase(n), q = lockN(n, w); for (;;) {
-    const b = board(n, w); if (L.m === 'resgate') { const top = [...Array(W).keys()].map(x => [...Array(H).keys()].map(y => y * W + x).find(i => !b[i])); for (let i = W - 1; i > 0; i--) sw(top, i, rnd(i + 1)); top.slice(0, L.need).forEach(i => { b[i] = patient(); }); }
+    const b = board(n, w); if (L.m === 'resgate') { const top = [...Array(W).keys()].map(x => { const c = [...Array(H).keys()].map(y => y * W + x).filter(i => !b[i]); return c[Math.min(3, c.length - 3)]; }); for (let i = W - 1; i > 0; i--) sw(top, i, rnd(i + 1)); top.slice(0, L.need).forEach(i => { b[i] = patient(); }); }
     const g = fresh(L.k, b), o = q ? lock(g, q) : g; if (o) { box(o); if (L.m === 'pedido') for (let j = 0; j < 3; j++) { const v = cells(i => plain(o[i])), i = v[rnd(v.length)]; o[i] = { ...o[i], c: 1 }; } return o; }
   }
 }
@@ -74,6 +74,14 @@ function surprise(g, c, k) {
   return { path, t: ts[0], r: fire(g, path) };
 }
 const BACK = 6; // jogadas que a resposta certa devolve
+// A resposta certa também resolve metade do que falta na fase, arredondando para cima: com pouco faltando, ela vence a fase.
+// s = { got, tally, want, saved }. Devolve os números novos e as casas (placas, peças presas ou pacientes) que saem
+function cure(g, L, s) {
+  const half = n => Math.ceil(Math.max(0, n) / 2), tally = [...s.tally]; let got = s.got, at = [];
+  if (L.m === 'junte') got += half(L.need - got); else if (L.m === 'pedido') s.want.forEach(t => { tally[t] += half(L.need - tally[t]); });
+  else { at = cells(i => (L.m === 'limpe' ? g[i].x === 2 || g[i].l : g[i].p)); for (let i = at.length - 1; i > 0; i--) sw(at, i, rnd(i + 1)); at = at.slice(0, half(L.m === 'limpe' ? at.length : L.need - s.saved)); }
+  return { got, tally, at };
+}
 const LEG = 6; // fases seguidas de cada tema no mapa
 const themeOf = n => Math.floor((n - 1) / LEG) % WORLDS.length;
 // Estrelas da fase: 1 com pergunta, 2 sem pergunta, 3 sem pergunta e com 4 jogadas ou mais de sobra
@@ -191,12 +199,12 @@ function fresh(k, b = Array(N).fill(null)) { for (;;) { const g = b.map(q => q |
 function mix(g) { const o = g.slice(), v = o.map((_, i) => i).filter(i => !o[i].x && !o[i].l && !o[i].p); for (let n = 0; n < 4000; n++) { for (let i = v.length - 1; i > 0; i--) sw(o, v[i], v[rnd(i + 1)]); if (calmo(o) && moves(o).length) return o; } return null; }
 // Partida guardada: as peças voltam com números novos, para não repetir os das que ainda vão cair
 const revive = g => g.map(q => { if (q.x) return q; const id = ++uid; return { ...q, id, t: q.p ? -1000 - id : q.t }; });
-return { revive, W, H, N, WORLDS, MAPS, FORMS, BACK, phase, board, fatN, lockN, deal, HELP, MODES, BOXES, box, exits, surprise, stem, LEG, themeOf, starsOf, key, fact, runs, squares, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions };
+return { revive, cure, W, H, N, WORLDS, MAPS, FORMS, BACK, phase, board, fatN, lockN, deal, HELP, MODES, BOXES, box, exits, surprise, stem, LEG, themeOf, starsOf, key, fact, runs, squares, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions };
 })();
 if (typeof module !== 'undefined') module.exports = TRINCA;
 
 if (typeof window !== 'undefined') window.M_TRINCA = K => {
-const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, HELP, phase, board, fatN, lockN, deal, BOXES, box, exits, surprise, stem, LEG, themeOf, starsOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions, revive } = TRINCA;
+const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, HELP, phase, board, fatN, lockN, deal, BOXES, box, exits, surprise, stem, LEG, themeOf, starsOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions, revive, cure } = TRINCA;
 // Tema em jogo e suas peças
 let cw = 0;
 const T = () => WORLDS[cw], COL = t => T().col[t], low = (t, w = cw) => WORLDS[w].pieces[t], NAME = (t, w = cw) => { const n = low(t, w).slice(2); return n[0].toUpperCase() + n.slice(1); }; // "o coração" -> "Coração"
@@ -323,7 +331,7 @@ function entry() {
 
 // ---------- Partida ----------
 let want = [], tot = 0, saved = 0, lastBox = '', idleT; // pedido da fase, obstáculos no começo, pacientes salvos, última surpresa
-let B = null, FX, g = null, L, n0, pts, got, left, tally, helps, clean, on = false, busy = true, sel = -1, cur = -1, size = 48, tipT, run = 0, aid = 0; // aid = perguntas usadas nesta fase
+let B = null, FX, g = null, L, n0, pts, got, left, tally, helps, clean, on = false, busy = true, sel = -1, cur = -1, size = 48, tipT, run = 0, aid = 0, owe = 0; // aid = perguntas usadas nesta fase; owe = resposta certa que ainda não ajudou no tabuleiro
 function build() {
   $('#tvH').innerHTML = `<div id="tvZ"></div><section class="tv-mon" id="tvM"><div><small id="tvS"></small><b id="tvC"></b></div><div class="tv-mv"><b id="tvL"></b><small>jogadas</small></div>
     <div class="tv-pl"><svg viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true">${['', 'id="tvP" pathLength="100" stroke-dasharray="100 200" stroke-dashoffset="100"'].map(a => `<path ${a} d="M2 17H48l6-6 6 6h10l5 8 8-23 8 26 6-11h41l6-6 6 6h10l5 8 8-23 8 26 6-11h41l6-6 6 6h10l5 8 8-23 8 26 6-11h14"/>`).join('')}</svg><span id="tvN"></span></div></section>
@@ -351,10 +359,17 @@ const say = (t, txt) => { $('#tvY').innerHTML = `${t == null ? '' : pic(t)}<span
 const untip = () => { clearTimeout(tipT); clearTimeout(idleT); hint = null; };
 // Com o tabuleiro parado, de vez em quando uma peça se mexe (quase sempre a da surpresa)
 function idle() { clearTimeout(idleT); if (calm()) return; idleT = setTimeout(() => { if (busy || K.cur() !== 'trinca' || !g) return; const l = [...V.values()].filter(e => !e.fat && !e.l), b = l.find(e => e.b), e = b && Math.random() < .6 ? b : l[Math.floor(Math.random() * l.length)]; if (e) { e.vs = 5.5; wake(); } idle(); }, 2400); }
+// A jogada que mais ajuda no objetivo da fase, olhando só o primeiro estouro
+function best(m) {
+  let top = -1, o = m[0]; for (const k of m) {
+    const h = g.slice(); sw(h, k[0], k[1]); const c = power(h, k[0], k[1]) || blast(h, k); if (!c) continue; let v = c.dead.size + c.made.length * 3 + c.boxes.length * 5 + c.hits.length * 9;
+    for (const i of c.dead) { if (L.m === 'pedido' && want.includes(h[i].t) && tally[h[i].t] < L.need) v += 3; if (L.m === 'resgate') for (let y = i - W; y >= 0; y -= W) if (h[y].p) v += 6; } if (v > top) { top = v; o = k; }
+  } return o;
+}
 function tips() {
-  untip(); idle(); const m = moves(g); if (!m.length) return;
-  const show = () => { hint = [g[m[0][0]].id, g[m[0][1]].id]; wake(); };
-  if (!S.far && n0 === 1 && !got) show(); else tipT = setTimeout(show, 8000);
+  untip(); idle(); const m = moves(g); if (!m.length) return; const end = left < 6 || L.m === 'limpe' && walls() < 3;
+  const show = () => { const k = best(m); hint = [g[k[0]].id, g[k[1]].id]; if (end && (L.m === 'limpe' || L.m === 'resgate')) { g.forEach((q, i) => { if (q.l || q.x === 2 || q.p) { const e = V.get(q.id); if (e) e.kick = 1; flash(i, '#ffe066', 2.2); } }); say(null, `${lack()}. ${aimOf()[1]}`); } wake(); };
+  if (!S.far && n0 === 1 && !got) show(); else tipT = setTimeout(show, end ? 4000 : 8000);
 }
 
 // ---------- Palco: peças, raios e explosões num canvas só ----------
@@ -512,18 +527,18 @@ const PRAISE = ['', '', 'Boa!', 'Que reflexo!', 'Espetacular!', 'Lendário!'];
 
 // Guarda a partida a cada jogada. next = fase já vencida: continua na seguinte
 function keep(next) { S.run = next ? { pts, helps, clean } : null; S.game = next ? null : { g: g.map(q => ({ ...q })), n0, pts, got, left, tally: [...tally], // cópia: sair no meio de uma jogada volta para antes dela
-    helps, aid, clean, want, tot, saved, lastBox }; save(); }
+    helps, aid, owe, clean, want, tot, saved, lastBox }; save(); }
 // Partida que não vai continuar: os pontos dela ainda podem ser o recorde
 function drop0() { if (S.game && S.game.pts > S.best) S.best = S.game.pts; S.game = null; }
 function resume() {
-  const s = S.game; if (!s) { start(S.at); return; } run++; on = true; news = []; newDay(); ({ n0, pts, helps, clean } = s); aid = s.aid || 0;
+  const s = S.game; if (!s) { start(S.at); return; } run++; on = true; news = []; newDay(); ({ n0, pts, helps, clean } = s); aid = s.aid || 0; owe = s.owe || 0;
   cw = themeOf(n0); L = phase(n0); ({ got, left, tally, want, tot, saved, lastBox } = s); tally = [...tally]; g = revive(s.g); sel = cur = -1; parts = []; busy = true; hide(); untip(); field(); fit(); pour(); hud(); say(null, lack() + '.');
-  const me = run; settled().then(() => { if (me !== run) return; if (left <= 0) { ask(); return; } if (!moves(g).length) { g = remix(); place(); } busy = false; tips(); });
+  const me = run; settled().then(() => { if (me !== run) return; if (left <= 0) { ask(); return; } if (owe) { heal(); return; } if (!moves(g).length) { g = remix(); place(); } busy = false; tips(); });
 }
 const remix = () => mix(g) || fresh(L.k, g.map(q => (q.x || q.p ? q : null)));
 // Começa a fase n. Os pontos e as fases sem pergunta continuam somando enquanto a pessoa vai vencendo; perder ou largar a fase zera
 function start(n) {
-  const r = S.run || { pts: 0, helps: 0, clean: 0 }; S.run = null; drop0(); run++; newDay(); on = true; ({ pts, helps, clean } = r); news = []; aid = 0; n0 = S.at = n;
+  const r = S.run || { pts: 0, helps: 0, clean: 0 }; S.run = null; drop0(); run++; newDay(); on = true; ({ pts, helps, clean } = r); news = []; aid = owe = 0; n0 = S.at = n;
   cw = themeOf(n0); L = phase(n0); got = 0; left = L.moves; tally = Array(6).fill(0); sel = cur = -1; parts = []; hide(); untip(); field();
   g = deal(n0, cw); saved = 0; tot = walls(); want = [0, 1, 2, 3, 4, 5].slice(0, L.k).sort(() => Math.random() - .5).slice(0, 2);
   const nz = Math.min(4, streak(clean) + S.gift); S.gift = Math.max(0, S.gift - Math.max(0, nz - streak(clean))); arm(g, nz); keep(); busy = true; fit(); pour(); hud();
@@ -576,26 +591,30 @@ async function leave(ex) {
   hud(); beep('win1'); shake([30, 40, 60]); shout('Salvo!', true); await wait(320); const d = drop(g, new Set(ex), [], L.k); g = d.g; fall(d.from); await settled();
 }
 const done = () => (L.m === 'junte' ? got >= L.need : L.m === 'pedido' ? want.every(t => tally[t] >= L.need) : L.m === 'limpe' ? !walls() : saved >= L.need);
+// A reação em cadeia, até o tabuleiro parar. a e b = casas da troca; sem elas, só o que já estiver alinhado. Falso = a partida mudou no meio
+async function react(me, a, b) {
+  const first1 = a != null; let chain = 0, r, boxes = [], first = first1;
+  for (;;) {
+    let at; r = first && power(g, a, b) || blast(g, first ? [a, b] : []); first = false;
+    if (!r) {
+      const ex = exits(g); if (ex.length) { await leave(ex); if (me !== run) return false; continue; }
+      if (!boxes.length) return true; const z = await open(boxes.shift()); if (me !== run) return false; if (!z) continue; r = z.r; at = z.at;
+    }
+    chain++; boxes.push(...r.boxes); const zap = r.fired.length, sp = first1 && chain === 1 && g[a].s && g[b].s; got += r.dead.size; bump('got', r.dead.size); bump('w' + cw, r.dead.size); bump('made', r.made.length); bump('ch', chain);
+    const tm = explode(r, chain, !zap ? '' : r.dead.size === g.filter(q => !q.x).length ? 'Plantão total!' : sp ? PAIR['' + g[a].s + g[b].s] || 'Combo!' : HELP[r.fired[0][1]][0] + '!', at);
+    if (!zap && chain > 1) { quake(3 + chain * 3); shake(20 + chain * 8); shout(PRAISE[Math.min(chain, 5)], chain > 3); }
+    if (r.made.length) { beep('made'); r.made.forEach(([p, , q]) => score(p % W, row(p) - .5, HELP[q][0] + '!', '#fff', true)); }
+    await wait(tm + (zap ? 190 : 150)); if (me !== run) return false; const d = drop(g, r.dead, r.made, L.k, r.hits); g = d.g; hud(); fall(d.from); await settled(); if (me !== run) return false;
+    if (r.made.length) { await teach(r.made[0]); if (me !== run) return false; }
+  }
+}
 async function play(a, b) {
   if (busy || !on || !near(a, b)) return;
   if (g[a].l || g[b].l) { sel = -1; for (const i of [a, b]) if (g[i].l) V.get(g[i].id).kick = 1; wake(); beep('back'); say(g[a].l ? g[a].t : g[b].t, STUCK()); return; }
   busy = true; sel = -1; mark(); untip(); const me = run, m = tryMove(g, a, b); beep('swap');
   sw(g, a, b); slide(a, b); await wait(175); if (me !== run) return;
   if (!m.length) { sw(g, a, b); slide(a, b); beep('back'); await wait(190); if (me !== run) return; busy = false; tips(); return; }
-  left--; hud(); beep('org', m[0]); say(m[0], T().fact[m[0]]); let chain = 0, r, boxes = [], first = true; toast = ''; if (g[a].s && g[b].s) bump('pair');
-  for (;;) {
-    let at; r = first && power(g, a, b) || blast(g, first ? [a, b] : []); first = false;
-    if (!r) {
-      const ex = exits(g); if (ex.length) { await leave(ex); if (me !== run) return; continue; }
-      if (!boxes.length) break; const z = await open(boxes.shift()); if (me !== run) return; if (!z) continue; r = z.r; at = z.at;
-    }
-    chain++; boxes.push(...r.boxes); const zap = r.fired.length, sp = chain === 1 && g[a].s && g[b].s; got += r.dead.size; bump('got', r.dead.size); bump('w' + cw, r.dead.size); bump('made', r.made.length); bump('ch', chain);
-    const tm = explode(r, chain, !zap ? '' : r.dead.size === g.filter(q => !q.x).length ? 'Plantão total!' : chain === 1 && sp ? PAIR['' + g[a].s + g[b].s] || 'Combo!' : HELP[r.fired[0][1]][0] + '!', at);
-    if (!zap && chain > 1) { quake(3 + chain * 3); shake(20 + chain * 8); shout(PRAISE[Math.min(chain, 5)], chain > 3); }
-    if (r.made.length) { beep('made'); r.made.forEach(([p, , q]) => score(p % W, row(p) - .5, HELP[q][0] + '!', '#fff', true)); }
-    await wait(tm + (zap ? 190 : 150)); if (me !== run) return; const d = drop(g, r.dead, r.made, L.k, r.hits); g = d.g; hud(); fall(d.from); await settled(); if (me !== run) return;
-    if (r.made.length) { await teach(r.made[0]); if (me !== run) return; }
-  }
+  left--; hud(); beep('org', m[0]); say(m[0], T().fact[m[0]]); toast = ''; if (g[a].s && g[b].s) bump('pair'); if (!await react(me, a, b)) return;
   save(); if (toast) { say(null, toast); beep('star', 2); }
   if (done()) { won(); return; }
   const st = stem(g, L.k); st.forEach(i => { const e = V.get(g[i].id); e.t = g[i].t; e.kick = .8; flash(i, COL(e.t), 1.6); }); if (st.length) wake();
@@ -678,7 +697,7 @@ async function ask() {
   const me = run; beep('lose'); shake(120); await wait(500); if (me !== run) return; show('<h2>Acabaram as jogadas!</h2><p>Preparando a sua pergunta…</p>');
   let q = null; try { q = await Promise.race([api('POST', '/trinca', { theme: cw, step: helps }), new Promise((_, no) => setTimeout(no, 8000))]); } catch { /* usa a do aparelho */ }
   if (me !== run) return; Q = q && q.options ? q : localQ(); Q.t = performance.now();
-  show(`<h2>Sua última chance!</h2><p class="tv-hp">Acerte e volte com mais ${BACK} jogadas. ${lack()}.</p><small class="tv-sj">${esc(Q.subject)}</small>${askH(Q.text)}<div class="tv-os" role="group" aria-labelledby="tvQ">${Q.options.map((o, i) => `<button class="tv-op" data-tv="op" data-o="${i}">${esc(o)}</button>`).join('')}</div><p class="err" id="tvQe" role="alert" hidden></p>`); beep('low');
+  show(`<h2>Sua última chance!</h2><p class="tv-hp">${rest() < 2 ? `${lack()}. Acerte e vença a fase!` : `${lack()}. Acerte e ganhe metade disso, mais ${BACK} jogadas.`}</p><small class="tv-sj">${esc(Q.subject)}</small>${askH(Q.text)}<div class="tv-os" role="group" aria-labelledby="tvQ">${Q.options.map((o, i) => `<button class="tv-op" data-tv="op" data-o="${i}">${esc(o)}</button>`).join('')}</div><p class="err" id="tvQe" role="alert" hidden></p>`); beep('low');
 }
 // Pergunta de pistas ("Quem sou eu?"): uma pista por linha
 function askH(t) { const l = t.split('\n').map(x => x.trim()).filter(Boolean); return l.length < 2 ? `<p class="tv-q" id="tvQ">${esc(t)}</p>` : `<div id="tvQ"><p class="tv-q">Quem sou eu?</p><ol class="tv-pi">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>`; }
@@ -689,11 +708,26 @@ async function answer(i) {
   // Se a internet caiu na primeira vez, vale a resposta que o servidor já tinha guardado
   if (me !== run) return; if (d.opt != null && d.opt !== i) { i = d.opt; bs.forEach((b, k) => b.classList.toggle('on', k === i)); } const ok = d.right === i;
   Q = null; bs.forEach((b, k) => { b.classList.toggle('ok', k === d.right); b.classList.toggle('no', k === i && !ok); });
-  if (ok) { beep('clue'); shake([25, 40, 25]); helps++; aid++; clean = 0; bump('back'); award(); left = BACK; keep(); } else { beep('bad'); shake(200); on = false; keep(); S.game.lost = 1; save(); }
-  const x = document.querySelector('.tv-bx'); x.querySelector('h2').textContent = ok ? 'Você voltou!' : 'Game over'; x.querySelector('.tv-hp').textContent = ok ? `Mais ${BACK} jogadas para você.` : `A certa era: ${q.options[d.right]}.`;
+  if (ok) { beep('clue'); shake([25, 40, 25]); helps++; aid++; clean = 0; bump('back'); award(); left = BACK; owe = 1; keep(); } else { beep('bad'); shake(200); on = false; keep(); S.game.lost = 1; save(); }
+  const x = document.querySelector('.tv-bx'); x.querySelector('h2').textContent = ok ? 'Você voltou!' : 'Game over'; x.querySelector('.tv-hp').textContent = ok ? (rest() < 2 ? 'E resolveu o que faltava!' : `Mais ${BACK} jogadas e metade do que faltava resolvida.`) : `A certa era: ${q.options[d.right]}.`;
   x.insertAdjacentHTML('beforeend', `${d.explain ? `<p class="tv-ex">${esc(d.explain)}</p>` : ''}<button class="btn w" data-tv="${ok ? 'back' : 'over'}">${ok ? 'Voltar ao jogo' : 'Ver meu resultado'}</button>`); const b = x.querySelector('.btn'); b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest' });
 }
-function back() { left = BACK; hide(); hud(); if (!moves(g).length) { g = remix(); place(); } say(null, `Você voltou! ${lack()}.`); busy = false; keep(); tips(); }
+function back() { left = BACK; hide(); hud(); heal(); }
+// Quanto falta para vencer; no pedido, da peça que falta mais
+const rest = () => (L.m === 'junte' ? L.need - got : L.m === 'pedido' ? Math.max(...want.map(t => L.need - tally[t])) : L.m === 'limpe' ? walls() : L.need - saved);
+// A resposta certa age no tabuleiro: metade do que falta sai na frente da pessoa
+async function heal() {
+  const me = run, c = cure(g, L, { got, tally, want, saved }); busy = true; untip(); await wait(250); if (me !== run) return;
+  got = c.got; tally = c.tally; shout('Resposta certa!', true); beep('star', 2);
+  if (L.m === 'resgate') await leave(c.at);
+  else if (c.at.length) {
+    const fat = c.at.filter(i => g[i].x); c.at.forEach((i, j) => { flash(i, '#5dffab', 2.4, j * 60); fx({ k: 'ring', x: X(i % W), y: Y(row(i)), r: size * 1.6, w: size * .22, c: '#5dffab', d: 460 }, j * 60); const e = V.get(g[i].id); if (g[i].x) V.delete(g[i].id); else { g[i] = { ...g[i], l: 0 }; e.l = 0; e.kick = 1; } });
+    hud(); wake(); await wait(420); if (me !== run) return; if (fat.length) { const d = drop(g, new Set(fat), [], L.k); g = d.g; fall(d.from); await settled(); }
+  }
+  if (me !== run) return; hud(); await wait(450); if (me !== run) return; toast = ''; if (!await react(me)) return; owe = 0;
+  if (done()) { won(); return; } if (!moves(g).length) { g = remix(); place(); } say(null, `${lack()}.`); busy = false; keep(); tips();
+}
+
 function over() {
   S.game = null; const rec = pts > S.best; if (rec) { S.best = pts; confetti(); beep('win'); } award(); save(); busy = true; g = null; on = false;
   show(`<h2>${rec ? 'Novo recorde!' : 'Fim de jogo'}</h2><div class="tv-sc"><span><b>${num(pts)}</b><small>pontos</small></span><span><b>${n0}</b><small>fase</small></span><span><b>${helps}</b><small>${helps === 1 ? 'volta' : 'voltas'}</small></span></div>${rec ? '' : `<p>Seu recorde é ${num(S.best)} pontos.</p>`}${tell()}<button class="btn w" data-tv="again">Tentar a fase ${n0} de novo</button><button class="btn gh w" data-tv="mapa">Voltar ao mapa</button>`);

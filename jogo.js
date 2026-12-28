@@ -107,9 +107,12 @@ function drawEntry() {
   const s = H && H.me;
   el.innerHTML = `<a class="jg-e" href="#jogo"><i aria-hidden="true">${shp(0, 40)}${shp(1, 34)}${shp(2, 30)}${shp(3, 26)}</i><span><b>Jogo de quiz</b><small>${s && s.streak ? `${ic('flame', 15)}${s.streak} ${s.streak === 1 ? 'dia' : 'dias'}${s.today ? '' : ' · jogue hoje para não perder'}` : 'Jogue sozinho ou desafie um colega'}</small></span><em>Jogar</em></a>${H && mine(H).length ? `<div class="jg-l">${mine(H).slice(0, 3).map(duelH).join('')}</div>` : ''}`;
 }
-const ord = t => (!t.k ? 0 : t.k.startsWith('sem:') ? 1 : t.k === 'Variadas' ? 3 : 2);
+const FASE = { 'fase:base': '1º ao 5º semestre', 'fase:clin': '6º em diante' }; // a mesma divisão do Caso da Semana (caso.js)
+const isFase = t => t.k in FASE;
+const ord = t => (!t.k ? 0 : isFase(t) ? 1 + Object.keys(FASE).indexOf(t.k) / 2 : t.k === 'Variadas' ? 3 : 2);
 async function getHome() {
   const n = ++hReq, d = await api('GET', '/game'); if (n !== hReq || !K.me()) return null;
+  d.themes = d.themes.filter(t => !t.k.startsWith('sem:')); // banco antigo ainda manda um tema por semestre
   d.themes.sort((a, b) => ord(a) - ord(b) || a.name.localeCompare(b.name, 'pt', { numeric: true })); H = d; off = false; K.news({ duels: mine(d).length }); return d;
 }
 async function entry() { drawEntry(); try { if (await getHome()) drawEntry(); } catch (e) { if (missing(e)) { off = true; drawEntry(); } } }
@@ -267,14 +270,13 @@ const plan = t => (t.plan && t.plan[lv]) || { n: Math.min(10, t.n), same: 10 }; 
 const howMany = t => { const p = plan(t); return p.n < 5 ? 'poucas perguntas neste nível' : p.rep ? `${p.n} perguntas, algumas repetidas` : `${p.n} perguntas${lv && p.same < p.n ? `, ${p.same || 'nenhuma'} ${LVQ[lv][p.same < 2 ? 0 : 1]}` : ''}`; };
 const thB = (t, i) => `<button class="jg-th c${i % 4}" data-j="theme" data-k="${esc(t.k)}" ${plan(t).n < 5 ? 'disabled' : ''}>${shp(i, 22)}<span><b>${esc(t.name)}</b><small>${howMany(t)}</small></span></button>`;
 const LVS = [['', 'Todos'], ['facil', 'Fácil'], ['media', 'Médio'], ['dificil', 'Difícil']];
-const isSem = t => t.k.startsWith('sem:');
 let th = '', lv = '', uReq = 0, uT = 0; // tema e nível ficam lembrados enquanto o app está aberto
 const themes = async () => { if (!H) await getHome(); return H ? H.themes : []; };
 const lvH = () => LVS.map(([k, n]) => `<button class="${k === lv ? 'on' : ''}" data-j="lv" data-k="${k}" aria-pressed="${k === lv}">${n}</button>`).join('');
 const soloH = l => {
-  const sm = l.filter(isSem), rest = l.filter(t => t.k && !isSem(t));
+  const fs = l.filter(isFase), rest = l.filter(t => t.k && !isFase(t));
   return `<h3>Jogar sozinho</h3><p class="jg-lb" id="jgLvL">Nível</p><div class="jg-ch four" role="group" aria-labelledby="jgLvL">${lvH()}</div><p class="jg-nt">${rule(plan(l[0]).n)}${plan(l[0]).n > 10 ? '. Rodada cheia em Tudo misturado; uma matéria só tem até 10.' : ''}</p>${extraH()}${l[0].k ? '' : `<button class="jg-th c0 all" data-j="theme" data-k="">${shp(3, 26)}<span><b>Tudo misturado</b><small>${howMany(l[0])}</small></span>${ic('play', 22)}</button>`}
-    ${sm.length ? `<p class="jg-lb">Por semestre</p><div class="jg-sm">${sm.map(t => `<button data-j="theme" data-k="${esc(t.k)}" aria-label="${esc(t.name)}, ${howMany(t)}" ${plan(t).n < 5 ? 'disabled' : ''}>${esc(t.k.slice(4))}º</button>`).join('')}</div>` : ''}
+    ${fs.length ? `<p class="jg-lb">Por fase do curso</p><div class="jg-fs">${fs.map(t => `<button data-j="theme" data-k="${esc(t.k)}" ${plan(t).n < 5 ? 'disabled' : ''}><b>${esc(t.name)}</b><span>${FASE[t.k]}</span><small>${howMany(t)}</small></button>`).join('')}</div>` : ''}
     <p class="jg-lb">Por matéria</p><div class="jg-ths">${rest.map((t, i) => thB(t, i)).join('')}</div>`;
 };
 async function soloSheet() { if (!H) await getHome(); if (noLeft()) return doneSheet(); const l = await themes(); if (!l.length) { toast('As perguntas do jogo ainda não foram carregadas.'); return; } sheet(soloH(l), '.jg-th.all'); }
@@ -285,7 +287,7 @@ async function duelSheet() {
   if (!l.some(t => t.k === th)) th = l[0].k;
   const op = t => `<option value="${esc(t.k)}" ${t.k === th ? 'selected' : ''}>${esc(t.name)}</option>`;
   const w = wal(); if (w && !w.fichas) { const m = mine(H)[0]; sheet(`<h3>Você está sem fichas</h3><p>Cada desafio gasta 1 ficha. Termine uma rodada para ganhar outra.</p>${m ? duelH(m) : ''}${w.left ? '<button class="btn w" data-j="solo">Jogar sozinho</button>' : '<p class="mut">Amanhã você começa o dia com 1 ficha.</p>'}<button class="btn gh w" data-j="stay">Entendi</button>`, '.btn'); return; }
-  sheet(`<h3>Desafiar colega</h3><div class="jg-f"><label>Tema<select id="jgTh">${l.filter(t => !t.k).map(op).join('')}<optgroup label="Por semestre">${l.filter(isSem).map(op).join('')}</optgroup><optgroup label="Por matéria">${l.filter(t => t.k && !isSem(t)).map(op).join('')}</optgroup></select></label><label>Nível<select id="jgLv">${LVS.map(([k, n]) => `<option value="${k}" ${k === lv ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><p class="jg-nt" id="jgLvN"></p>${w ? `<p class="jg-xt">${ic('swords', 18)}<span>Você tem <b>${pl(w.fichas, 'ficha', 'fichas')}</b>. Desafiar gasta 1; terminar uma rodada dá outra.</span></p>` : ''}<label class="srch jg-s">${ic('search')}<input type="search" id="jgU" placeholder="Buscar estudante" aria-label="Buscar estudante" autocomplete="off"></label><div id="jgUL"></div>`, '#jgTh');
+  sheet(`<h3>Desafiar colega</h3><div class="jg-f"><label>Tema<select id="jgTh">${l.filter(t => !t.k).map(op).join('')}<optgroup label="Por fase do curso">${l.filter(isFase).map(op).join('')}</optgroup><optgroup label="Por matéria">${l.filter(t => t.k && !isFase(t)).map(op).join('')}</optgroup></select></label><label>Nível<select id="jgLv">${LVS.map(([k, n]) => `<option value="${k}" ${k === lv ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><p class="jg-nt" id="jgLvN"></p>${w ? `<p class="jg-xt">${ic('swords', 18)}<span>Você tem <b>${pl(w.fichas, 'ficha', 'fichas')}</b>. Desafiar gasta 1; terminar uma rodada dá outra.</span></p>` : ''}<label class="srch jg-s">${ic('search')}<input type="search" id="jgU" placeholder="Buscar estudante" aria-label="Buscar estudante" autocomplete="off"></label><div id="jgUL"></div>`, '#jgTh');
   duelNote(); users('');
 }
 async function users(q) {

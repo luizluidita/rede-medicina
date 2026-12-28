@@ -7,7 +7,7 @@
 // ---------- Regras (sem tela, para poder testar) ----------
 const TRINCA = (() => {
 const W = 7, H = 8, N = W * H;
-const WORLDS = typeof module !== 'undefined' ? require('./trinca-dados.js') : TRINCA_DADOS;
+const WORLDS = typeof module !== 'undefined' ? require('./trinca-dados.js') : TRINCA_DADOS, ILLS = WORLDS.ILLS;
 let uid = 0;
 const rnd = n => Math.floor(Math.random() * n);
 const mk = k => ({ t: rnd(k), s: 0, id: ++uid });
@@ -200,12 +200,12 @@ function fresh(k, b = Array(N).fill(null)) { for (;;) { const g = b.map(q => q |
 function mix(g) { const o = g.slice(), v = o.map((_, i) => i).filter(i => !o[i].x && !o[i].l && !o[i].p); for (let n = 0; n < 4000; n++) { for (let i = v.length - 1; i > 0; i--) sw(o, v[i], v[rnd(i + 1)]); if (calmo(o) && moves(o).length) return o; } return null; }
 // Partida guardada: as peças voltam com números novos, para não repetir os das que ainda vão cair
 const revive = g => g.map(q => { if (q.x) return q; const id = ++uid; return { ...q, id, t: q.p ? -1000 - id : q.t }; });
-return { TURN, lapOf, revive, cure, W, H, N, WORLDS, MAPS, FORMS, BACK, phase, board, fatN, lockN, deal, HELP, MODES, BOXES, box, exits, surprise, stem, LEG, themeOf, starsOf, key, fact, runs, squares, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions };
+return { ILLS, TURN, lapOf, revive, cure, W, H, N, WORLDS, MAPS, FORMS, BACK, phase, board, fatN, lockN, deal, HELP, MODES, BOXES, box, exits, surprise, stem, LEG, themeOf, starsOf, key, fact, runs, squares, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions };
 })();
 if (typeof module !== 'undefined') module.exports = TRINCA;
 
 if (typeof window !== 'undefined') window.M_TRINCA = K => {
-const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, HELP, phase, board, fatN, lockN, deal, BOXES, box, exits, surprise, stem, LEG, themeOf, starsOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions, revive, cure, TURN, lapOf } = TRINCA;
+const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, HELP, phase, board, fatN, lockN, deal, BOXES, box, exits, surprise, stem, LEG, themeOf, starsOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions, revive, cure, TURN, lapOf, ILLS } = TRINCA;
 // Tema em jogo e suas peças
 let cw = 0;
 const T = () => WORLDS[cw], COL = t => T().col[t], low = (t, w = cw) => WORLDS[w].pieces[t], NAME = (t, w = cw) => { const n = low(t, w).slice(2); return n[0].toUpperCase() + n.slice(1); }; // "o coração" -> "Coração"
@@ -639,7 +639,7 @@ addEventListener('keydown', e => { if (e.key !== 'Escape' || K.cur() !== 'trinca
 // Fase vencida: cada jogada que sobrou vira uma peça de choque, estoura tudo, e a peça mais juntada conta uma curiosidade
 async function won() {
   const me = run, o = tally.indexOf(Math.max(...tally)), n = left; clean++; bump('won'); bump('clean', clean); const st0 = S.star[n0] || 0, st1 = starsOf(n, aid); S.star[n0] = Math.max(st0, st1); fresh_ = n0 > S.far; if (fresh_) S.far = n0; S.at = n0 + 1; $('#tvMap').hidden = true; // na festa não há o que abrir no mapa
-  const f = fact(cw, o, S.seen), k = key(f.w, f.o, f.n), neu = !S.seen[k], pts0 = pts; S.seen[k] = (S.seen[k] || 0) + 1; if (neu) bump('card'); pts += n * 50; S.best = Math.max(S.best, pts); award(); keep(1); pts = pts0; // guarda tudo antes da animação: se o app fechar, nada se perde
+  const f = fact(cw, o, S.seen), k = key(f.w, f.o, f.n), neu = !S.seen[k], pts0 = pts; if (!illOf(n0)) { S.seen[k] = (S.seen[k] || 0) + 1; if (neu) bump('card'); } pts += n * 50; S.best = Math.max(S.best, pts); award(); keep(1); pts = pts0; // guarda tudo antes da animação: se o app fechar, nada se perde
   if (n || g.some(q => q.s)) {
     shout('Plantão extra!', true); await wait(520); if (me !== run) return; const r0 = $('#tvW').getBoundingClientRect(), l0 = $('#tvL').getBoundingClientRect();
     for (let j = 0; j < n; j++) { const [i] = arm(g, 1); left--; hud(); if (i === undefined || j > 9) continue; if (j % 3 === 2) g[i].s = 3; const e = V.get(g[i].id); fx({ k: 'bolt', x: l0.left - r0.left + l0.width / 2, y: l0.top - r0.top + 20, x2: X(i % W), y2: Y(row(i)), w: 3.4, c: '#ffe27a', n: j * 13, d: 300 }); const sn = g[i].s; setTimeout(() => { e.s = sn; e.kick = 1; wake(); }, 90); flash(i, '#fff', 1.8, 90); beep('up', j); await wait(Math.min(150, 900 / n)); if (me !== run) return; }
@@ -665,9 +665,10 @@ function speech(els) {
 }
 const words = s => s.split(' ').map(w => `<span>${w}</span>`).join(' ');
 function party(f, neu, st) {
-  const c = WORLDS[f.w].clues[f.o][f.n];
+  const c = WORLDS[f.w].clues[f.o][f.n], ill = illOf(n0), go_ = n0 % TURN === 0 && owed() ? 'Ir até a chegada' : `Próxima fase: ${place_(n0 + 1)}`;
+  if (ill) { feast('Curou!', `<small>${WORLDS[themeOf(n0)].places[(n0 - 1) % LEG]}, ${ill.kind}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(ill.name)}</h2><p>${words(ill.fact)}</p>`, `<svg x="-50" y="-54" width="100" height="100" viewBox="${ill.g * 300} 0 300 300"><image href="trinca-germes.webp" width="1800" height="300"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_); return; }
   feast(`Fase ${n0}!`, `<small>${neu ? 'Carta nova: ' : ''}${NAME(f.o, f.w)}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(c[2])}</h2><p>${words(c[3])}</p>`,
-    `<svg x="-46" y="-46" width="92" height="92" viewBox="${f.o * 96} ${f.w * 96} 96 96"><image href="${SHEET}" width="576" height="576"/></svg>`, WORLDS[f.w].col[f.o], 'next', n0 % TURN === 0 && owed() ? 'Ir até a chegada' : `Próxima fase: ${place_(n0 + 1)}`);
+    `<svg x="-46" y="-46" width="92" height="92" viewBox="${f.o * 96} ${f.w * 96} 96 96"><image href="${SHEET}" width="576" height="576"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_);
 }
 // A Boneca entra pulando e fala o texto. item = peça na pata; tv e label = o botão
 function feast(title, text, item, col, tv, label) {
@@ -814,9 +815,10 @@ function keys(e) {
 // ---------- Mapa ----------
 // O mapa (trinca-mapa.js) fica sempre atrás: é a tela de escolher a fase e, de perto, o fundo da partida
 let M = null, goto_ = 0;
-const place_ = n => WORLDS[themeOf(n)].places[(n - 1) % LEG], star3 = n => [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < n ? 'on' : ''}" aria-hidden="true"><path d="M12 2.500l2.900 6.200 6.800.800-5 4.600 1.300 6.700L12 17.500l-6 3.300 1.300-6.700-5-4.600 6.800-.800Z"/></svg>`).join('');
+// Volta das doenças (2ª, 4ª...): cada lugar tem uma doença, e o causador vai embora quando a fase é vencida
+const illOf = n => (lapOf(n) % 2 ? ILLS[(n - 1) % TURN] : null), place_ = n => (illOf(n) || {}).name || WORLDS[themeOf(n)].places[(n - 1) % LEG], star3 = n => [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < n ? 'on' : ''}" aria-hidden="true"><path d="M12 2.500l2.900 6.200 6.800.800-5 4.600 1.300 6.700L12 17.500l-6 3.300 1.300-6.700-5-4.600 6.800-.800Z"/></svg>`).join('');
 const goalOf = n => { const p = phase(n), f = fatN(n, themeOf(n)); return p.m === 'junte' ? `Junte ${p.need} peças` : p.m === 'pedido' ? `Junte ${p.need} de cada peça do pedido` : p.m === 'limpe' ? (f ? `Quebre ${p.need} placas de gordura` : `Solte ${p.need} peças presas`) : `Salve ${p.need} pacientes`; };
-function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', far: () => S.far, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen, wear, gift: (x, X, Y, z) => { const q = IMG.naturalWidth / 6; if (q) x.drawImage(IMG, q, q * 5, q, q, X, Y, z, z); } })); }
+function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), name: place_, ill: illOf, themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', far: () => S.far, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen, wear, gift: (x, X, Y, z) => { const q = IMG.naturalWidth / 6; if (q) x.drawImage(IMG, q, q * 5, q, q, X, Y, z, z); } })); }
 function field() { tellOff(); vw++; if ($('#tvK').contains(document.activeElement)) B.focus({ preventScroll: true }); $('#tvK').hidden = true; $('#s-trinca').classList.remove('mapa'); $('#tvMap').hidden = false; $('#tvMn').hidden = true; theMap().match(n0); amb(cw); }
 const at_ = () => goto_ || S.at;
 // ---------- Prêmio de cada volta no mapa: uma roupa nova para a Boneca ----------
@@ -835,7 +837,7 @@ function closet() {
 // Cartão de baixo: a fase onde a Boneca está
 function card() {
   const n = at_(), k = $('#tvK'), w = themeOf(n), a = (n - 1) - (n - 1) % LEG + 1, tot_ = [0, 1, 2, 3, 4, 5].reduce((t, i) => t + (S.star[a + i] || 0), 0), cont = S.game && S.game.n0 === n, todo = TURN - S.far % TURN, was = k.contains(document.activeElement) && document.activeElement.dataset.tv;
-  k.innerHTML = `<div class="tv-kt"><b>${WORLDS[w].name}${lapOf(n) ? ` <small>volta ${lapOf(n) + 1}</small>` : ''}</b><span aria-label="${tot_} de 18 estrelas">${star3(3).split('</svg>')[0]}</svg>${tot_}/18</span></div><button class="btn sm tv-aq" data-tv="aqui" hidden>Voltar para a Boneca</button>${S.far < TURN * WEAR.length ? `<button class="tv-pz" data-tv="roupas" aria-label="Prêmio: ${todo === 1 ? 'falta 1 fase' : `faltam ${todo} fases`}. Ver os prêmios">${pic(1, 5)}<span>${todo === 1 ? 'Falta 1 fase' : `Faltam ${todo} fases`}</span><i><u style="width:${(TURN - todo) / TURN * 100}%"></u></i></button>` : ''}
+  k.innerHTML = `<div class="tv-kt"><b>${WORLDS[w].name}</b><span aria-label="${tot_} de 18 estrelas">${star3(3).split('</svg>')[0]}</svg>${tot_}/18</span></div><button class="btn sm tv-aq" data-tv="aqui" hidden>Voltar para a Boneca</button>${S.far < TURN * WEAR.length ? `<button class="tv-pz" data-tv="roupas" aria-label="Prêmio: ${todo === 1 ? 'falta 1 fase' : `faltam ${todo} fases`}. Ver os prêmios">${pic(1, 5)}<span>${S.far >= TURN ? `Volta ${Math.floor(S.far / TURN) + 1}: ` : ''}${todo === 1 ? 'falta 1 fase' : `faltam ${todo} fases`}</span><i><u style="width:${(TURN - todo) / TURN * 100}%"></u></i></button>` : ''}
     <div class="tv-kb"><div class="tv-kn"><b><small>${n}</small>${place_(n)}</b><span>${S.star[n] ? `<i class="tv-s3" role="img" aria-label="${S.star[n]} de 3 estrelas">${star3(S.star[n])}</i>` : ''}${goalOf(n)}</span></div><button class="btn" data-tv="play">${cont ? 'Continuar' : 'Jogar'}</button>
     <button class="sr" data-tv="antes" ${n < 2 ? 'disabled' : ''}>Voltar uma fase</button><button class="sr" data-tv="depois" ${n > S.far ? 'disabled' : ''}>Avançar uma fase</button></div>`; k.hidden = false; if (was) { const b = k.querySelector(`[data-tv="${was}"]`); (b && !b.disabled && !b.hidden ? b : k.querySelector('[data-tv="play"]')).focus({ preventScroll: true }); } return k.querySelector('.tv-kb').offsetHeight + 12;
 }

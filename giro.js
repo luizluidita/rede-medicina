@@ -131,12 +131,11 @@ function vibFlip() { try { localStorage.setItem('m_vib', vibOn() ? '0' : '1'); }
 // ---------- O que fica guardado neste aparelho ----------
 // st = estrelas de cada fase, seen = vezes que cada curiosidade apareceu, ph = fotos, fig = figurinhas (nomes), tips = dicas, up = ajudas para a próxima fase, day = dia da última roleta, hn = partes prontas do hospital, hd = dia da última parte, hits = acertos
 let S = null, sOf = '';
-// Conta do dono do app (só o resumo do código dela): vem com todas as figurinhas, fotos e ajudas, e com as fases abertas. As estrelas continuam só das fases vencidas.
-const OWNER = 6127659579987551; let boss = false;
-const sum = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of t) { a = Math.imul(a ^ c.charCodeAt(0), 2654435761); b = Math.imul(b ^ c.charCodeAt(0), 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return 4294967296 * (2097151 & b) + (a >>> 0); };
+// Conta do dono do app (owner, no giro-dados.js): vem com todas as figurinhas, fotos e ajudas, e com as fases abertas. As estrelas continuam só das fases vencidas.
+let boss = false;
 const gift = () => { S.fig = STICKERS.map(f => f.name); S.ph = PHOTOS.map(p => p[0]); S.tips = Math.max(S.tips, 20); if (!S.gift) { S.gift = 1; S.up = { spin: 1, party: 1 }; } };
 const sKey = () => 'm_giro_' + (K.me() ? K.me().id : '');
-function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; boss = !!K.me() && sum(String(K.me().id)) === OWNER; if (boss) gift(); }
+function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; boss = DATA.owner(K.me()); if (boss) gift(); }
 const save = () => { try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
 const done = n => S.st[n] > 0, next = () => { for (let n = 1; n <= TOTAL; n++) if (!done(n)) return n; return TOTAL; }, open = n => boss || n === 1 || done(n - 1) || done(n);
 const today = () => new Date().toLocaleDateString('sv'), wheelOk = () => S.day !== today();

@@ -2,7 +2,7 @@
 // Giro Vital na conta do dono do app: todas as fases abertas, sem inventar estrelas. Aluno comum continua com as fases em ordem.
 // Uso: com o servidor local no ar, node supabase/test/local/e2e-giro-dono.js [pasta dos prints]
 const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { chromium } = require('playwright');
-const URL = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[2] || '/tmp/shots-giro-dono', errors = [], CHECK = 'sum(String(K.me().id)) === OWNER';
+const URL = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[2] || '/tmp/shots-giro-dono', errors = [], CHECK = 'DATA.owner(K.me())';
 async function run(b, dono) {
   const c = await b.newContext({ viewport: { width: 360, height: 694 }, serviceWorkers: 'block', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), p = await c.newPage(); p.setDefaultTimeout(9000); p.on('pageerror', e => errors.push(e.stack));
   await c.route(/giro\.js/, async r => { const x = await r.fetch(), t = await x.text(); assert.ok(t.includes(CHECK)); r.fulfill({ response: x, body: t.replace(CHECK, String(dono)).replace('const sKey =', 'window.GK = () => sKey(); const sKey =') }); });

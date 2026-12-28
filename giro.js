@@ -1,11 +1,12 @@
 'use strict';
 // Giro Vital (#giro): três tambores giram e 3 iguais em linha dão ponto. Não juntou, perdeu o giro. De vez em quando, por sorte, dá para salvar empurrando uma coluna.
 // Não há aposta, moeda nem dinheiro: não juntar só gasta um giro da fase, e a fase pode ser tentada quantas vezes quiser.
-// Cada acerto conta uma curiosidade. A primeira fase vencida do dia dá uma volta na roleta, que só tem prêmio de brincadeira (figurinhas, fotos, ajudas), nunca desconto.
+// Acertou: as peças explodem e caem outras (cascata, x2 e x3). Cada acerto conta uma curiosidade, e responder à pergunta sobre ela dobra os pontos do giro. A primeira fase vencida do dia dá uma volta na roleta, que só tem prêmio de brincadeira (figurinhas, fotos, ajudas), nunca desconto.
 // Os prêmios são raros de propósito (pedido do dono do app): dão motivo para voltar outro dia.
 // Tudo fica guardado só neste aparelho. Temas, peças, textos e desenhos: giro-dados.js.
 
 // ---------- Regras (sem tela, para poder testar) ----------
+// A Boneca só para na tela quando vai crescer (BIG): ocupa a coluna inteira e vale por qualquer peça. Assim ela nunca aparece à toa.
 // Coluna = 5 peças de cima para baixo: a primeira e a última são as que aparecem espremidas na curva do tambor; as 3 do meio valem.
 const GIRO = (() => {
 const DATA = typeof module !== 'undefined' ? require('./giro-dados.js') : GIRO_DADOS;
@@ -13,10 +14,10 @@ const WILD = 6, NP = 6, STEPS = 5, TOTAL = DATA.THEMES.length * STEPS;
 const LINES = [[2, 2, 2], [1, 1, 1], [3, 3, 3], [1, 2, 3], [3, 2, 1]];
 const rnd = n => Math.floor(Math.random() * n);
 const pick = k => (Math.random() < .045 ? WILD : rnd(k));
-const col = k => Array.from({ length: 5 }, () => pick(k));
+const col = k => Array.from({ length: 5 }, () => rnd(k));
 // Fase n (a partir de 1): k = peças diferentes, spins = giros, need = pontos, win = chance de já parar com 3 iguais, luck = chance de sair o empurrão da sorte,
 // time = segundos para achar o encaixe, two = chance de o empurrão precisar de 2 colunas
-const phase = n => ({ n, th: Math.floor((n - 1) / STEPS) % DATA.THEMES.length, st: (n - 1) % STEPS, k: n < 2 ? 4 : n < 5 ? 5 : 6, spins: 12, need: Math.min(6 + Math.floor((n - 1) / STEPS), 9) + (n % STEPS ? 0 : 1), win: .3 - (n - 1) * .004, luck: .1, time: Math.max(7, 16 - Math.floor((n - 1) * .5)), two: n < 4 ? 0 : Math.min(.5, .1 + n * .02) });
+const phase = n => ({ n, th: Math.floor((n - 1) / STEPS) % DATA.THEMES.length, st: (n - 1) % STEPS, k: n < 2 ? 4 : n < 5 ? 5 : 6, spins: 12, need: 12 + Math.floor((n - 1) / 4) + (n % STEPS ? 0 : 1), win: .3 - (n - 1) * .005, luck: .1, time: Math.max(7, 16 - Math.floor((n - 1) * .5)), two: n < 4 ? 0 : Math.min(.5, .1 + n * .02) });
 // Linhas formadas: [{ cells: [linha de cada coluna], s: peça }]
 function lines(cs, star = 0) {
   const out = [];
@@ -39,27 +40,33 @@ function solve(cs, m, star = 0) {
 const fate = L => { const x = Math.random(); return x < L.win ? 'win' : x < L.win + L.luck ? 'luck' : 'none'; };
 // Sorteia os tambores até combinar com o que saiu: mv = empurrões necessários (só no empurrão da sorte)
 function deal(L, star = 0, out = fate(L)) {
-  const mv = out !== 'luck' ? 0 : Math.random() < L.two ? 2 : 1;
+  const mv = out !== 'luck' ? 0 : Math.random() < L.two ? 2 : 1, big = out === 'win' && Math.random() < BIG;
   for (;;) {
-    const cs = [col(L.k), col(L.k), col(L.k)], now = lines(cs, star); if (!now.length !== (out !== 'win')) continue;
+    const cs = [col(L.k), col(L.k), col(L.k)]; if (big) cs[rnd(3)][1 + rnd(3)] = WILD;
+    const now = lines(grown(cs), star); if (!now.length !== (out !== 'win')) continue;
     if (!mv) return { cs, mv, out }; const s = solve(cs, mv, star); if (s.length && s[0].n === mv) return { cs, mv, out };
   }
 }
+// Boneca gigante: a coluna onde ela parou vira toda Boneca
+const BIG = .2, bigAt = cs => cs.findIndex(c => c.slice(1, 4).includes(WILD)), grown = cs => { const b = bigAt(cs); return cs.map((c, i) => (i === b ? [c[0], WILD, WILD, WILD, c[4]] : c)); };
+// Cascata: tira as casas que acertaram, desce o que está acima e completa com peças sorteadas. Se formar linha de novo, é sorte mesmo
+const fall = (L, cs, hit) => cs.map((c, i) => { const k = c.filter((_, r) => !hit.some(([a, b]) => a === i && b === r)); return [...Array.from({ length: 5 - k.length }, () => rnd(L.k)), ...k]; });
 const stars = left => (left > 2 ? 3 : left > 0 ? 2 : 1);
 // Festa da Boneca: uma peça só, que gruda onde cai; sempre fecha pelo menos uma linha. Devolve as casas (0 a 8) que caem em cada rodada
 function party(s) {
   const g = Array(9).fill(null), steps = [];
   for (let n = 0; n < 4; n++) { const hit = []; g.forEach((v, i) => { if (v == null && Math.random() < .3) { g[i] = Math.random() < .12 ? WILD : s; hit.push(i); } }); if (hit.length || n < 2) steps.push(hit); }
   const cs = () => [0, 1, 2].map(c => [-9, g[c] ?? -1 - c, g[3 + c] ?? -4 - c, g[6 + c] ?? -7 - c, -9]);
-  if (!lines(cs(), s).length) { const l = LINES.map(x => x.map((r, c) => (r - 1) * 3 + c)).sort((a, b) => b.filter(i => g[i] != null).length - a.filter(i => g[i] != null).length)[0], hit = l.filter(i => g[i] == null); hit.forEach(i => { g[i] = s; }); steps.push(hit); }
-  const ls = lines(cs(), s), full = g.every(x => x != null); return { s, g, steps, ls, full, pts: full ? 5 : Math.min(3, ls.length) };
+  const full3 = () => lines(cs(), s).filter(l => l.cells.every((r, c) => g[(r - 1) * 3 + c] != null)); // duas Bonecas e uma casa vazia não são linha
+  if (!full3().length) { const l = LINES.map(x => x.map((r, c) => (r - 1) * 3 + c)).sort((a, b) => b.filter(i => g[i] != null).length - a.filter(i => g[i] != null).length)[0], hit = l.filter(i => g[i] == null); hit.forEach(i => { g[i] = s; }); steps.push(hit); }
+  const ls = full3(), full = g.every(x => x != null); return { s, g, steps, ls, full, pts: full ? 5 : Math.min(3, ls.length) };
 }
-return { DATA, WILD, NP, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, fate, deal, stars, party, pick, rnd };
+return { DATA, WILD, NP, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, fate, deal, bigAt, grown, fall, stars, party, pick, rnd };
 })();
 if (typeof module !== 'undefined') module.exports = GIRO;
 
 if (typeof window !== 'undefined') window.M_GIRO = K => {
-const { $, esc, ic } = K, { DATA, WILD, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, deal, stars, party, pick, rnd } = GIRO, { THEMES, STICKERS, PHOTOS, svg } = DATA;
+const { $, esc, ic } = K, { DATA, WILD, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, deal, bigAt, grown, fall, stars, party, pick, rnd } = GIRO, { THEMES, ASK, STICKERS, PHOTOS, svg } = DATA;
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 const wait = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), num = n => n.toLocaleString('pt-BR');
 const PH = K.photos || (f => `giro/${f}.webp`);
@@ -88,6 +95,7 @@ const SND = {
   hurry: () => tone(990, 0, .07, .16, 'square'),
   stick: n => { bell(SC[Math.min(9, n)], 0, .3); tone(120, 0, .12, .5, 'sine', 60); },
   party: () => { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => { tone(f, i * .1, .22, .16, 'sawtooth'); bell(f * 2, i * .1, .1); }); [0, .2, .4, .6].forEach(t => tone(140, t, .18, .7, 'sine', 46)); },
+  boom: () => { air(0, .3, .5, 1800, 200, 'lowpass'); tone(130, 0, .28, .8, 'sine', 40); [1319, 1760, 2093].forEach((f, i) => tone(f, .03 + i * .04, .12, .1, 'triangle')); },
   peg: () => { tone(1250, 0, .035, .2, 'triangle', 800); air(0, .02, .16, 3000); },
   win: () => { [[523, 659, 784], [587, 740, 880], [659, 784, 1047, 1319]].forEach((c, i) => { c.forEach(f => tone(f, i * .22, i === 2 ? 1 : .24, .12, 'sawtooth')); tone(c[0] / 4, i * .22, .3, .6, 'sine'); }); [1047, 1319, 1568, 2093].forEach((f, i) => bell(f, .5 + i * .08, .18)); },
   gift: () => { air(0, .35, .14, 700, 6000); [784, 988, 1175, 1568, 1976].forEach((f, i) => bell(f, .15 + i * .07, .2)); },
@@ -141,6 +149,7 @@ async function sprites(th) {
   const w = CW * D, h = CH * D, [t1, t2] = THEMES[th].tile, s = Math.min(h * 1.0, w * .92);
   const tile = RAW[th].map((im, i) => { const c = cvs(w, h), g = c.getContext('2d'), G = g.createLinearGradient(0, 0, 0, h); if (i === WILD) { G.addColorStop(0, '#fff3b0'); G.addColorStop(1, '#ffc84a'); } else { G.addColorStop(0, t1); G.addColorStop(1, t2); } g.fillStyle = G; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(0, 0, w, h * .022); g.fillStyle = 'rgba(40,10,60,.22)'; g.fillRect(0, h * .978, w, h * .022); g.drawImage(im, (w - s * .95) / 2, (h - s) / 2, s * .95, s); return c; });
   const blur = RAW[th].map((im, i) => { const c = cvs(w / 2, h / 2), g = c.getContext('2d'); g.scale(.5, .5); g.fillStyle = i === WILD ? '#ffdc7a' : t2; g.fillRect(0, 0, w, h); g.globalAlpha = .17; for (let k = -4; k <= 4; k++) g.drawImage(im, (w - s * .95) / 2, (h - s) / 2 + k * h * .1, s * .95, s); return c; });
+  { const c = cvs(w, h), g = c.getContext('2d'), G = g.createLinearGradient(0, 0, 0, h); G.addColorStop(0, t1); G.addColorStop(1, t2); g.fillStyle = G; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(40,10,60,.22)'; g.fillRect(0, h * .978, w, h * .022); tile[NONE] = blur[NONE] = c; }
   const Z = Math.ceil(h * 1.3), solo = RAW[th].map(im => { const c = cvs(Z, Z); c.getContext('2d').drawImage(im, Z * .025, 0, Z * .95, Z); return c; });
   const edge = solo.map(o => { const c = cvs(Z, Z), g = c.getContext('2d'); g.drawImage(o, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#5b2a7a'; g.fillRect(0, 0, Z, Z); return c; });
   SP = { tile, blur, solo, edge, Z }; spOf = key; dirty = true;
@@ -174,10 +183,11 @@ function fit() {
 const mid = (c, r) => [CW * (c + .5), H / 2 + Math.sin(r * STEP) * RAD]; // centro da casa: r = -1, 0, 1
 
 // ---------- Tambores ----------
+const NONE = WILD + 1; // telha sem peça, para a cascata
 // reel = { arr, p }: a peça arr[p] está no meio; arr[p + 1] aparece acima dela
-let reels = [0, 1, 2].map(() => ({ arr: [0, 1, 2, 3, 4], p: 2, v: 0 })), popW = null, fest = null, shade = null;
+let reels = [0, 1, 2].map(() => ({ arr: [0, 1, 2, 3, 4], p: 2, v: 0 })), popW = null, fest = null, drops = null, shade = null;
 const at = (a, i) => a[((i % a.length) + a.length) % a.length];
-const rest = c => { const n = [pick(L.k), pick(L.k)]; return { arr: [n[0], ...[...c].reverse(), n[1]], p: 3, v: 0 }; };
+const rest = c => { const n = [rnd(L.k), rnd(L.k)]; return { arr: [n[0], ...[...c].reverse(), n[1]], p: 3, v: 0 }; };
 function drawReel(r, c, w, h) {
   const x0 = c * w, set = r.v > .012 ? SP.blur : SP.tile, st = r.v > .012 ? Math.ceil(D * 2) : 2, cy = h / 2, R = RAD * D, sh = set[0].height, sw = set[0].width;
   for (let y = 0; y < h; y += st) {
@@ -212,10 +222,18 @@ function drawFest(now) {
     else if (fest.spin) { cx.save(); cx.beginPath(); cx.rect(x + p, y + p, w - 2 * p, h - 2 * p); cx.clip(); const f = (now / 95 + i * .37) % 1; [-1, 0, 1].forEach(k => { if ((Math.floor(now / 95 + i * .37) + k + i) % 3) return; cx.globalAlpha = .55; cx.drawImage(SP.solo[fest.s], x + (w - h * .9) / 2, y + (f + k) * h, h * .9, h * .9); }); cx.globalAlpha = 1; cx.restore(); }
   });
 }
+// Cascata: as peças soltas descem pela curva do tambor até a casa nova. drops = { t0, l: [{ c, s, from, to, w }] }
+function drawDrops(now) {
+  const z = Math.min(CH * D, CW * D * .92);
+  for (const q of drops.l) {
+    const u = clamp((now - drops.t0 - q.w) / 400, 0, 1), e = q.from === q.to ? 1 : u < .72 ? (u / .72) ** 2 : 1 - Math.sin((u - .72) / .28 * Math.PI) * .13, a = (q.from + (q.to - q.from) * e - 2) * STEP, k = Math.cos(Math.max(a, -1.4)), y = a < -1.4 ? H / 2 - RAD * (.985 - (a + 1.4) * .7) : H / 2 + Math.sin(a) * RAD, w = z * .95 * (.9 + .1 * k), h = z * k;
+    if (y > -CH) cx.drawImage(SP.solo[q.s], CW * (q.c + .5) * D - w / 2, y * D - h / 2, w, h);
+  }
+}
 function paint(now) {
   if (!SP || !W) return; dirty = false; if (fest) { drawFest(now); if (popW) drawPop(now); return; }
   cx.fillStyle = '#1a0830'; cx.fillRect(0, 0, R0.width, R0.height); reels.forEach((r, c) => drawReel(r, c, R0.width / 3, R0.height));
-  if (!shade || shade.width !== R0.width || shade.height !== R0.height) shade = drawShade(R0.width, R0.height); cx.drawImage(shade, 0, 0); if (popW) drawPop(now);
+  if (!shade || shade.width !== R0.width || shade.height !== R0.height) shade = drawShade(R0.width, R0.height); if (drops) drawDrops(now); cx.drawImage(shade, 0, 0); if (popW) drawPop(now);
 }
 
 // ---------- Confete, faíscas e peças que voam ----------
@@ -245,10 +263,10 @@ let slow = 0, seen = 0, lower = false;
 function pace(ms) { seen++; if (ms > 24) slow++; if (seen < 50) return; if (slow > 25 && D > 2) { TOP = Math.ceil(D) - 1; lower = true; } seen = slow = 0; }
 function loop(now) {
   raf = 0; const raw = now - last, dt = Math.min(60, raw); if (state === 'spin' && moves.size) pace(raw); last = now; for (const m of [...moves]) m(now, dt);
-  if (state === 'pick') clock(dt); if (moves.size || popW || fest) dirty = true; if (dirty) paint(now);
+  if (state === 'pick') clock(dt); if (moves.size || popW || fest || drops) dirty = true; if (dirty) paint(now);
   if (lower && !moves.size) { lower = false; fit(); }
   if (parts.length || hadFx) { hadFx = parts.length > 0; paintFx(now); }
-  if (moves.size || popW || fest || parts.length || hadFx || state === 'pick') run();
+  if (moves.size || popW || fest || drops || parts.length || hadFx || state === 'pick') run();
 }
 // Anima de 0 a 1 em ms; f recebe o andamento
 const anim = (ms, f) => new Promise(ok => { let t0 = 0; const m = (now, dt) => { if (!t0) t0 = now; const u = clamp((now - t0) / ms, 0, 1); f(u, dt); if (u >= 1) { moves.delete(m); dirty = true; ok(); } }; moves.add(m); run(); });
@@ -266,6 +284,7 @@ function hud() {
   const st = $('#s-giro'); st.dataset.st = state; $('#giGo').disabled = state !== 'idle'; $('#giGt').textContent = state === 'pick' ? sec : 'Girar'; document.querySelectorAll('.gi-ar button').forEach(b => { b.disabled = state !== 'pick' || used[+b.dataset.c]; });
 }
 let used = [false, false, false];
+let ask_ = null; // pergunta que dobra: { th, s, i, pts }
 const label = () => R0.setAttribute('aria-label', 'Tambores. ' + [1, 2, 3].map(r => ['Em cima', 'No meio', 'Embaixo'][r - 1] + ': ' + cs.map(c => name(c[r])).join(', ')).join('. ') + '. Escondida acima: ' + cs.map(c => name(c[0])).join(', ') + '. Escondida abaixo: ' + cs.map(c => name(c[4])).join(', '));
 const name = s => (s === WILD ? 'Boneca, que vale por qualquer peça' : TH().pieces[s]);
 function scene(th) {
@@ -273,14 +292,14 @@ function scene(th) {
   $('#giFl').innerHTML = [0, 1, 2, 3, 4, 5].map(i => `<i style="left:${[4, 78, 14, 84, 40, 60][i]}%;top:${[10, 6, 46, 40, 74, 22][i]}%;--z:${[54, 70, 40, 48, 64, 36][i]}px;animation-duration:${9 + i * 1.7}s;animation-delay:${-i * 2.3}s">${pic(th, i)}</i>`).join('');
 }
 async function start(n) {
-  run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = null; first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
+  run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = drops = ask_ = null; small(); first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
   const up = S.up; S.up = {}; const got_ = []; if (up.spin) { left += 2; got_.push('+2 giros'); } if (up.time) { T0 *= 2; got_.push('tempo em dobro'); } save();
   cs = deal(L, target, 'none').cs; reels = cs.map(rest); state = 'wait'; hud(); fit(); await sprites(L.th); if (me !== run_) return;
   card(first1 ? `<i>${pic(L.th, 0)}</i><div><b>Junte 3 iguais em linha</b><p>Não juntou, perdeu o giro. Se der sorte, você salva empurrando uma coluna.</p></div>` : `<i>${pic(L.th, target)}</i><div><b>${got_.length ? 'Prêmio da roleta: ' + got_.join(' e ') : 'Peça da fase: ' + TH().pieces[target]}</b><p>Faça ${L.need} pontos em ${left} giros. ${TH().pieces[target]} vale 2.</p></div>`);
   say(first1 ? 'Toque em Girar!' : 'Vamos lá!'); if (up.party) { state = 'busy'; hud(); await wait(700); if (me === run_) await feast(); return; } state = 'idle'; hud(); run();
 }
 async function spin() {
-  if (state !== 'idle') return; const me = run_; state = 'spin'; left--; popW = null; const d = deal(L, target); used = [false, false, false]; tipped = false; hud(); say('Girando...'); mood('spin'); beep('spin'); tilt(7, 0, 700); $('#giLt').classList.add('fast');
+  if (state !== 'idle') return; const me = run_; state = 'spin'; left--; popW = ask_ = null; const db = $('.gi-db'); if (db) db.remove(); const d = deal(L, target); used = [false, false, false]; tipped = false; hud(); say('Girando...'); mood('spin'); beep('spin'); tilt(7, 0, 700); $('#giLt').classList.add('fast');
   const stops = d.cs.map((c, i) => {
     const old = reels[i], n = calm() ? 6 : 15 + i * 6, ms = calm() ? 260 : 820 + i * 300, arr = [...old.arr]; while (arr.length < n) arr.push(pick(L.k)); const to = arr.length + 3; arr.push(...rest(c).arr, 0); const from = old.p, dist = to - from; reels[i] = { arr, p: from, v: 0 }; let tk = 0;
     // Puxa um pouco para trás, dispara e assenta com um tranco
@@ -306,7 +325,7 @@ async function push(c, d, from) {
   miss(mv > 0 ? 'Assim não fecha!' : 'Não encaixou!');
 }
 function fact(s) {
-  if (s === WILD) s = target; const f = TH().facts[s], k = i => `${L.th}.${s}.${i}`, i = f.map((_, n) => n).sort((a, b) => (S.seen[k(a)] || 0) - (S.seen[k(b)] || 0) || a - b)[0], neu = !S.seen[k(i)]; S.seen[k(i)] = (S.seen[k(i)] || 0) + 1;
+  if (s === WILD) s = target; const f = TH().facts[s], k = i => `${L.th}.${s}.${i}`, i = f.map((_, n) => n).sort((a, b) => (S.seen[k(a)] || 0) - (S.seen[k(b)] || 0) || a - b)[0], neu = !S.seen[k(i)]; S.seen[k(i)] = (S.seen[k(i)] || 0) + 1; ask_ = { th: L.th, s, i, pts: 0 };
   card(`<i>${pic(L.th, s)}</i><div>${neu ? '<em>Nova</em>' : ''}<b>${esc(f[i][0])}</b><p>${esc(f[i][1])}</p></div>`, neu);
 }
 const CHEER = ['Boa!', 'Isso!', 'Três iguais!', 'Que giro!', 'Mandou bem!'], NOPE = ['Não veio!', 'Nada ainda!', 'Dessa vez não!'];
@@ -316,9 +335,49 @@ function gain(cells, pts) {
   const a = $('#giH').getBoundingClientRect(), b = $('#giBr').getBoundingClientRect(), n0 = got; got += pts; cells.forEach(([x, y, s], i) => { sparks(ox + x, oy + y, 9); fx({ k: 'fly', s, x: ox + x, y: oy + y, tx: b.left - a.left + b.width * Math.min(1, n0 / L.need), ty: b.top - a.top + b.height / 2, w: CH, d: 620, t0: performance.now() + 420 + i * 70 }); });
   setTimeout(() => { if (L && state !== 'off') { hud(); $('#giBr').animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260 }); } }, calm() ? 0 : 1050);
 }
+// Boneca gigante: sai da casa dela e ocupa a coluna
+let big = null;
+async function grow(c) {
+  const b = document.createElement('div'); b.className = 'gi-gb'; b.style.left = c / 3 * 100 + '%'; b.setAttribute('aria-hidden', 'true'); b.innerHTML = dance('star'); $('#giWn').append(b); big = b; dolls.push(doll(b.firstChild)); alive();
+  const y = mid(c, cs[c].indexOf(WILD, 1) - 2)[1], t = clamp((y - CH / 2) / H * 100, 0, 100), u = clamp(100 - (y + CH / 2) / H * 100, 0, 100); cs = grown(cs); label(); mood('wow'); say('Boneca gigante!', 'ok'); beep('party'); shake([30, 30, 60]);
+  if (!calm()) await b.animate([{ clipPath: `inset(${t}% 0 ${u}% 0 round 10px)`, transform: 'scale(.9)' }, { clipPath: `inset(${t * .7}% 0 ${u * .7}% 0 round 10px)`, transform: 'scale(1.14)', offset: .4 }, { clipPath: 'inset(0% 0 0% 0 round 0px)', transform: 'none' }], { duration: 620, easing: 'ease-out' }).finished.catch(() => {});
+  sparks(ox + CW * (c + .5), oy + H / 2, 22, 1.2);
+}
+function small() { const b = big; if (!b) return; big = null; if (calm()) b.remove(); else b.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(1.12)', opacity: 1, offset: .4 }, { transform: 'scale(.3)', opacity: 0 }], { duration: 260, easing: 'ease-in' }).finished.catch(() => {}).then(() => b.remove()); }
+// Explode as casas que acertaram, desce o que está acima e completa com peças novas
+async function tumble(cells) {
+  const me = run_, b = bigAt(cs), was = cs, hit = cells.map(([c, r]) => [c, r]); if (b >= 0) [1, 2, 3].forEach(r => { if (!hit.some(h => h[0] === b && h[1] === r)) hit.push([b, r]); });
+  const cols = [0, 1, 2].filter(c => hit.some(h => h[0] === c)), nx = fall(L, was, hit), l = [];
+  cols.forEach((c, i) => { const gone = hit.filter(h => h[0] === c).map(h => h[1]), old = [0, 1, 2, 3, 4].filter(r => !gone.includes(r)), n = gone.length; nx[c].forEach((s, to) => l.push({ c, s, from: to < n ? to - n - .4 : old[to - n], to, w: i * 70 })); reels[c] = { arr: Array(7).fill(NONE), p: 3, v: 0 }; });
+  popW = null; small(); beep('boom'); shake(25); hit.forEach(([c, r]) => { const [x, y] = mid(c, r - 2); sparks(ox + x, oy + y, 8, .8); });
+  drops = { t0: performance.now() + (calm() ? -2000 : 130), l }; run(); await wait(calm() ? 60 : 530 + cols.length * 70); if (me !== run_) return;
+  cs = nx; cols.forEach(c => { reels[c] = rest(cs[c]); }); drops = null; dirty = true; beep('stop', 1); shake(12); label(); run();
+}
 async function hit(cry) {
-  const me = run_, ls = lines(cs, target), pts = points(ls, target); state = 'show'; $('#s-giro').classList.remove('gi-hot'); combo++; S.hits++; pop(ls); beep('hit', combo); shake([20, 30, 40]); tilt(-6, 0, 600); mood(combo > 1 ? 'star' : 'joy', 1);
-  say(`${cry || (ls.length > 1 ? 'Linha dupla!' : CHEER[rnd(5)])} <b>+${pts}</b>`, 'ok'); gain(popW.cells.map(([c, r, s]) => [...mid(c, r - 2), s]), pts); fact((ls.find(l => l.s === target) || ls[0]).s); save(); hud(); await wait(1250); if (me !== run_) return; after();
+  const me = run_, b = bigAt(cs); let total = 0, m = 1; state = 'show'; $('#s-giro').classList.remove('gi-hot'); combo++; hud(); if (b >= 0) { await grow(b); if (me !== run_) return; }
+  for (;;) {
+    const ls = lines(cs, target), pts = points(ls, target) * m; total += pts; S.hits++; pop(ls); beep('hit', combo + m - 1); shake([20, 30, 40]); tilt(-6, 0, 600); mood(combo > 1 || m > 1 || b >= 0 ? 'star' : 'joy', 1);
+    say(`${m > 1 ? `Cascata x${m}!` : b >= 0 ? 'Boneca gigante!' : cry || (ls.length > 1 ? 'Linha dupla!' : CHEER[rnd(5)])} <b>+${pts}</b>`, 'ok'); if (m > 1) { rain(24 * m); boost(`x${m}`); }
+    const cells = popW.cells; if (m === 1) { popW.cells = cells.filter(([, , s]) => s !== WILD); fact((ls.find(l => l.s === target) || ls[0]).s); }
+    gain(cells.filter(([, , s]) => s !== WILD).map(([c, r, s]) => [...mid(c, r - 2), s]), pts); save(); hud(); await wait(1250); if (me !== run_) return;
+    if (got >= L.need) break; await tumble(cells); if (me !== run_) return; if (!lines(cs, target).length) break; m = Math.min(3, m + 1);
+  }
+  if (ask_) ask_.pts = total; after();
+}
+// Texto grande que pula no meio dos tambores
+function boost(t) { const e = document.createElement('b'); e.className = 'gi-x'; e.textContent = t; $('#giWn').append(e); (calm() ? wait(900) : e.animate([{ transform: 'translate(-50%,-50%) scale(.2) rotate(-14deg)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.3) rotate(4deg)', opacity: 1, offset: .25 }, { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: .75 }, { transform: 'translate(-50%,-90%) scale(.8)', opacity: 0 }], { duration: 1150 }).finished.catch(() => {})).then(() => e.remove()); }
+// ---------- Pergunta que dobra ----------
+// Depois do acerto, o cartão da curiosidade ganha um botão. Certo dobra os pontos daquele giro; errado não tira nada; girar de novo dispensa a pergunta.
+function offer() { $('#giCd').insertAdjacentHTML('beforeend', `<button class="gi-db" data-gi="ask">Dobrar <b>+${ask_.pts}</b></button>`); }
+function ask(end) {
+  if (!ask_ || !ask_.pts || state !== 'idle') return; const [q, a, b] = ASK[ask_.th][ask_.s][ask_.i], o = Math.random() < .5 ? [a, b] : [b, a]; state = 'ask'; hud(); mood('wow'); say(end ? 'Acerte e vença a fase!' : 'Vale o dobro!', 'ask'); beep('peg');
+  card(`<div class="gi-as"><b>${esc(q)}</b><div>${o.map(x => `<button data-gi="ans" data-ok="${x === a ? 1 : 0}">${esc(x)}</button>`).join('')}</div></div>`); if ($('#giV').hidden) $('.gi-as button').focus({ preventScroll: true });
+}
+async function answer(b) {
+  if (state !== 'ask' || !ask_) return; const me = run_, q = ask_, ok = b.dataset.ok === '1'; ask_ = null; state = 'show'; hud(); document.querySelectorAll('.gi-as button').forEach(x => { x.disabled = true; x.classList.add(x.dataset.ok === '1' ? 'ok' : x === b ? 'no' : 'off'); });
+  if (ok) { const r = b.getBoundingClientRect(), a = $('#giH').getBoundingClientRect(); beep('hit', 4); shake([20, 30, 40]); mood('star', 1); say(`Dobrou! <b>+${q.pts}</b>`, 'ok'); gain([[r.left - a.left + r.width / 2 - ox, r.top - a.top + r.height / 2 - oy, q.s]], q.pts); save(); }
+  else { beep('miss'); mood('sad'); say('Era a outra!', 'no'); }
+  await wait(ok ? 1300 : 1700); if (me !== run_) return; after();
 }
 async function miss(t) {
   free(); const me = run_; state = 'show'; combo = 0; unhint(); $('#s-giro').classList.remove('gi-hot'); if (!used.some(Boolean)) hint(); beep('miss'); shake(120); mood('sad'); say(t, 'no'); hud(); tilt(0, 9, 360); run(); await wait(1100); if (me !== run_) return; after();
@@ -328,16 +387,17 @@ async function blank() {
   const me = run_; state = 'show'; combo = 0; beep('miss'); mood('sad'); say(solve(cs, 1, target).length ? 'Quase!' : NOPE[rnd(3)], 'no'); hud(); run(); await wait(650); if (me !== run_) return; after();
 }
 function after() {
-  unhint();
+  unhint(); small(); popW = null; dirty = true; run();
   if (got >= L.need) { won(); return; } if (combo >= 3) { combo = 0; feast(); return; }
-  if (left <= 0) { lost(); return; } state = 'idle'; mood('ok'); hud(); say(left === 1 ? 'Último giro!' : left < 4 ? `Só mais ${left} giros` : 'Gire de novo!'); if ($('#giV').hidden) $('#giGo').focus({ preventScroll: true });
+  const q = !!ask_ && ask_.pts > 0; state = 'idle'; if (left <= 0) { if (q && got + ask_.pts >= L.need) ask(true); else lost(); return; } // no último giro, a pergunta ainda pode salvar a fase
+  mood('ok'); hud(); say(left === 1 ? 'Último giro!' : left < 4 ? `Só mais ${left} giros` : q ? 'Quer dobrar?' : 'Gire de novo!'); if (q) offer(); if ($('#giV').hidden) $('#giGo').focus({ preventScroll: true });
 }
 // Festa da Boneca: rodada automática de presente, depois de 3 acertos seguidos
 async function feast() {
   const me = run_, f = party(rnd(L.k)), ok = () => me === run_; state = 'party'; popW = null; hud(); mood('party', 2); beep('party'); shake([40, 40, 40, 40, 90]); say('Festa da Boneca!', 'ok'); $('#s-giro').classList.add('fest'); rain(70); $('#giLt').classList.add('fast');
   fest = { s: f.s, c: Array.from({ length: 9 }, () => ({ s: null, t: 0 })), spin: true, end: false }; run(); await wait(900); let n = 0;
   for (const st of f.steps) { if (!ok()) return; fest.spin = true; beep('spin'); await wait(calm() ? 200 : 620); if (!ok()) return; for (const i of st) { fest.c[i] = { s: f.g[i], t: performance.now() }; beep('stick', ++n); shake(14); sparks(ox + CW * (i % 3 + .5), oy + H / 3 * (Math.floor(i / 3) + .5), 7, .8); tilt(-2, (i % 3 - 1) * 3, 240); await wait(130); if (!ok()) return; } }
-  fest.spin = false; fest.end = true; say(`${f.full ? 'Tela cheia!' : 'Festa boa!'} <b>+${f.pts}</b>`, 'ok'); beep('hit', 5); mood('party', 2); fact(f.s); save(); rain(f.full ? 160 : 60);
+  fest.spin = false; fest.end = true; say(`${f.full ? 'Tela cheia!' : 'Festa boa!'} <b>+${f.pts}</b>`, 'ok'); beep('hit', 5); mood('party', 2); fact(f.s); ask_.pts = f.pts; save(); rain(f.full ? 160 : 60);
   gain(f.ls[0].cells.map((r, c) => [CW * (c + .5), H / 3 * (r - .5), f.g[(r - 1) * 3 + c]]), f.pts); await wait(1700); if (!ok()) return; fest = null; dirty = true; $('#s-giro').classList.remove('fest'); $('#giLt').classList.remove('fast'); after();
 }
 
@@ -405,7 +465,7 @@ const photo = p => `<figure class="gi-ft"><img src="${PH(p[0])}" alt="${esc(p[1]
 // ---------- Fases, figurinhas e curiosidades ----------
 function map() {
   // Com uma fase em andamento, esta tela só pausa: "Continuar a fase" volta para o mesmo giro
-  const live = state !== 'off'; if (!live) { run_++; popW = fest = null; $('#s-giro').classList.remove('fest', 'gi-hot'); }
+  const live = state !== 'off'; if (!live) { run_++; popW = fest = drops = ask_ = null; small(); $('#s-giro').classList.remove('fest', 'gi-hot'); }
   inMap = true; $('#giT').textContent = 'Giro Vital'; if (!live && S.due) { scene(phase(next()).th); award(S.due); return; } const n = live ? L.n : next(), all = [...Array(TOTAL)].every((_, i) => done(i + 1)); scene(phase(n).th);
   show(`<div class="gi-hi">${dance('hello')}<div><h2>Giro Vital</h2><p>${S.hits ? `${num(S.hits)} ${S.hits === 1 ? 'acerto' : 'acertos'} até agora` : 'Gire, junte 3 iguais e descubra uma curiosidade.'}</p></div></div>
     <button class="btn w" data-gi="play" data-n="${n}">${live ? `Continuar a fase ${L.st + 1}` : all ? 'Jogar a última fase' : n > 1 ? `Continuar: ${THEMES[phase(n).th].name}, fase ${phase(n).st + 1}` : 'Jogar'}</button>
@@ -458,6 +518,8 @@ document.addEventListener('click', e => {
   case 'go': spin(); break;
   case 'up': push(+d.c, -1); break;
   case 'down': push(+d.c, 1); break;
+  case 'ask': ask(); break;
+  case 'ans': answer(b); break;
   case 'tip': if (state === 'pick' && S.tips && !tipped) { S.tips--; tipped = true; save(); beep('tap'); hud(); hint(); } break;
   case 'play': beep('tap'); if (state !== 'off' && +d.n === L.n) keep(); else { extra = 0; start(+d.n); } if (K.open) K.open(); break;
   case 'next': beep('tap'); start(L.n + 1); if (K.open) K.open(); break;
@@ -494,5 +556,5 @@ const chat = t => { const f = byText(t); return f ? figH(f) : ''; };
 const tail = t => { const i = String(t || '').lastIndexOf('\n') + 1, f = byText(String(t || '').slice(i)); return f ? { text: t.slice(0, i).trimEnd(), fig: figH(f), name: f.name } : { text: t, fig: '' }; };
 // post = escolher para a publicação; sem post = enviar na conversa
 const panel = post => { load(); return `<h3>Figurinhas</h3>${S.fig.length ? `<div class="gi-gr">${STICKERS.filter(f => own(f.name)).map(f => `<button data-a="${post ? 'nvFigS' : 'figSend'}" data-v="${esc(PRE + f.name)}" aria-label="${post ? 'Escolher' : 'Enviar'} ${esc(f.name)}">${figH(f)}</button>`).join('')}</div>` : `<div class="gi-0">${figS(STICKERS[0])}<p>Você ainda não tem figurinhas. Ganhe jogando o Giro Vital.</p></div>`}<a class="btn ${S.fig.length ? 'gh ' : ''}w" href="#giro${S.fig.length ? '/figs' : ''}" data-a="figGo">${S.fig.length ? 'Ver a coleção e salvar' : 'Jogar agora'}</a>`; };
-return { entry, home, stop, chat, panel, tail, line: n => PRE + n, reset() { stop(); run_++; state = 'off'; popW = fest = null; S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'gi-hot'); hide(); } $('#giE').innerHTML = ''; } };
+return { entry, home, stop, chat, panel, tail, line: n => PRE + n, reset() { stop(); run_++; state = 'off'; popW = fest = drops = ask_ = null; small(); S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'gi-hot'); hide(); } $('#giE').innerHTML = ''; } };
 };

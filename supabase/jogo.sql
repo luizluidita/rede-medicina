@@ -43,7 +43,7 @@ create table if not exists public.game_questions (
 create table if not exists public.game_rounds (
   id bigint generated always as identity primary key,
   kind text not null check (kind in ('solo','duel')),
-  theme text not null default '',    -- '' tudo, 'sem:1' semestre, 'Variadas' ou o tema
+  theme text not null default '',    -- '' tudo, 'fase:base' ou 'fase:clin', 'Variadas' ou o tema ('sem:1', um semestre só, ficou nas partidas antigas)
   level text not null default '',    -- '' todos, facil, media ou dificil
   qs jsonb not null,                 -- [{"id": pergunta, "ord": ordem das alternativas}], igual para os dois
   n int not null,
@@ -218,8 +218,11 @@ create or replace function public._game_week() returns date language sql volatil
 $$ select date_trunc('week', _game_day()::timestamp)::date $$;
 create or replace function public._game_level(xp int) returns int language sql immutable as
 $$ select floor((1 + sqrt(1 + 4 * greatest(xp, 0) / 50.0)) / 2)::int $$;  -- nível N começa em 50 x N x (N - 1)
+-- Fases do curso, as mesmas do Caso da Semana: base = 1º ao 5º semestre; clin = 6º em diante.
+create or replace function public._game_fase(p_sem int) returns text language sql immutable as
+$$ select case when p_sem <= 5 then 'base' when p_sem >= 6 then 'clin' end $$;
 create or replace function public._game_theme(q public.game_questions, p_theme text) returns boolean language sql immutable as $$
-  select q.active and case when p_theme = '' then true when p_theme = 'Variadas' then q.topic = '' when p_theme like 'sem:%' then 'sem:' || q.sem = p_theme else q.topic = p_theme end
+  select q.active and case when p_theme = '' then true when p_theme = 'Variadas' then q.topic = '' when p_theme like 'sem:%' then 'sem:' || q.sem = p_theme when p_theme like 'fase:%' then 'fase:' || _game_fase(q.sem) = p_theme else q.topic = p_theme end
 $$;
 
 -- Virada da semana: em cada liga, sobem os 3 primeiros (ou 20%, se for mais) com pelo menos
@@ -378,7 +381,7 @@ create or replace function public._game_ord(p_kind text, p_options jsonb) return
   select case when p_kind = 'vf' then '[0,1]'::jsonb else (select jsonb_agg(i order by random()) from generate_series(0, jsonb_array_length(p_options) - 1) i) end
 $$;
 -- Tamanho da rodada, a partir de quantas perguntas o tema tem por nível: r = descansadas, a = todas.
---  * Tamanho cheio (fácil 10, médio 15, difícil 20) só em Tudo misturado, Variadas e semestres; uma matéria só, até 10.
+--  * Tamanho cheio (fácil 10, médio 15, difícil 20) só em Tudo misturado, Variadas e fases do curso; uma matéria só, até 10.
 --  * Difícil: só difíceis; com menos de 5, as médias completam até 10. Fácil e Médio completam um com o outro até 10,
 --    nunca com difíceis. Todos: 10, com no máximo 3 difíceis.
 --  * Com 5 a 9 descansadas a rodada é mais curta; com menos de 5, repete as vistas há mais tempo (rep).
@@ -386,7 +389,7 @@ $$;
 create or replace function public._game_plan(p_theme text, p_level text, r jsonb, a jsonb) returns jsonb language plpgsql immutable as $$
 declare v_size int := _game_n('size', p_level); lo int := _game_n('size_min'); one int := _game_n('size_one'); same int; rest int; tot int; need int; h int := _game_n('hard_in_all');
 begin
-  if p_theme not in ('', 'Variadas') and p_theme not like 'sem:%' then v_size := least(v_size, one); end if;
+  if p_theme not in ('', 'Variadas') and p_theme not like 'sem:%' and p_theme not like 'fase:%' then v_size := least(v_size, one); end if;
   if p_level = '' then
     rest := (r->>'facil')::int + (r->>'media')::int + least((r->>'dificil')::int, h); tot := (a->>'facil')::int + (a->>'media')::int + least((a->>'dificil')::int, h);
     return jsonb_build_object('n', least(v_size, case when rest >= lo then rest else tot end), 'same', least(v_size, case when rest >= lo then rest else tot end), 'rep', rest < lo and tot > 0);
@@ -595,7 +598,7 @@ begin
   else perform _notify_push(p_user, 'duel', p_round); end if;
 exception when others then raise warning 'aviso: %', sqlerrm; end $$;
 create or replace function public._game_theme_name(t text, lv text) returns text language sql immutable as
-$$ select case when lv = 'mestre' then 'Desafio Mestre' when t = '' then 'Tudo misturado' when t like 'sem:%' then substr(t, 5) || 'º semestre' when t = 'Variadas' then 'Perguntas variadas' else t end
+$$ select case when lv = 'mestre' then 'Desafio Mestre' when t = '' then 'Tudo misturado' when t like 'sem:%' then substr(t, 5) || 'º semestre' when t = 'fase:base' then 'Início do curso' when t = 'fase:clin' then 'Clínico' when t = 'Variadas' then 'Perguntas variadas' else t end
   || case lv when 'facil' then ' · Fácil' when 'media' then ' · Médio' when 'dificil' then ' · Difícil' else '' end $$;
 create or replace function public._notice_duel(n public.notices) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare r game_rounds; a game_players; b game_players; u profiles; who text; txt text; sub text;
@@ -727,7 +730,7 @@ begin
     'themes', (select coalesce(jsonb_agg(jsonb_build_object('k', k, 'name', _game_theme_name(k, ''), 'n', n, 'lv', a, 'plan', (select jsonb_object_agg(l, _game_plan(k, l, r, a)) from unnest(array['','facil','media','dificil']) l)) order by o, k), '[]') from (
       select t.k, t.o, count(*) n, jsonb_build_object('facil', count(*) filter (where q.level = 'facil'), 'media', count(*) filter (where q.level = 'media'), 'dificil', count(*) filter (where q.level = 'dificil')) a,
         jsonb_build_object('facil', count(f.id) filter (where q.level = 'facil'), 'media', count(f.id) filter (where q.level = 'media'), 'dificil', count(f.id) filter (where q.level = 'dificil')) r
-      from game_questions q left join _game_rested(array[me.id]) f(id) on f.id = q.id cross join lateral (values ('', 0), ('sem:' || q.sem, 1), (case when q.topic = '' then 'Variadas' else q.topic end, case when q.topic = '' then 3 else 2 end)) t(k, o)
+      from game_questions q left join _game_rested(array[me.id]) f(id) on f.id = q.id cross join lateral (values ('', 0), ('fase:' || _game_fase(q.sem), 1), (case when q.topic = '' then 'Variadas' else q.topic end, case when q.topic = '' then 3 else 2 end)) t(k, o)
       where q.active and t.k is not null group by t.k, t.o) x where n >= _game_n('size_min')),
     'wallet', _game_purse(me.id), 'shop', _game_shop(),
     'hidden', hid, 'would', case when hid then _game_place(me.id, null) end, -- só a própria pessoa recebe

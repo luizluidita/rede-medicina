@@ -8,7 +8,7 @@ const W = ['Zarpim', 'Lumbério', 'Quoste', 'Trelina', 'Fúgaro', 'Mandrel', 'Os
 // tema, semestre, [fáceis, médias, difíceis] por tipo
 const T = [
   ['', null, { abcd: [4, 4, 4], vf: [2, 2, 2], pistas: [2, 2, 2], foto: [3, 3, 2] }], ['Coração', null, { abcd: [8, 7, 5], vf: [1, 1, 0], pistas: [1, 0, 1] }], ['Tecido muscular', null, { abcd: [3, 3, 2] }],
-  ['Anatomia', 1, { abcd: [16, 12, 12] }], ['Fisiologia', 3, { abcd: [7, 6, 5] }], ['Bioquímica', 3, { abcd: [4, 5, 5] }], ['Farmacologia', 4, { abcd: [24, 24, 30] }], ['Cardiologia', 5, { abcd: [4, 6, 6] }]];
+  ['Anatomia', 1, { abcd: [16, 12, 12] }], ['Fisiologia', 3, { abcd: [7, 6, 5] }], ['Bioquímica', 3, { abcd: [4, 5, 5] }], ['Farmacologia', 4, { abcd: [24, 24, 30] }], ['Cardiologia', 7, { abcd: [4, 6, 6] }]];
 function fixture() {
   const l = [], n = { abcd: 0, vf: 0, pistas: 0, foto: 0 };
   for (const [topic, sem, ks] of T) for (const [kind, c] of Object.entries(ks)) LV.forEach((level, v) => {

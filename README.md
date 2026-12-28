@@ -28,7 +28,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 ## Jogo de quiz (rodada sozinho e duelo)
 - Estudar > Praticar > cartão **Jogo de quiz**. O aluno joga sozinho ou desafia um colega: se os dois estão na tela, começam juntos e cada um vê o progresso e os pontos do outro; se não, o outro joga em até 48 h e o aviso chega no sino.
-- Níveis: em Tudo misturado, Variadas ou um semestre, Todos e Fácil têm 10 perguntas, Médio 15 e Difícil 20; uma matéria só, até 10. Difícil só traz difíceis (médias completam se houver menos de 5); Fácil e Médio se completam, sem difíceis; Todos tem no máximo 3 difíceis.
+- Níveis: em Tudo misturado, Variadas ou uma fase do curso (Início do curso, 1º ao 5º semestre, ou Clínico, 6º em diante, como no Caso da Semana), Todos e Fácil têm 10 perguntas, Médio 15 e Difícil 20; uma matéria só, até 10. Difícil só traz difíceis (médias completam se houver menos de 5); Fácil e Médio se completam, sem difíceis; Todos tem no máximo 3 difíceis.
 - O relógio é de cada pergunta: leitura (180 palavras por minuto) mais 15 s (fácil), 12 s (médio) ou 10 s (difícil) para pensar, entre 12 e 45 s; foto e pistas, 20 s ou mais. Médio vale x1,5 e difícil x2.
 - **Todos os números ajustáveis** (tempos, tamanhos, descanso, trocas, limites) ficam na função `_game_cfg`, no `schema.sql`.
 - Cada conta vê no máximo 100 perguntas diferentes por dia (jogo, sorteio e quizzes respondidos). O limite só barra partida nova, nunca corta uma começada; um duelo recebido espera até o dia seguinte.

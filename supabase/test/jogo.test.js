@@ -110,11 +110,11 @@ test('sorteio: não repete enquanto houver inéditas; verdadeiro ou falso manté
   assert.strictEqual((await as(caio, 'game_home')).me.xp, 0, 'rodada sem acerto não dá XP');
 });
 
-const LVS = ['facil', 'media', 'dificil'], lvl = q => byId.get(q.id || q).level, count = (t, ...v) => L.filter(x => (t.startsWith('sem:') ? 'sem:' + x.sem === t : !t || x.topic === t) && (!v.length || v.includes(x.level))).length;
+const LVS = ['facil', 'media', 'dificil'], lvl = q => byId.get(q.id || q).level, count = (t, ...v) => L.filter(x => (t.startsWith('sem:') ? 'sem:' + x.sem === t : t.startsWith('fase:') ? !!x.sem && (x.sem <= 5 ? 'fase:base' : 'fase:clin') === t : !t || x.topic === t) && (!v.length || v.includes(x.level))).length;
 test('sorteio por nível: tamanho por tema, difíceis reservadas, ordem muda, a tela recebe o plano certo', async () => {
   const u = await signup('Nivel'), round = async (...a) => { await db.query('delete from game_seen where user_id = $1', [u]); await db.query('update game_rounds set created_at = created_at - 5000'); const h = (await as(u, 'game_home')).themes.find(x => x.k === a[0]), p = h.plan[a[1]] || h.plan[''], s = await as(u, 'game_solo', ...a); await begin(s.id); const { qs } = await R(s.id); assert.deepStrictEqual([p.n, p.rep], [qs.length, s.repeats], 'plano ' + a); if (LVS.includes(a[1])) assert.strictEqual(p.same, qs.filter(q => lvl(q) === a[1]).length); return [s, qs]; };
-  for (const t of ['', 'sem:4', 'Farmacologia', 'Cardiologia', 'Tecido muscular', 'Coração']) for (const v of ['', ...LVS]) {
-    const one = t && !t.startsWith('sem:'), size = one ? 10 : { facil: 10, media: 15, dificil: 20 }[v] || 10, own = v ? count(t, v) : 0, m = `${t} ${v}`, [s, l] = await round(t, v), n = k => l.filter(q => lvl(q) === k).length;
+  for (const t of ['', 'fase:base', 'fase:clin', 'Farmacologia', 'Cardiologia', 'Tecido muscular', 'Coração']) for (const v of ['', ...LVS]) {
+    const one = t && !t.startsWith('fase:'), size = one ? 10 : { facil: 10, media: 15, dificil: 20 }[v] || 10, own = v ? count(t, v) : 0, m = `${t} ${v}`, [s, l] = await round(t, v), n = k => l.filter(q => lvl(q) === k).length;
     if (!v) { assert.ok(n('dificil') <= 3, m); assert.strictEqual(l.length, Math.min(10, count(t, 'facil', 'media') + Math.min(3, count(t, 'dificil'))), m); }
     else if (v === 'dificil') { assert.strictEqual(n('facil'), 0, m); if (own >= 5) assert.deepStrictEqual([l.length, n(v)], [Math.min(size, own), l.length], m); else assert.deepStrictEqual([l.length, n(v)], [Math.min(10, own + count(t, 'media')), own], m); }
     else { assert.strictEqual(n('dificil'), 0, m); if (own >= 10) assert.deepStrictEqual([l.length, n(v)], [Math.min(size, own), l.length], m); else assert.deepStrictEqual([l.length, n(v)], [Math.min(10, count(t, 'facil', 'media')), own], m); }
@@ -124,7 +124,8 @@ test('sorteio por nível: tamanho por tema, difíceis reservadas, ordem muda, a 
   // Fácil gastou as fáceis e as médias: repete as mais antigas, nunca puxa difícil
   await db.query("insert into game_seen select $1, id, _now() - 1000 from game_questions where topic = 'Cardiologia' and level <> 'dificil' on conflict do nothing", [u]); await db.query('update game_rounds set created_at = created_at - 5000'); const s = await as(u, 'game_solo', 'Cardiologia', 'facil'); assert.strictEqual(s.repeats, true); assert.ok((await R(s.id)).qs.every(q => lvl(q) !== 'dificil'));
   const t = (await as(u, 'game_home')).themes, g = k => t.find(x => x.k === k); assert.strictEqual(g('').n, L.length); assert.deepStrictEqual(g('Cardiologia').lv, Object.fromEntries(LVS.map(v => [v, count('Cardiologia', v)])));
-  assert.strictEqual(g('Variadas').n, L.filter(x => !x.topic).length); assert.strictEqual(g('sem:3').n, count('sem:3'));
+  assert.strictEqual(g('Variadas').n, L.filter(x => !x.topic).length); assert.deepStrictEqual(t.filter(x => /^(sem|fase):/.test(x.k)).map(x => [x.k, x.name, x.n]), [['fase:base', 'Início do curso', count('fase:base')], ['fase:clin', 'Clínico', count('fase:clin')]]);
+  assert.ok((await as(u, 'game_solo', 'sem:4')).theme_name === '4º semestre', 'partida e revanche antigas, de um semestre só, continuam valendo');
 });
 
 test('duelo ao vivo: começam juntos, veem o progresso, um vence, revanche única', async () => {

@@ -57,7 +57,7 @@ const cont = async pg => { await pg.waitForFunction(() => document.querySelector
 
   // Duelo ao vivo com o Bruno (tema escuro)
   const bru = await open(browser, 'bruno@exemplo.com', { deviceScaleFactor: 2, colorScheme: 'dark' });
-  await ana.click('[data-j="duel"]'); await ana.waitForSelector('#jgUL .jg-row'); await ana.selectOption('#jgTh', 'sem:1'); await shot(ana, '12-desafiar'); await ana.fill('#jgU', 'bruno'); await ana.waitForFunction(() => document.querySelectorAll('#jgUL .jg-row').length === 1); await ana.click('#jgUL .jg-row'); await ana.waitForSelector('.jg-vs'); await shot(ana, '13-espera', 700);
+  await ana.click('[data-j="duel"]'); await ana.waitForSelector('#jgUL .jg-row'); await ana.selectOption('#jgTh', 'fase:base'); await shot(ana, '12-desafiar'); await ana.fill('#jgU', 'bruno'); await ana.waitForFunction(() => document.querySelectorAll('#jgUL .jg-row').length === 1); await ana.click('#jgUL .jg-row'); await ana.waitForSelector('.jg-vs'); await shot(ana, '13-espera', 700);
   { const t0 = Date.now(); await bru.waitForSelector('#jgInv:not([hidden])'); assert.ok(Date.now() - t0 < 12000, 'convite chega em até 10 s'); } await shot(bru, '14-convite'); await bru.click('#jgInv [data-j="inv"]'); await bru.waitForSelector('.jg-vs'); await shot(bru, '15-aceitar', 700); await bru.click('[data-j="goR"]');
   await Promise.all([ana, bru].map(p => p.waitForSelector('#jgN'))); const st = (await db.query('select starts_at from game_players where round_id = $1', [rid(ana)])).rows; assert.strictEqual(st[0].starts_at, st[1].starts_at);
   await Promise.all([ana, bru].map(p => p.waitForSelector('.jg-o'))); assert.strictEqual(await ana.textContent('#jgQ :is(h2,ol)'), await bru.textContent('#jgQ :is(h2,ol)'), 'mesma pergunta');

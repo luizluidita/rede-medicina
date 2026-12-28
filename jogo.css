@@ -179,9 +179,10 @@ button.jg-ms:active{transform:scale(.98)}
 .jg-lb{font-size:14px;font-weight:600;color:var(--mut);margin:6px 0 -4px}
 .jg-ch.four{grid-template-columns:repeat(4,1fr)}
 .jg-th.all{width:100%;grid-column:1/-1;background:linear-gradient(110deg,#5b21d6,#b3107a 70%,#c2410c) border-box}
-.jg-sm{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
-.jg-sm button{min-height:44px;border:0;border-radius:14px;background:var(--lil);font-weight:700;font-size:15px}
-.jg-sm button:active{transform:scale(.95)}.jg-sm button:disabled,.jg-th:disabled{opacity:.5}
+.jg-fs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.jg-fs button{display:grid;align-content:start;gap:2px;padding:14px 12px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:inherit;text-align:left}
+.jg-fs b{font-size:16px}.jg-fs span{font-size:14px;font-weight:600}.jg-fs small{font-size:13px;color:var(--mut)}
+.jg-fs button:active{transform:scale(.95)}.jg-fs button:disabled,.jg-th:disabled{opacity:.5}
 .jg-f{display:grid;grid-template-columns:1.6fr 1fr;gap:10px}
 .jg-f label{display:grid;gap:6px;font-size:14px;font-weight:600;color:var(--mut)}
 .jg-f select{width:100%;min-height:48px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}

@@ -13,6 +13,7 @@ Leva uns 15 minutos. Você só copia e cola. Nada aqui custa dinheiro.
 3. Espere o projeto ficar pronto (1 a 2 minutos).
 4. No menu da esquerda, abra **SQL Editor > New query**. Abra o arquivo `supabase/schema.sql`, copie **tudo**, cole e clique em **Run**. Deve aparecer "Success".
    **Estudantes de exemplo (opcional):** abra outra **New query**, cole o arquivo `supabase/demo.sql` e clique em **Run**. Isso cria 12 estudantes fictícios (e-mails `@exemplo.com`, senha `demo1234`) com publicações, enquete, comentários, uma conversa e denúncias para testar o painel. Eles não viram administradores. Para apagar tudo depois, rode `supabase/demo-remover.sql`.
+   Para ver o app com mais movimento, rode também `supabase/demo-alunos.sql` (20 alunos de teste, mesma senha) e, no computador, `node supabase/demo-alunos-fotos.js` para colocar as fotos. O mesmo `demo-remover.sql` apaga tudo. Apague antes de divulgar o app: a senha dessas contas é pública.
 5. Abra **Authentication > URL Configuration**:
    - **Site URL**: o endereço do site (você terá na Parte 2), por exemplo `https://SEU-USUARIO.github.io/rede-medicina/`
    - Em **Redirect URLs**, adicione o mesmo endereço.

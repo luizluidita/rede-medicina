@@ -132,6 +132,15 @@ create table if not exists public.saved (
   created_at bigint not null,
   primary key (post_id, user_id)
 );
+-- Quem acompanha uma publicação recebe aviso a cada comentário novo.
+create table if not exists public.follows (
+  post_id bigint not null references public.posts(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  created_at bigint not null,
+  primary key (post_id, user_id)
+);
+alter table public.follows enable row level security;
+revoke all on public.follows from anon, authenticated;
 create table if not exists public.conversations (
   id bigint generated always as identity primary key,
   a_id uuid not null references public.profiles(id),
@@ -443,6 +452,7 @@ begin
     'comment_count', (select count(*) from comments where post_id = p.id and not removed),
     'up', up, 'dn', dn, 'my', my, 'fofoca', fo, 'my_fofoca', myfo,
     'saved', exists(select 1 from saved where post_id = p.id and user_id = viewer.id),
+    'following', exists(select 1 from follows where post_id = p.id and user_id = viewer.id),
     'file', _file(p.file_path, p.file_name, p.file_size, p.file_mime),
     'hidden', p.hidden, 'hidden_reason', p.hidden_reason);
   if p.ask then
@@ -778,6 +788,21 @@ begin
   return _post(p, me);
 end $$;
 
+-- Acompanhar: o sino avisa quando alguém comentar. O autor já recebe esse aviso.
+create or replace function public.set_follow(p_id bigint, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); p posts := _get_post(p_id);
+begin
+  if p_on then
+    if p.hidden then perform _fail('Publicação ocultada.'); end if;
+    if p.user_id = me.id then perform _fail('Você já recebe os avisos da sua publicação.'); end if;
+    insert into follows(post_id, user_id, created_at) values (p.id, me.id, _now()) on conflict do nothing;
+  else
+    delete from follows where post_id = p.id and user_id = me.id;
+    delete from notices where user_id = me.id and kind = 'follow' and ref = p.id;
+  end if;
+  return _post(p, me);
+end $$;
+
 create or replace function public.set_comments_open(p_id bigint, p_open boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); p posts := _get_post(p_id);
 begin
@@ -793,7 +818,7 @@ declare me profiles := _me(); p posts := _get_post(p_id);
 begin
   if p.hidden then perform _fail('Publicação ocultada.'); end if;
   if p.user_id = me.id then update notices set seen = true where user_id = me.id and kind = 'comment' and ref = p.id and not seen; end if;
-  update notices set seen = true where user_id = me.id and kind = 'mention' and ref = p.id and not seen;
+  update notices set seen = true where user_id = me.id and kind in ('mention','follow') and ref = p.id and not seen;
   if p.ask and p.user_id = me.id then -- quem perguntou abriu as respostas: deixam de ser novas
     update posts set ask_seen = greatest(ask_seen, coalesce((select max(id) from comments where post_id = p.id), 0)) where id = p.id;
   end if;
@@ -2107,6 +2132,22 @@ exception when others then raise warning 'aviso: %', sqlerrm; return null;
 end $$;
 create or replace trigger m_mention after insert on public.comments for each row when (new.mentions <> '{}') execute function public._on_mention();
 
+-- Quem acompanha a publicação. Quem foi marcado neste comentário já recebe o aviso da marcação.
+create or replace function public._on_follow() returns trigger language plpgsql security definer set search_path = public as $$
+declare p posts; who text; uid uuid;
+begin
+  select * into p from posts where id = new.post_id;
+  if p.removed or p.hidden then return null; end if;
+  if p.anon and new.user_id = p.user_id then who := 'Autor (anônimo)'; else select name into who from profiles where id = new.user_id; end if;
+  for uid in select f.user_id from follows f where f.post_id = p.id and f.user_id not in (new.user_id, p.user_id)
+    and not exists (select 1 from jsonb_each_text(new.mentions) m where m.value = f.user_id::text) order by f.user_id loop
+    if _notify(uid, 'follow', p.id, new.created_at) then perform _push(uid, who || ' comentou em uma publicação que você acompanha', new.text, 'post/' || p.id, 'f' || p.id); end if;
+  end loop;
+  return null;
+exception when others then raise warning 'aviso: %', sqlerrm; return null;
+end $$;
+create or replace trigger m_follow after insert on public.comments for each row execute function public._on_follow();
+
 create or replace function public._on_like() returns trigger language plpgsql security definer set search_path = public as $$
 declare p posts;
 begin
@@ -2135,18 +2176,19 @@ create or replace function public._notice(n public.notices) returns jsonb langua
 declare p posts; o orders; l listings; po payouts; u profiles; c int; who text; txt text; sub text := ''; url text; pic text; ic text;
 begin
   if n.kind = 'duel' then return _notice_duel(n); end if;
-  if n.kind = 'mention' then
+  if n.kind in ('mention','follow') then
     select * into p from posts where id = n.ref and not removed and not hidden;
     select count(distinct k.user_id) into c from comments k where k.post_id = p.id and not k.removed and k.user_id <> n.user_id and k.created_at >= n.since
-      and exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text);
+      and (n.kind = 'follow' or exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text));
     if p.id is null or c = 0 then return null; end if;
     select x.* into u from comments k join profiles x on x.id = k.user_id where k.post_id = p.id and not k.removed and k.user_id <> n.user_id and k.created_at >= n.since
-      and exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text) order by k.id desc limit 1;
+      and (n.kind = 'follow' or exists (select 1 from jsonb_each_text(k.mentions) m where m.value = n.user_id::text)) order by k.id desc limit 1;
     who := u.name;
     if p.anon and u.id = p.user_id then who := 'Autor (anônimo)'; u := null; end if; -- nem o nome, nem a foto
     who := who || case when c = 2 then ' e mais 1 pessoa' when c > 2 then ' e mais ' || (c - 1) || ' pessoas' else '' end;
     ic := 'chat'; url := 'post/' || p.id; sub := left(regexp_replace(p.text, '\s+', ' ', 'g'), 90);
-    txt := case when c = 1 then 'marcou você em um comentário' else 'marcaram você nos comentários' end;
+    txt := case when n.kind = 'follow' then case when c = 1 then 'comentou' else 'comentaram' end || ' em uma publicação que você acompanha'
+      when c = 1 then 'marcou você em um comentário' else 'marcaram você nos comentários' end;
   elsif n.kind in ('comment','like') then
     select * into p from posts where id = n.ref and not removed and not hidden;
     if p.id is null then return null; end if;
@@ -2493,7 +2535,7 @@ begin
   end loop;
 end $$;
 alter table public.notices drop constraint if exists notices_kind_check;
-alter table public.notices add constraint notices_kind_check check (kind in ('comment','like','order','payout','seal','duel','mention'));
+alter table public.notices add constraint notices_kind_check check (kind in ('comment','like','order','payout','seal','duel','mention','follow'));
 
 -- Números do jogo, todos aqui. Para ajustar, mude e rode de novo (as telas falam em "cerca de" 20, 19 e 17 segundos: jogo.js).
 create or replace function public._game_cfg() returns jsonb language sql immutable as $$ select '{

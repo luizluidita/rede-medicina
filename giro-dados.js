@@ -16,10 +16,11 @@ const heart = (x, y, s) => `<path transform="translate(${x} ${y}) scale(${s})" d
 // Pose: y altura do pulo · br corpo · hr/hx/hy cabeça · el/er orelhas · lx,ly/rx,ry patas · sx/sy esticar · tx,ty,ex,ey rabo
 const r2 = n => +n.toFixed(2), BK = '#5b2c20', BL = `stroke="${BK}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"`, BC = '#fff6ea', EYEC = '#2a1014';
 const PL = k => `fill="url(#gl-${k})" stroke="${O}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"`, PR = k => PL(k).replace('gl-', 'gr-');
-const REST = { y: 0, br: 0, hr: 0, hx: 0, hy: 0, el: 0, er: 0, lx: 96, ly: 270, rx: 204, ry: 270, sx: 1, sy: 1, tx: 250, ty: 272, ex: 254, ey: 230 };
+const REST = { y: 0, br: 0, hr: 0, hx: 0, hy: 0, el: 0, er: 0, lx: 94, ly: 273, rx: 206, ry: 273, sx: 1, sy: 1, tx: 250, ty: 272, ex: 254, ey: 230 };
+const clamp_ = (v, a, b) => Math.min(b, Math.max(a, v));
 function geo(p) {
-  const arm = (x, y, hx, hy, side) => { const dx = hx - x, dy = hy - y, l = Math.hypot(dx, dy) || 1, b = Math.max(6, 26 - l * .2) * side, mx = (x + hx) / 2 + dy / l * b, my = (y + hy) / 2 - dx / l * b; return [`M${x} ${y}Q${r2(mx)} ${r2(my)} ${r2(hx)} ${r2(hy)}`, `translate(${r2(hx)} ${r2(hy)}) rotate(${r2(Math.atan2(hy - my, hx - mx) * 57.3 - 90)})`]; };
-  const [al, pl] = arm(114, 222, p.lx, p.ly, 1), [ar, pr] = arm(186, 222, p.rx, p.ry, -1), bz = (q, a, b, c, d) => (1 - q) ** 3 * a + 3 * (1 - q) ** 2 * q * b + 3 * (1 - q) * q * q * c + q ** 3 * d, pt = q => r2(bz(q, 196, 224, p.tx + 10, p.ex)) + ' ' + r2(bz(q, 290, 300, p.ty, p.ey));
+  const arm = (x, y, hx, hy, side) => { const dx = hx - x, dy = hy - y, l = Math.hypot(dx, dy) || 1, b = clamp_(15 - l * .12, 3, 10) * side, mx = (x + hx) / 2 + dy / l * b, my = (y + hy) / 2 - dx / l * b; return [`M${x} ${y}Q${r2(mx)} ${r2(my)} ${r2(hx)} ${r2(hy)}`, `translate(${r2(hx)} ${r2(hy)}) rotate(${r2(Math.atan2(hy - my, hx - mx) * 57.3 - 90)})`]; };
+  const [al, pl] = arm(117, 226, p.lx, p.ly, 1), [ar, pr] = arm(183, 226, p.rx, p.ry, -1), bz = (q, a, b, c, d) => (1 - q) ** 3 * a + 3 * (1 - q) ** 2 * q * b + 3 * (1 - q) * q * q * c + q ** 3 * d, pt = q => r2(bz(q, 196, 224, p.tx + 10, p.ex)) + ' ' + r2(bz(q, 290, 300, p.ty, p.ey));
   return { rt: `translate(150 ${r2(324 + p.y)}) rotate(${r2(p.br)}) scale(${p.sx.toFixed(3)} ${p.sy.toFixed(3)}) translate(-150 -324)`, hd: `translate(${r2(p.hx)} ${r2(p.hy)}) rotate(${r2(p.hr)} 150 206)`, el: `rotate(${r2(p.el)} 92 96)`, er: `rotate(${r2(p.er)} 208 96)`, al, ar, pl, pr, tl: `M196 290C224 300 ${r2(p.tx + 10)} ${r2(p.ty)} ${r2(p.ex)} ${r2(p.ey)}`, tt: `M${pt(.8)}L${pt(.9)}L${pt(1)}` };
 }
 const mir = s => `<g transform="translate(300 0) scale(-1 1)">${s}</g>`;
@@ -57,7 +58,16 @@ const line2 = (c, d, a, b, col) => `<path class="${c}" d="${d}" fill="none" stro
 // back = atrás dela · mid = na frente do corpo e atrás das patas · x = na frente de tudo
 function boneca({ back = '', cape = '', mid = '', x = '', shadow = false, ...f } = {}, pose = {}) {
   const G = geo({ ...REST, ...pose });
-  return `${back}${shadow ? '<ellipse class="bo-sh" cx="150" cy="326" rx="66" ry="9" fill="#3a1140" opacity=".22"/>' : ''}<g class="bo-rt" transform="${G.rt}">${cape}${line2('bo-tl', G.tl, 27, 17, '#f2ae66')}<path class="bo-tt" d="${G.tt}" fill="none" stroke="${BC}" stroke-width="13" stroke-linecap="round"/>${FOOT + mir(FOOT)}${COAT}${line2('bo-al', G.al, 36, 26, '#fff')}${line2('bo-ar', G.ar, 36, 26, '#fff')}${head(f, G)}${mid}<g class="bo-pl" transform="${G.pl}">${PAW}</g><g class="bo-pr" transform="${G.pr}">${PAW}</g></g>${x}`;
+  return `${back}${shadow ? '<ellipse class="bo-sh" cx="150" cy="326" rx="66" ry="9" fill="#3a1140" opacity=".22"/>' : ''}<g class="bo-rt" transform="${G.rt}">${cape}${line2('bo-tl', G.tl, 27, 17, '#f2ae66')}<path class="bo-tt" d="${G.tt}" fill="none" stroke="${BC}" stroke-width="13" stroke-linecap="round"/><g class="bo-fl">${FOOT}</g><g class="bo-fr">${mir(FOOT)}</g>${COAT}${line2('bo-al', G.al, 33, 23, '#fff')}${line2('bo-ar', G.ar, 33, 23, '#fff')}${head(f, G)}${mid}<g class="bo-pl" transform="${G.pl}">${PAW}</g><g class="bo-pr" transform="${G.pr}">${PAW}</g></g>${x}`;
+}
+// De costas, para quando ela caminha para longe: mesma pose, sem rosto, com o rabo na frente
+const EARB = `<path d="M64 122C30 100-2 50 2 14 4-4 20-6 36 2 74 20 108 46 122 68Z" fill="#e79d55" ${BL}/><path d="M60 100C36 78 16 46 16 20" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".35"/>`;
+function costas(f = {}, pose = {}) {
+  const G = geo({ ...REST, ...pose });
+  return `<ellipse class="bo-sh" cx="150" cy="326" rx="66" ry="9" fill="#3a1140" opacity=".22"/><g class="bo-rt" transform="${G.rt}"><g class="bo-fl">${FOOT}</g><g class="bo-fr">${mir(FOOT)}</g>${line2('bo-al', G.al, 33, 23, '#fff')}${line2('bo-ar', G.ar, 33, 23, '#fff')}<g class="bo-pl" transform="${G.pl}">${PAW}</g><g class="bo-pr" transform="${G.pr}">${PAW}</g><path d="${BODYP}" fill="url(#gb-c)" ${BL}/><path d="M150 216V262M150 280V306" stroke="#b9c2e2" stroke-width="4" stroke-linecap="round"/><path d="M118 268Q150 278 182 268V282Q150 292 118 282Z" fill="#eef1fd" stroke="${BK}" stroke-width="3.500" stroke-linejoin="round"/><circle cx="130" cy="277" r="3" fill="#c3cbea"/><circle cx="170" cy="277" r="3" fill="#c3cbea"/>
+    <g class="bo-hd" transform="${G.hd}"><g class="bo-el" transform="${G.el}">${EARB}</g><g class="bo-er" transform="${G.er}">${mir(EARB)}</g><path d="${HEADP}" fill="url(#gb-f)" ${BL}/><path d="M84 82C92 68 106 60 120 57" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".55"/><path d="M112 192Q132 200 150 200T188 192M128 176L136 184M150 172V182M172 176L164 184" fill="none" stroke="#c9803c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>${mir(bow)}<g class="bo-fc" style="display:none">${face(f)}</g></g>
+    <path d="M108 206Q150 228 192 206" fill="none" stroke="${BK}" stroke-width="13" stroke-linecap="round"/><path d="M108 206Q150 228 192 206" fill="none" stroke="#7b3ff2" stroke-width="6.500" stroke-linecap="round"/>
+    <g transform="translate(-44 -14)">${line2('bo-tl', G.tl, 27, 17, '#f2ae66')}<path class="bo-tt" d="${G.tt}" fill="none" stroke="${BC}" stroke-width="13" stroke-linecap="round"/></g></g>`;
 }
 // ---------- Figurinhas ----------
 const fit = (s, a, dy = 0) => `<g transform="translate(100 ${188 + dy}) scale(${s}) translate(-150 -324)">${a}</g>`, at = (x, y, s, a, r = 0) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})">${a}</g>`;
@@ -281,6 +291,6 @@ const nest = (s, x, y, w, h) => s.replace('<svg ', `<svg x="${x}" y="${y}" width
 const stage = (i, a, b) => { const [c1, c2, c3] = THEMES[i].bg, t = tree(['green', 'teal', 'gold', 'pink'][i]); return `<svg class="gi-dio" viewBox="0 0 260 226" aria-hidden="true"><defs><linearGradient id="gd${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><path d="M8 160V178A122 42 0 0 0 252 178V160Z" fill="${c3}" ${LN}/><path d="M8 160V168A122 42 0 0 0 252 168V160Z" fill="${c2}" stroke="${O}" stroke-width="2"/><ellipse cx="130" cy="160" rx="122" ry="42" fill="url(#gd${i})" ${LN}/><ellipse cx="130" cy="157" rx="104" ry="32" fill="none" stroke="#fff" stroke-width="2.600" opacity=".4" stroke-dasharray="3 9" stroke-linecap="round"/>${nest(t, 14, 84, 48, 61)}${nest(t, 204, 74, 42, 53)}${nest(BUILDS[i], 50, 4, 168, 156)}${nest(a, 26, 140, 44, 46)}${nest(b, 196, 134, 44, 46)}</svg>`; };
 const DEFS = defs();
 const svg = (inner, box = '0 0 100 100', at = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" ${at}>${DEFS}${inner}</svg>`;
-return { THEMES, ASK, STICKERS, PHOTOS, PATIENTS, patient, HOSP, hospital, BUILDS, stage, WILD, DEFS, WAS, REST, geo, face, boneca, fit, HAT, svg };
+return { THEMES, ASK, STICKERS, PHOTOS, PATIENTS, patient, HOSP, hospital, BUILDS, stage, WILD, DEFS, WAS, REST, geo, face, boneca, costas, fit, HAT, svg };
 })();
 if (typeof module !== 'undefined') module.exports = GIRO_DADOS;

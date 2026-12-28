@@ -4,8 +4,9 @@
 // sozinhas. A pergunta é usada quando não dá para buscar uma no banco: só pode ter UMA resposta entre as seis peças do tema.
 // Só ACRESCENTAR no fim de cada lista: a posição identifica a carta no aparelho da pessoa. Conferir com fonte antes de incluir.
 const TRINCA_DADOS = (() => {
+// places = as seis paradas do tema no mapa, na ordem de trinca-marcos*.webp (arte/plantao/marcos.py)
 return [
-  { name: 'Corpo', pieces: ['o coração', 'o cérebro', 'o pulmão', 'o osso', 'o estômago', 'o olho'],
+  { name: 'Corpo', places: ['Cérebro', 'Olho', 'Pulmão', 'Coração', 'Rim', 'Osso'], pieces: ['o coração', 'o cérebro', 'o pulmão', 'o osso', 'o estômago', 'o olho'],
     fact: ['O coração bombeia o sangue.', 'O cérebro comanda o pensamento.', 'O pulmão faz a troca de ar.', 'O osso sustenta o corpo.', 'O estômago digere a comida.', 'O olho capta a luz.'],
     col: ['#ff4d6a', '#cdb0ff', '#5b93ff', '#fff6dc', '#ffb000', '#2fe0bd'],
     clues: [
@@ -54,7 +55,7 @@ return [
     [4, 'Quem tem um ponto cego', 'Falta um pedaço, e você nem nota', 'Onde sai o nervo óptico não há cones nem bastonetes. O cérebro completa a imagem.'],
     [4, 'Quem o glaucoma vai cegando', 'O ladrão silencioso da visão', 'No glaucoma, o nervo óptico se perde aos poucos, muitas vezes sem dor e sem aviso.']]
 ] },
-  { name: 'Digestório', pieces: ['o fígado', 'o intestino delgado', 'o intestino grosso', 'o dente', 'o pâncreas', 'a vesícula biliar'],
+  { name: 'Digestório', places: ['Boca', 'Estômago', 'Fígado', 'Pâncreas', 'Intestino delgado', 'Intestino grosso'], pieces: ['o fígado', 'o intestino delgado', 'o intestino grosso', 'o dente', 'o pâncreas', 'a vesícula biliar'],
     fact: ['O fígado produz a bile.', 'O intestino delgado absorve os nutrientes.', 'O intestino grosso forma as fezes.', 'O dente tritura a comida.', 'O pâncreas faz a insulina.', 'A vesícula guarda a bile.'],
     col: ['#ff5a62', '#e0a6ff', '#5b93ff', '#fff6dc', '#ffb000', '#3fe08a'],
     clues: [
@@ -76,7 +77,7 @@ return [
       [[1, 'Quem guarda e concentra a bile', 'O cofrinho verde', 'Ela guarda a bile e solta quando chega gordura no duodeno.'],
         [2, 'Onde costumam se formar as pedras de colesterol', 'Dor depois da fritura?', 'Ela aperta para soltar a bile. Se uma pedra tranca a saída, vem a cólica biliar.'],
         [3, 'Quem se contrai com a colecistocinina', 'Um hormônio que espreme!', 'A gordura no duodeno libera colecistocinina, e a bile é empurrada para fora.']]] },
-  { name: 'Esqueleto', pieces: ['o crânio', 'o fêmur', 'a costela', 'a vértebra', 'a mão', 'a pelve'],
+  { name: 'Esqueleto', places: ['Crânio', 'Coluna', 'Costelas', 'Mão', 'Quadril', 'Fêmur'], pieces: ['o crânio', 'o fêmur', 'a costela', 'a vértebra', 'a mão', 'a pelve'],
     fact: ['O crânio protege o cérebro.', 'O fêmur é o osso da coxa.', 'A costela protege o tórax.', 'A vértebra forma a coluna.', 'A mão tem 27 ossos.', 'A pelve liga a coluna às pernas.'],
     col: ['#fff6dc', '#ffb000', '#5b93ff', '#cdb0ff', '#2fe0bd', '#ff5a7d'],
     clues: [
@@ -98,7 +99,7 @@ return [
       [[1, 'Quem passa o peso da coluna para as pernas', 'A ponte do corpo!', 'Ela liga o tronco às pernas e protege os órgãos lá embaixo.'],
         [2, 'Quem tem ílio, ísquio e púbis', 'Três que viraram um!', 'Ílio, ísquio e púbis são três ossos na criança. No adulto, formam um só osso do quadril.'],
         [3, 'Onde fica o acetábulo', 'O encaixe perfeito', 'O acetábulo recebe a cabeça do fêmur e forma a articulação do quadril.']]] },
-  { name: 'Sangue', pieces: ['a hemácia', 'o neutrófilo', 'a plaqueta', 'o linfócito', 'o eosinófilo', 'o monócito'],
+  { name: 'Sangue', places: ['Hemácia', 'Neutrófilo', 'Plaqueta', 'Linfócito', 'Eosinófilo', 'Monócito'], pieces: ['a hemácia', 'o neutrófilo', 'a plaqueta', 'o linfócito', 'o eosinófilo', 'o monócito'],
     fact: ['A hemácia carrega oxigênio.', 'O neutrófilo combate bactérias.', 'A plaqueta estanca o sangue.', 'O linfócito cuida da defesa específica.', 'O eosinófilo combate vermes.', 'O monócito vira macrófago.'],
     col: ['#ff4d6a', '#cdb0ff', '#fff6dc', '#5b93ff', '#ffa02e', '#2fe0bd'],
     clues: [

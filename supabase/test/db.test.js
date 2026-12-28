@@ -1067,6 +1067,37 @@ test('marcar com @: link, aviso, lista e autor anônimo protegido', async () => 
   await as(c, 'push_off', 'https://fcm.googleapis.com/fcm/send/mk'); await db.query("delete from settings where key = 'push_url'; delete from push_queue");
 });
 
+test('acompanhar publicação: aviso a cada comentário, sem repetir a marcação nem revelar o autor anônimo', async () => {
+  const dono = await signup('ac0@t.com', 'Dalva Acomp'), a = await signup('ac1@t.com', 'Alan Acomp'), b = await signup('ac2@t.com', 'Beto Acomp'), c = await signup('ac3@t.com', 'Caio Acomp');
+  const list = u => as(u, 'notices_list'), n = async u => (await as(u, 'ping', null, null)).notices, wait = () => new Promise(r => setTimeout(r, 5));
+  const p = await as(dono, 'create_post', { type: 'text', text: 'Alguém tem o cronograma?', comments_open: true });
+  assert.strictEqual((await as(a, 'get_post', p.id)).following, false);
+  assert.strictEqual((await as(a, 'set_follow', p.id, true)).following, true); assert.strictEqual((await as(a, 'set_follow', p.id, true)).following, true, 'repetir não desfaz');
+  assert.strictEqual((await as(b, 'get_post', p.id)).following, false, 'só quem acompanha vê');
+  await rejects(as(dono, 'set_follow', p.id, true), /já recebe os avisos/); await rejects(as(a, 'set_follow', 999999, true));
+  await as(b, 'add_comment', p.id, 'Eu tenho'); await as(c, 'add_comment', p.id, 'Eu também');
+  assert.strictEqual(await n(a), 1); assert.strictEqual(await n(dono), 1); assert.strictEqual(await n(b), 0, 'quem só comentou não acompanha');
+  let l = await list(a); assert.deepStrictEqual([l[0].who + ' ' + l[0].text, l[0].url, l[0].user.id], ['Caio Acomp e mais 1 pessoa comentaram em uma publicação que você acompanha', 'post/' + p.id, c]);
+  await wait(); await as(dono, 'add_comment', p.id, 'Obrigada!'); l = await list(a); assert.strictEqual(l[0].who + ' ' + l[0].text, 'Dalva Acomp comentou em uma publicação que você acompanha', 'resposta do autor também avisa');
+  await wait(); await as(a, 'add_comment', p.id, 'De nada'); assert.strictEqual(await n(a), 0, 'o próprio comentário não avisa');
+  await wait(); await as(b, 'add_comment', p.id, '@alan.acomp olha'); l = (await list(a)).filter(x => x.new); assert.deepStrictEqual(l.map(x => x.kind), ['mention'], 'marcado: um aviso só');
+  await wait(); await as(b, 'add_comment', p.id, 'Mais um'); assert.strictEqual(await n(a), 1); await as(a, 'list_comments', p.id); assert.strictEqual(await n(a), 0, 'abrir os comentários conta como visto');
+  await wait(); await as(b, 'add_comment', p.id, 'apago já'); const cs = await as(b, 'list_comments', p.id); await as(b, 'delete_comment', cs[cs.length - 1].id); assert.strictEqual(await n(a), 0, 'comentário apagado some');
+  await as(b, 'add_comment', p.id, 'outro'); assert.strictEqual(await n(a), 1);
+  assert.strictEqual((await as(a, 'set_follow', p.id, false)).following, false); assert.ok(!(await list(a)).some(x => x.kind === 'follow'), 'deixar de acompanhar tira do sino');
+  await as(b, 'add_comment', p.id, 'e outro'); assert.strictEqual(await n(a), 0);
+
+  // Anônima: o autor comenta e nem o sino nem o celular dizem quem é; comentários seguidos tocam uma vez
+  const an = await as(dono, 'create_post', { type: 'text', text: 'Desabafo', anon: true }); await as(dono, 'set_comments_open', an.id, true); await as(a, 'set_follow', an.id, true);
+  await db.query("insert into settings(key, value) values ('push_url', 'http://x') on conflict (key) do update set value = excluded.value; delete from push_queue");
+  await as(a, 'push_on', 'https://fcm.googleapis.com/fcm/send/ac', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg');
+  await as(dono, 'add_comment', an.id, 'Obrigada pelo apoio'); await as(dono, 'add_comment', an.id, 'De coração');
+  const pq = (await db.query('select title, body, url, tag from push_queue')).rows; assert.strictEqual(pq.length, 1); assert.strictEqual(pq[0].title, 'Autor (anônimo) comentou em uma publicação que você acompanha');
+  l = await list(a); assert.strictEqual(l[0].who, 'Autor (anônimo)'); assert.strictEqual(l[0].user, null); assert.ok(!JSON.stringify([l[0], pq]).match(/Dalva/) && !JSON.stringify([l[0], pq]).includes(dono));
+  await wait(); await as(b, 'add_comment', an.id, 'Força'); await as(dono, 'delete_post', an.id); assert.strictEqual(await n(a), 0, 'publicação apagada some do sino');
+  await as(a, 'push_off', 'https://fcm.googleapis.com/fcm/send/ac'); await db.query("delete from settings where key = 'push_url'; delete from push_queue");
+});
+
 test('notificações da loja: vendedor anônimo nunca aparece para quem compra', async () => {
   const v = await signup('sv@t.com', 'Vera Vende'), c = await signup('sc@t.com', 'Caio Compra');
   const l = await as(v, 'shop_save', { category: 'monitoria', title: 'Aula de Fisio', description: 'Aula particular de fisiologia, uma hora', price: 20000, anon: true, declared: true });

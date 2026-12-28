@@ -3,7 +3,7 @@
 // O banco só entrega questões a quem comprou, e a certa só depois da resposta (treino) ou do fim (prova).
 // app.js cria tudo com window.M_REVAL(ajudas).
 window.M_REVAL = K => {
-const { $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act } = K;
+const { $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act, cmItems } = K;
 const L = 'ABCD', n1 = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const hm = ms => { const m = Math.max(0, Math.ceil(ms / 60000)), h = Math.floor(m / 60); return h ? `${h} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
 const clock = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(x => String(x).padStart(2, '0')).join(':'); };
@@ -31,7 +31,7 @@ const examH = x => {
 function drawHome() {
   const n = H.exams.reduce((s, x) => s + x.n, 0), m = H.exams[0] ? H.exams[0].minutes / 60 : 5;
   $('#rvC').innerHTML = `<div class="rv-h">${H.open ? '' : `<div class="rv-c"><h3>${n1(H.exams.length, 'prova oficial', 'provas oficiais')}, ${n} questões</h3>
-      <ul class="rv-l"><li>${ic('timer', 20)}<span><b>Prova</b>: ${m} horas no relógio e o resultado no fim</span></li><li>${ic('check', 20)}<span><b>Treino</b>: sem tempo, com a resposta na hora</span></li><li>${ic('doc', 20)}<span>Gabarito definitivo do Inep, sem comentários</span></li></ul>
+      <ul class="rv-l"><li>${ic('timer', 20)}<span><b>Prova</b>: ${m} horas no relógio e o resultado no fim</span></li><li>${ic('check', 20)}<span><b>Treino</b>: sem tempo, com a resposta na hora</span></li><li>${ic('doc', 20)}<span>Gabarito definitivo do Inep</span></li><li>${ic('chat', 20)}<span><b>Comentários</b>: os alunos conversam sobre cada questão</span></li></ul>
       ${H.selling ? `<button class="btn w" data-rv="buy">${ic('card', 18)}Comprar por ${brl(H.price)}</button><small class="rv-n">Você paga uma vez, por Pix ou cartão, no Mercado Pago.</small>` : '<button class="btn w" disabled>A venda abre em breve</button>'}</div>`}
     ${H.exams.map(examH).join('')}${H.exams.length ? src('Inep, provas do Revalida', 'https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/revalida/provas-e-gabaritos') : '<p class="mut">As provas ainda estão sendo carregadas.</p>'}</div>`;
 }
@@ -78,7 +78,7 @@ function draw(keep) {
   $('#rvC').innerHTML = `<div class="rv-q"><div class="rv-b"><b>Questão ${at} de ${t}</b><button class="btn gh sm" data-rv="map">${ic('grid', 16)}Ver todas</button></div>
     <span class="rv-pg" aria-hidden="true"><i style="transform:scaleX(${(count() / t).toFixed(3)})"></i></span>
     <div class="rv-t">${x.body.map(b => (b.img ? `<button class="rv-im" data-rv="img" aria-label="Ampliar: ${esc(b.alt || 'figura da questão')}"><img src="${esc(b.img)}" alt="${esc(b.alt || `Figura da questão ${x.n}`)}"></button>` : `<p>${esc(b.t)}</p>`)).join('')}</div>
-    <div class="rv-os">${x.options.map((_, i) => optH(x, i)).join('')}</div>${word(x) ? `<p class="rv-w">${word(x)}</p>` : ''}
+    <div class="rv-os">${x.options.map((_, i) => optH(x, i)).join('')}</div>${word(x) ? `<p class="rv-w">${word(x)}</p>` : ''}${talkB(x)}
     <div class="rv-2"><button class="btn gh" data-rv="to" data-n="${at - 1}" ${at === 1 ? 'disabled' : ''}>Anterior</button>${last ? (R.done ? '<button class="btn" data-rv="res">Ver o resultado</button>' : '<button class="btn" data-rv="end">Terminar</button>') : `<button class="btn" data-rv="to" data-n="${at + 1}">Próxima</button>`}</div>
     ${src(R.source, R.url)}</div>`;
   scrollTo(0, keep ? y : 0);
@@ -89,10 +89,39 @@ async function pick(i) {
   try {
     const d = await api('POST', `/reval/${r.id}/answer`, { n: x.n, opt: i }); if (R !== r) return;
     if (d.done) { open(r.id); return; }
-    r.answers[x.n] = d.opt; if ('right' in d) x.right = d.right;
+    r.answers[x.n] = d.opt; if ('right' in d) { x.right = d.right; if ('talk' in d) x.talk = d.talk; }
   } catch (e) { if (old === undefined) delete r.answers[x.n]; else r.answers[x.n] = old; if (R === r) fail(e); }
   finally { x.busy = false; }
   if (R === r && q() === x && $('#rvC .rv-q')) { draw(true); $('#rvLive').textContent = word(x); const b = document.querySelector(`#rvC [data-i="${i}"]`); if (b && !b.disabled) b.focus({ preventScroll: true }); }
+}
+
+// ---------- Comentários da questão ----------
+// O banco só manda "talk" (quantos comentários há) junto com a resposta certa: antes disso, ou com o banco antigo, não há botão.
+const talkB = x => ('talk' in x ? `<button class="btn gh rv-tk" data-rv="talk">${ic('chat', 18)}${x.talk ? n1(x.talk, 'comentário', 'comentários') : 'Comentar a questão'}</button>` : '');
+const drafts = new Map(); let tkReq = 0; // rascunhos por questão; tkReq: só a última folha pedida pode abrir
+const head = x => `<h3>Comentários da questão ${x.n}</h3>`;
+const tkOpen = (r, x) => R === r && q() === x && !!$('.shw:not(.out) [data-tk]');
+const tkPaint = (r, x) => { const b = $('#rvC .rv-tk'); if (b && R === r && q() === x) b.outerHTML = talkB(x); };
+async function talk(sent) {
+  const r = R, x = q(), n = ++tkReq, k = r.exam + ':' + x.n;
+  if (!sent) sheet(`${head(x)}<span class="ldr" data-tk></span>`);
+  let l; try { l = await api('GET', `/reval/${r.id}/talk/${x.n}`); } catch (e) {
+    if (n !== tkReq || !tkOpen(r, x)) return; if (sent) throw e;
+    sheet(`${head(x)}<p class="mut" data-tk>${esc(e.message)}</p><button class="btn gh w" data-rv="talk">Tentar de novo</button>`); return;
+  }
+  x.talk = l.length; tkPaint(r, x);
+  if (n !== tkReq || !tkOpen(r, x)) return; // fechou ou mudou de questão enquanto carregava
+  sheet(`${head(x)}${l.length ? `<div class="cms">${cmItems({}, l, 'data-rv="tkDel"')}</div><p class="rv-tn">Escrito por alunos. Vale o gabarito do Inep.</p>` : '<p class="mut">Ninguém comentou ainda. Conte como você chegou à resposta.</p>'}
+    <form class="cmf" data-tk><input type="text" id="tkI" placeholder="Escreva um comentário" aria-label="Escreva um comentário" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>`, l.length && !sent ? '' : '#tkI');
+  const f = $('.sheet [data-tk]'), i = $('#tkI'), box = f.closest('.sheet'); i.value = drafts.get(k) || ''; box.scrollTop = box.scrollHeight;
+  i.addEventListener('input', () => drafts.set(k, i.value));
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); const t = i.value.trim(); if (!t || f.classList.contains('busy')) return; f.classList.add('busy');
+    try { await api('POST', `/reval/${r.id}/talk/${x.n}`, { text: t }); } catch (er) { fail(er); f.classList.remove('busy'); return; }
+    drafts.delete(k); i.value = ''; // já foi salvo: se a lista não atualizar, tocar de novo não repete
+    x.talk++; tkPaint(r, x); if (!tkOpen(r, x)) return;
+    try { await talk(true); } catch { f.classList.remove('busy'); toast('Comentário enviado. Abra de novo para ver.'); }
+  });
 }
 const cls = x => (!('right' in x) ? (ans(x) === undefined ? '' : 'on') : x.right === null ? 'nul' : ans(x) === undefined ? '' : ans(x) === x.right ? 'ok' : 'no');
 const say = { '': 'em branco', on: 'respondida', ok: 'certa', no: 'errada', nul: 'anulada' };
@@ -113,7 +142,7 @@ function result() {
 
 function show(arg) { if (/^\d+$/.test(arg || '')) open(+arg); else { R = null; home(); } }
 function stop() { clearInterval(tick); }
-function reset() { stop(); req++; H = R = null; ['#rvE', '#rvC', '#rvTop', '#rvLive'].forEach(x => { $(x).innerHTML = ''; }); }
+function reset() { stop(); req++; tkReq++; drafts.clear(); H = R = null; ['#rvE', '#rvC', '#rvTop', '#rvLive'].forEach(x => { $(x).innerHTML = ''; }); }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-rv]'); if (!b) return; const d = b.dataset;
   switch (d.rv) {
@@ -131,6 +160,9 @@ document.addEventListener('click', e => {
   case 'end': endAsk(); break;
   case 'fin': act(finish, b); break;
   case 'res': result(); break;
+  case 'talk': talk(); break;
+  case 'tkDel': sheet(`<h3>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-rv="tkDelOk" data-id="${d.id}">Apagar</button><button class="btn gh w" data-rv="talk">Cancelar</button>`); break;
+  case 'tkDelOk': act(async () => { await api('DELETE', '/reval/talk/' + d.id); await talk(); }, b); break;
   }
 });
 return { entry, card, owned, show, stop, reset };

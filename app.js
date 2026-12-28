@@ -437,8 +437,8 @@ async function rPost(id) {
 // Texto do comentário, com as pessoas marcadas virando link para o perfil.
 const cmText = c => { const by = new Map((c.mentions || []).map(m => [m.at, m]));
   return esc(c.text).replace(/(^|[^\p{L}\p{N}_.@])@([A-Za-z0-9._]+)/gu, (all, pre, w) => { const k = w.toLowerCase(), m = by.get(k) || by.get(k.replace(/\.+$/, '')); return m ? `${pre}<a class="at-u" href="#perfil/${m.id}">@${esc(m.username)}</a>${w.slice(m.at.length)}` : all; }); };
-// del: mostra "apagar" a quem pode (na folha; na tela da publicação a lista é só para ler)
-const cmItems = (q, list, del) => list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : `<a href="#perfil/${c.author.id}">${esc(c.author.name)}</a>`}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${c.author && c.author.semester ? `<span class="sem">${esc(c.author.semester)}</span> · ` : ''}${rel(c.created_at)}</small>${del && (c.mine || q.mine || ME.role !== 'user') ? `<button class="x" data-a="cmDel" data-id="${c.id}" data-p="${q.id}">apagar</button>` : ''}<p>${cmText(c)}</p></div></div>`).join('');
+// del: mostra "apagar" a quem pode (na folha; na tela da publicação a lista é só para ler). Um texto em del troca a ação do botão (revalida.js)
+const cmItems = (q, list, del) => list.map(c => `<div class="cm">${c.anon_author ? anonAv(36) : av(c.author, 36)}<div><b>${c.anon_author ? 'Autor (anônimo)' : `<a href="#perfil/${c.author.id}">${esc(c.author.name)}</a>`}</b>${c.author && c.author.verified ? badge(14) : ''}<small>${c.author && c.author.semester ? `<span class="sem">${esc(c.author.semester)}</span> · ` : ''}${rel(c.created_at)}</small>${del && (c.mine || q.mine || ME.role !== 'user') ? `<button class="x" ${del === true ? `data-a="cmDel" data-p="${q.id}"` : del} data-id="${c.id}">apagar</button>` : ''}<p>${cmText(c)}</p></div></div>`).join('');
 let cmKeep = null; // comentário que estava sendo escrito quando a pessoa tocou em "apagar" outro
 // Lista de alunos ao digitar @. Tocar põe o nome de usuário no texto; setas e Enter no computador.
 function atBox(inp, box, pid) {
@@ -550,7 +550,7 @@ setInterval(tuLive, 60000);
 const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, brl, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH, me: () => ME, cur: () => CUR, prev: () => HST[HST.length - 2], news: k => { Object.assign(NEWS, k); paintNews(); }, ping: () => ping() }) : null;
 
 // ---------- Provas do Revalida (revalida.js) ----------
-const RV = window.M_REVAL ? window.M_REVAL({ $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act: (f, b) => act(f, b) }) : null;
+const RV = window.M_REVAL ? window.M_REVAL({ $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act: (f, b) => act(f, b), cmItems }) : null;
 
 // ---------- Giro Vital (giro.js): jogo e figurinhas do chat ----------
 const GI = window.M_GIRO ? window.M_GIRO({ $, esc, ic, me: () => ME, cur: () => CUR, open: () => { if (location.hash !== '#giro/fase') go('giro/fase'); }, leave: () => { if (HST[HST.length - 2] === '#giro') history.back(); else go('giro', true); } }) : null;

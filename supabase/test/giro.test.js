@@ -55,12 +55,27 @@ test('Festa da Boneca sempre fecha linha e a tela final é a soma das rodadas', 
 test('conteúdo: 4 temas de 6 peças, 4 curiosidades curtas cada, sem repetir; figurinhas e fotos existem', () => {
   const heads = new Set(); assert.equal(THEMES.length, 4);
   for (const t of THEMES) { assert.equal(t.pieces.length, 6); assert.equal(t.art.length, 6); assert.equal(t.facts.length, 6); for (const f of t.facts.flat()) { assert.ok(f[0].length <= 30, f[0]); assert.ok(f[1].length <= 125, f[1]); assert.ok(!heads.has(f[0]), f[0]); heads.add(f[0]); } }
-  assert.equal(heads.size, 96); assert.equal(new Set(STICKERS.map(s => s.name)).size, STICKERS.length); assert.deepEqual(STICKERS.map(s => s.own).filter(x => x !== undefined), [0, 1, 2, 3, 'fim']);
+  assert.equal(heads.size, 96); assert.equal(new Set(STICKERS.map(s => s.name)).size, STICKERS.length); assert.deepEqual(STICKERS.map(s => s.own).filter(x => x !== undefined), [0, 1, 2, 3, 'fim', 'hosp']);
   for (const p of PHOTOS) assert.ok(fs.existsSync(path.join(__dirname, '../../giro', p[0] + '.webp')), p[0]);
 });
 
-test('figurinhas: 18 nomes diferentes, desenho sem erro e nome antigo ainda reconhecido', () => {
+test('figurinhas: 19 nomes diferentes, desenho sem erro e nome antigo ainda reconhecido', () => {
   const { STICKERS, WAS } = require('../../giro-dados.js'), n = STICKERS.map(f => f.name);
-  assert.equal(new Set(n).size, 18); for (const f of STICKERS) assert.doesNotMatch(f.art, /undefined|NaN|\[object/, f.name);
+  assert.equal(new Set(n).size, 19); for (const f of STICKERS) assert.doesNotMatch(f.art, /undefined|NaN|\[object/, f.name);
   assert.equal(WAS['Capi cientista'], 'Doutora cientista'); for (const k in WAS) { assert.ok(n.includes(WAS[k])); assert.ok(!n.includes(k)); }
+});
+
+test('paciente: um por fase, melhora com os pontos e só tem alta com a fase vencida', () => {
+  const { PATIENTS, patient } = G.DATA; assert.equal(PATIENTS.length, G.TOTAL); assert.equal(new Set(PATIENTS.map(p => p[0])).size, G.TOTAL);
+  for (let i = 0; i < G.TOTAL; i++) for (let v = 0; v < 4; v++) assert.doesNotMatch(patient(i, v), /undefined|NaN|\[object/, `${i} ${v}`);
+  for (let n = 1; n <= G.TOTAL; n++) { const { need } = G.phase(n); let a = 0; for (let p = 0; p <= need + 5; p++) { const h = G.health(p, need); assert.ok(h >= a); assert.equal(h === 3, p >= need); a = h; } }
+});
+
+test('hospital: cada parte pede mais estrelas, uma por dia, e dá para terminar com 2 estrelas em cada fase', () => {
+  const { HOSP, hospital } = G.DATA, N = HOSP.length, st = n => Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, 2]));
+  HOSP.forEach((h, i) => assert.ok(!i || h[0] > HOSP[i - 1][0], h[1])); assert.ok(HOSP[N - 1][0] <= G.TOTAL * 2);
+  for (let n = 0; n <= N; n++) { const d = hospital(n); assert.doesNotMatch(d, /undefined|NaN|\[object/); assert.equal((d.match(/data-p=/g) || []).length, Math.min(N, n + 1)); }
+  assert.deepEqual(G.site({}, 0, '', 'a'), { full: false, miss: 1, wait: false, can: false });
+  assert.ok(G.site(st(1), 0, '', 'a').can); assert.equal(G.site(st(2), 1, 'a', 'a').wait, true); assert.equal(G.site(st(2), 1, 'a', 'b').can, true);
+  let n = 0; for (let d = 0; d < 40; d++) if (G.site(st(20), n, String(d - 1), String(d)).can) n++; assert.equal(n, N); assert.deepEqual(G.site(st(20), N, '', 'z'), { full: true, miss: 0, wait: false, can: false });
 });

@@ -47,6 +47,11 @@ function deal(L, star = 0, out = fate(L)) {
     if (!mv) return { cs, mv, out }; const s = solve(cs, mv, star); if (s.length && s[0].n === mv) return { cs, mv, out };
   }
 }
+// Paciente da fase: melhora conforme os pontos. 0 = mal, 1, 2 e 3 = alta
+const health = (got, need) => (got >= need ? 3 : Math.min(2, Math.floor(got / need * 3)));
+// Hospital: cada parte pede um total de estrelas, e só dá para erguer uma por dia (motivo para voltar). n = partes prontas, day = dia da última
+const total = st => Object.values(st).reduce((a, x) => a + x, 0);
+const site = (st, n, day, now) => { const h = DATA.HOSP[n], miss = h ? Math.max(0, h[0] - total(st)) : 0; return { full: !h, miss, wait: !!h && !miss && day === now, can: !!h && !miss && day !== now }; };
 // Boneca gigante: a coluna onde ela parou vira toda Boneca
 const BIG = .2, bigAt = cs => cs.findIndex(c => c.slice(1, 4).includes(WILD)), grown = cs => { const b = bigAt(cs); return cs.map((c, i) => (i === b ? [c[0], WILD, WILD, WILD, c[4]] : c)); };
 // Cascata: tira as casas que acertaram, desce o que está acima e completa com peças sorteadas. Se formar linha de novo, é sorte mesmo
@@ -61,12 +66,12 @@ function party(s) {
   if (!full3().length) { const l = LINES.map(x => x.map((r, c) => (r - 1) * 3 + c)).sort((a, b) => b.filter(i => g[i] != null).length - a.filter(i => g[i] != null).length)[0], hit = l.filter(i => g[i] == null); hit.forEach(i => { g[i] = s; }); steps.push(hit); }
   const ls = full3(), full = g.every(x => x != null); return { s, g, steps, ls, full, pts: full ? 5 : Math.min(3, ls.length) };
 }
-return { DATA, WILD, NP, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, fate, deal, bigAt, grown, fall, stars, party, pick, rnd };
+return { DATA, WILD, NP, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, fate, deal, bigAt, grown, fall, stars, health, total, site, party, pick, rnd };
 })();
 if (typeof module !== 'undefined') module.exports = GIRO;
 
 if (typeof window !== 'undefined') window.M_GIRO = K => {
-const { $, esc, ic } = K, { DATA, WILD, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, deal, bigAt, grown, fall, stars, party, pick, rnd } = GIRO, { THEMES, ASK, STICKERS, PHOTOS, svg } = DATA;
+const { $, esc, ic } = K, { DATA, WILD, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, deal, bigAt, grown, fall, stars, health, total, site, party, pick, rnd } = GIRO, { THEMES, ASK, STICKERS, PHOTOS, PATIENTS, HOSP, patient, hospital, svg } = DATA;
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 const wait = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), num = n => n.toLocaleString('pt-BR');
 const PH = K.photos || (f => `giro/${f}.webp`);
@@ -108,17 +113,18 @@ function beep(k, a = 0) {
 const shake = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* sem vibração */ } };
 
 // ---------- O que fica guardado neste aparelho ----------
-// st = estrelas de cada fase, seen = vezes que cada curiosidade apareceu, ph = fotos, fig = figurinhas (nomes), tips = dicas, up = ajudas para a próxima fase, day = dia da última roleta, hits = acertos
+// st = estrelas de cada fase, seen = vezes que cada curiosidade apareceu, ph = fotos, fig = figurinhas (nomes), tips = dicas, up = ajudas para a próxima fase, day = dia da última roleta, hn = partes prontas do hospital, hd = dia da última parte, hits = acertos
 let S = null, sOf = '';
 // Conta do dono do app (só o resumo do código dela): vem com todas as figurinhas, fotos e ajudas. Não abre fases.
 const OWNER = 6127659579987551;
 const sum = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of t) { a = Math.imul(a ^ c.charCodeAt(0), 2654435761); b = Math.imul(b ^ c.charCodeAt(0), 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return 4294967296 * (2097151 & b) + (a >>> 0); };
 const gift = () => { S.fig = STICKERS.map(f => f.name); S.ph = PHOTOS.map(p => p[0]); S.tips = Math.max(S.tips, 20); if (!S.gift) { S.gift = 1; S.up = { spin: 1, party: 1 }; } };
 const sKey = () => 'm_giro_' + (K.me() ? K.me().id : '');
-function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; if (K.me() && sum(String(K.me().id)) === OWNER) gift(); }
+function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; if (K.me() && sum(String(K.me().id)) === OWNER) gift(); }
 const save = () => { try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
 const done = n => S.st[n] > 0, next = () => { for (let n = 1; n <= TOTAL; n++) if (!done(n)) return n; return TOTAL; }, open = n => n === 1 || done(n - 1) || done(n);
 const today = () => new Date().toLocaleDateString('sv'), wheelOk = () => S.day !== today();
+const plot = () => site(S.st, S.hn, S.hd, today());
 const found = t => Object.keys(S.seen).filter(k => t == null || k.startsWith(t + '.')).length, NF = THEMES.reduce((a, t) => a + t.facts.flat().length, 0);
 const own = (n, list = S.fig) => list.includes(n);
 
@@ -160,7 +166,7 @@ let R0 = null, cx, fc, W = 0, H = 0, CW = 1, CH = 1, D = 1, FD = 1, TOP = 4, RAD
 const STEP = 31 * Math.PI / 180, EDGE = 77 * Math.PI / 180;
 function build() {
   $('#giH').innerHTML = `<div class="gi-bg" id="giBg" aria-hidden="true"><i class="gi-ray"></i><div id="giFl"></div></div>
-  <section class="gi-hud"><div class="gi-br" id="giBr"><i></i><span id="giP"></span></div><small id="giG"></small><div class="gi-sp"><b id="giL"></b><small id="giL2"></small></div></section>
+  <section class="gi-hud"><small id="giG"></small><div class="gi-sp"><b id="giL"></b><small id="giL2"></small></div><div class="gi-br" id="giBr"><svg class="gi-ecg" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path id="giEc"/></svg><i></i><span id="giP"></span></div><div class="gi-pa" id="giPa" role="img"></div></section>
   <div class="gi-mc" id="giMc"><div class="gi-top"><div id="giCa" aria-hidden="true"></div><div class="gi-sy" id="giSy" aria-live="polite"></div></div>
     <div class="gi-pv"><div class="gi-bx" id="giBx"><div class="gi-lt" id="giLt" aria-hidden="true"></div>
       <div class="gi-wn" id="giWn"><canvas id="giC" role="img" aria-label="Tambores"></canvas><i class="gi-gls" aria-hidden="true"></i></div>
@@ -278,10 +284,18 @@ const say = (t, k = '') => { const e = $('#giSy'); e.className = 'gi-sy ' + k; e
 const TH = () => THEMES[L.th];
 function card(h, neu) { const e = $('#giCd'); e.innerHTML = h; e.classList.toggle('neu', !!neu); if (!calm()) e.animate([{ transform: 'perspective(700px) rotateX(-75deg)', opacity: 0 }, { transform: 'perspective(700px) rotateX(12deg)', opacity: 1, offset: .65 }, { transform: 'none' }], { duration: 460, easing: 'ease-out' }); }
 function hud() {
-  if (!inMap) $('#giT').innerHTML = `${TH().name}<small>Fase ${L.st + 1} de ${STEPS}</small>`; $('#giL').textContent = Math.max(0, left); $('#giL2').textContent = left === 1 ? 'giro' : 'giros'; $('#giP').textContent = `${Math.min(got, L.need)} de ${L.need}`; $('#giBr').firstElementChild.style.width = Math.min(100, got / L.need * 100) + '%';
+  if (!inMap) $('#giT').innerHTML = `${TH().name}<small>Fase ${L.st + 1} de ${STEPS}</small>`; $('#giL').textContent = Math.max(0, left); $('#giL2').textContent = left === 1 ? 'giro' : 'giros'; $('#giP').textContent = `${Math.min(got, L.need)} de ${L.need}`; $('#giBr i').style.width = Math.min(100, got / L.need * 100) + '%'; bed();
   $('#giG').innerHTML = `${pic(L.th, target)}vale 2`; $('#giTp').innerHTML = `${ic('bulb', 24)}<span>Dica</span><b>${S.tips}</b>`; $('#giTp').disabled = state !== 'pick' || !S.tips || tipped;
   $('#giPt').innerHTML = `<span>${[0, 1, 2].map(i => `<i class="${combo > i ? 'on' : ''}"></i>`).join('')}</span><small>3 seguidos: Festa da Boneca</small>`;
   const st = $('#s-giro'); st.dataset.st = state; $('#giGo').disabled = state !== 'idle'; $('#giGt').textContent = state === 'pick' ? sec : 'Girar'; document.querySelectorAll('.gi-ar button').forEach(b => { b.disabled = state !== 'pick' || used[+b.dataset.c]; });
+}
+// O paciente e o monitor no alto. O traço só é ilustração: quanto melhor, mais alto e regular
+const who = () => PATIENTS[(L.n - 1) % PATIENTS.length], BEAT = ['h8l3-5 3 9 3-4h13', 'h7l3-9 4 15 3-6h13', 'h7l3-13 4 19 3-6h13', 'h7l3-16 4 22 3-6h13'];
+let bedK = '';
+function bed() {
+  const v = health(got, L.need), k = L.n + '.' + v, e = $('#giPa'); if (bedK === k) return; const up = bedK.startsWith(L.n + '.') && v > +bedK.split('.')[1]; bedK = k; e.innerHTML = patient((L.n - 1) % PATIENTS.length, v); e.setAttribute('aria-label', `${who()[0]}: ${['muito mal', 'um pouco melhor', 'quase bom', 'de alta'][v]}`);
+  $('#giBr').dataset.v = v; $('#giEc').setAttribute('d', 'M0 19' + BEAT[v].repeat(8));
+  if (up && !calm()) e.animate([{ transform: 'none' }, { transform: 'translateY(-9px) scale(1.25) rotate(-5deg)', offset: .3 }, { transform: 'scale(1.1,.88)', offset: .6 }, { transform: 'none' }], { duration: 620, easing: 'ease-out' });
 }
 let used = [false, false, false];
 let ask_ = null; // pergunta que dobra: { th, s, i, pts }
@@ -295,7 +309,7 @@ async function start(n) {
   run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = drops = ask_ = null; small(); first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
   const up = S.up; S.up = {}; const got_ = []; if (up.spin) { left += 2; got_.push('+2 giros'); } if (up.time) { T0 *= 2; got_.push('tempo em dobro'); } save();
   cs = deal(L, target, 'none').cs; reels = cs.map(rest); state = 'wait'; hud(); fit(); await sprites(L.th); if (me !== run_) return;
-  card(first1 ? `<i>${pic(L.th, 0)}</i><div><b>Junte 3 iguais em linha</b><p>Não juntou, perdeu o giro. Se der sorte, você salva empurrando uma coluna.</p></div>` : `<i>${pic(L.th, target)}</i><div><b>${got_.length ? 'Prêmio da roleta: ' + got_.join(' e ') : 'Peça da fase: ' + TH().pieces[target]}</b><p>Faça ${L.need} pontos em ${left} giros. ${TH().pieces[target]} vale 2.</p></div>`);
+  card(first1 ? `<i>${pic(L.th, 0)}</i><div><b>Junte 3 iguais e salve ${who()[0]}</b><p>Não juntou, perdeu o giro. Se der sorte, você salva empurrando uma coluna.</p></div>` : `<i>${pic(L.th, target)}</i><div><b>${got_.length ? 'Prêmio da roleta: ' + got_.join(' e ') : `${who()[0]}: ${who()[1]}`}</b><p>Faça ${L.need} pontos em ${left} giros para dar alta. ${TH().pieces[target]} vale 2.</p></div>`);
   say(first1 ? 'Toque em Girar!' : 'Vamos lá!'); if (up.party) { state = 'busy'; hud(); await wait(700); if (me === run_) await feast(); return; } state = 'idle'; hud(); run();
 }
 async function spin() {
@@ -414,17 +428,17 @@ function show(h, k = '') { const v = $('#giV'); v.className = 'gi-ov ' + k; v.in
 function hide() { const v = $('#giV'); if (v) { v.hidden = true; v.innerHTML = ''; $('#giFb').hidden = false; } inMap = false; }
 let prize = [];
 // Botões para seguir jogando depois de vencer
-const goOn = () => { if (!L || !done(L.n)) return '<button class="btn w" data-gi="map">Ver as fases</button>'; const n = L.n < TOTAL ? L.n + 1 : 0; return `<button class="btn w" data-gi="${n ? 'next' : 'map'}">${n ? `Fase ${phase(n).st + 1}: ${THEMES[phase(n).th].name}` : 'Ver as fases'}</button>${n ? '<button class="btn gh w" data-gi="map">Ver as fases</button>' : ''}`; };
+const goOn = () => { if (!L || !done(L.n)) return '<button class="btn w" data-gi="map">Ver as fases</button>'; const n = L.n < TOTAL ? L.n + 1 : 0; return `<button class="btn w" data-gi="${n ? 'next' : 'map'}">${n ? `Fase ${phase(n).st + 1}: ${THEMES[phase(n).th].name}` : 'Ver as fases'}</button>${plot().can ? '<button class="btn gh w" data-gi="site">Construir no hospital</button>' : n ? '<button class="btn gh w" data-gi="map">Ver as fases</button>' : ''}`; };
 function won() {
   const n = L.n, s = Math.min(stars(left), tries ? 2 : 3), last = L.st === STEPS - 1, new_ = !done(n); state = 'off'; inMap = false; hud(); S.st[n] = Math.max(S.st[n] || 0, s); extra = 0; prize = []; if (wheelOk()) S.can = today();
   if (last && new_) { const f = STICKERS.find(x => x.own === L.th); if (f && !own(f.name)) { S.fig.push(f.name); prize.push(f); } if ([...Array(TOTAL)].every((_, i) => done(i + 1))) { const z = STICKERS.find(x => x.own === 'fim'); if (!own(z.name)) { S.fig.push(z.name); prize.push(z); } } }
   save(); beep('win'); rain(); shake([30, 50, 30, 50, 90]); mood('star', 3);
-  show(`<div class="gi-3s" role="img" aria-label="${s} de 3 estrelas">${[0, 1, 2].map(i => `<i style="animation-delay:${.15 + i * .22}s">${star(i < s)}</i>`).join('')}</div><div class="gi-dw">${dance('star')}</div><h2>${last ? `${TH().name} completo!` : 'Fase vencida!'}</h2><p>${last ? 'Você fechou as 5 fases deste tema.' : left > 0 ? `Sobraram ${left} ${left === 1 ? 'giro' : 'giros'}.` : 'Foi no último giro!'}</p>
+  show(`<div class="gi-3s" role="img" aria-label="${s} de 3 estrelas">${[0, 1, 2].map(i => `<i style="animation-delay:${.15 + i * .22}s">${star(i < s)}</i>`).join('')}</div><div class="gi-dw gi-vs">${dance('star')}${patient((L.n - 1) % PATIENTS.length, 3)}</div><h2>${last ? `${TH().name} completo!` : `Alta para ${who()[0]}!`}</h2><p>${last ? `${who()[0]} teve alta. Você fechou as 5 fases deste tema.` : left > 0 ? `Sobraram ${left} ${left === 1 ? 'giro' : 'giros'}.` : 'Foi no último giro!'}</p>
     ${prize.map(f => `<div class="gi-pz">${figH(f)}<p>Figurinha especial! Já dá para usar no chat.</p></div>`).join('')}${wheelOk() ? '<button class="btn w" data-gi="wheel">Girar a roleta do dia</button>' : `<p>A roleta volta amanhã.</p>${goOn()}`}`);
 }
 function lost() {
   state = 'off'; inMap = false; hud(); beep('lose'); mood('sad'); const d = L.need - got; extra = Math.min(2, extra + 1);
-  show(`<div class="gi-dw">${dance('sad')}</div><h2>${d < 3 ? 'Faltou pouco!' : 'Não deu dessa vez!'}</h2><p>${d === 1 ? 'Faltou 1 ponto' : `Faltaram ${d} pontos`}. Tente de novo com ${extra === 1 ? 'mais 1 giro' : `mais ${extra} giros`}.</p><button class="btn w" data-gi="again">Tentar de novo</button><button class="btn gh w" data-gi="map">Ver as fases</button>`);
+  show(`<div class="gi-dw gi-vs">${dance('sad')}${patient((L.n - 1) % PATIENTS.length, Math.min(1, health(got, L.need)))}</div><h2>${d < 3 ? 'Faltou pouco!' : `${who()[0]} ainda precisa de você!`}</h2><p>${d === 1 ? 'Faltou 1 ponto' : `Faltaram ${d} pontos`}. Tente de novo com ${extra === 1 ? 'mais 1 giro' : `mais ${extra} giros`}.</p><button class="btn w" data-gi="again">Tentar de novo</button><button class="btn gh w" data-gi="map">Ver as fases</button>`);
 }
 
 // ---------- Roleta ----------
@@ -463,6 +477,7 @@ function award(k) {
 const photo = p => `<figure class="gi-ft"><img src="${PH(p[0])}" alt="${esc(p[1])}" loading="lazy"><figcaption><b>${esc(p[1])}</b><small>${esc(p[2])}</small><p>${esc(p[3])}</p></figcaption></figure>`;
 
 // ---------- Fases, figurinhas e curiosidades ----------
+let toSite = false; // abrir a tela inicial já no hospital
 function map() {
   // Com uma fase em andamento, esta tela só pausa: "Continuar a fase" volta para o mesmo giro
   const live = state !== 'off'; if (!live) { run_++; popW = fest = drops = ask_ = null; small(); $('#s-giro').classList.remove('fest', 'gi-hot'); }
@@ -470,10 +485,24 @@ function map() {
   show(`<div class="gi-hi">${dance('hello')}<div><h2>Giro Vital</h2><p>${S.hits ? `${num(S.hits)} ${S.hits === 1 ? 'acerto' : 'acertos'} até agora` : 'Gire, junte 3 iguais e descubra uma curiosidade.'}</p></div></div>
     <button class="btn w" data-gi="play" data-n="${n}">${live ? `Continuar a fase ${L.st + 1}` : all ? 'Jogar a última fase' : n > 1 ? `Continuar: ${THEMES[phase(n).th].name}, fase ${phase(n).st + 1}` : 'Jogar'}</button>
     ${!live && wheelOk() && S.can === today() ? '<button class="btn gh w" data-gi="wheel">Girar a roleta do dia</button>' : ''}<div class="gi-2"><button class="btn gh" data-gi="figs">Figurinhas<small>${S.fig.length} de ${STICKERS.length}</small></button><button class="btn gh" data-gi="facts" data-t="0">Curiosidades<small>${found()} de ${NF}</small></button></div>
+    <section class="gi-ho" id="giHo">${works()}</section>
     ${THEMES.map((t, i) => { const a = i * STEPS + 1, on = open(a); return `<section class="gi-tm ${on ? '' : 'lk'}" style="--g1:${t.bg[0]};--g2:${t.bg[1]};--g3:${t.bg[2]}"><div class="gi-ti"><span aria-hidden="true">${[0, 5, 2].map(o => pic(i, o)).join('')}</span><b>${t.name}</b>${on ? '' : ic('lock', 18)}</div><div class="gi-nd">${[0, 1, 2, 3, 4].map(k => { const m = a + k; return `<button data-gi="play" data-n="${m}" ${open(m) ? '' : 'disabled'} class="${m === n && !all ? 'now' : ''}" aria-label="${t.name}, fase ${k + 1}${done(m) ? `, ${S.st[m]} de 3 estrelas` : open(m) ? '' : ', fechada'}"><b>${k + 1}</b><i>${done(m) ? [0, 1, 2].map(q => star(q < S.st[m])).join('') : ''}</i></button>`; }).join('')}</div></section>`; }).join('')}`, 'map');
+  if (toSite) { toSite = false; const v = $('#giV'); v.scrollTop = $('#giHo').offsetTop - 60; }
+}
+// ---------- Hospital ----------
+function works() {
+  const p = plot(), h = HOSP[S.hn], s = total(S.st);
+  return `<div class="gi-hv">${hospital(S.hn)}<span class="gi-hc">${star(true)}${s}</span></div><div class="gi-hf"><div><b>${p.full ? 'Seu hospital está pronto!' : 'Seu hospital'}</b><small>${p.full ? `${HOSP.length} de ${HOSP.length} partes` : p.miss ? `${h[1]}: ${p.miss === 1 ? 'falta 1 estrela' : `faltam ${p.miss} estrelas`}` : p.wait ? `${h[1]}: volte amanhã` : `Pronto para erguer: ${h[1]}`}</small></div>${p.can ? '<button class="gi-hb" data-gi="raise">Construir</button>' : `<em>${S.hn} de ${HOSP.length}</em>`}</div>`;
+}
+async function raise() {
+  if (!plot().can) return; const me = run_, i = S.hn, box = $('#giHo'); S.hn++; S.hd = today(); const end = S.hn >= HOSP.length, f = STICKERS.find(x => x.own === 'hosp'), won_ = end && !own(f.name); if (won_) S.fig.push(f.name); save();
+  box.innerHTML = works(); const g = box.querySelector(`[data-p="${i}"]`), nx = box.querySelector('.gi-gho'); beep('push'); shake([15, 40, 30]);
+  if (!calm()) { if (nx) nx.animate([{ opacity: 0 }, { opacity: 0, offset: .7 }, {}], { duration: 1300 }); await g.animate([{ transform: 'translateY(-90px) scale(.6)', opacity: 0 }, { transform: 'translateY(0) scale(1.12,.78)', opacity: 1, offset: .5 }, { transform: 'scale(.95,1.09)', offset: .74 }, { transform: 'none' }], { duration: 640, easing: 'ease-in' }).finished.catch(() => {}); }
+  if (me !== run_ || !g.isConnected) return; const a = $('#giH').getBoundingClientRect(), b = g.getBoundingClientRect(); beep(end ? 'win' : 'hit', 3); sparks(b.left - a.left + b.width / 2, b.top - a.top + b.height * .7, 24, 1.2); if (end) rain(120); run();
+  if (won_) { await wait(1500); if (me === run_ && g.isConnected) show(`<div class="gi-pz">${figH(f)}</div><h2>Hospital pronto!</h2><p>Figurinha especial! Já dá para usar no chat.</p><button class="btn w" data-gi="site">Ver o hospital</button>`, 'gift'); }
 }
 function figs() {
-  show(`<h2>Figurinhas</h2><p>São raras: saem na roleta, uma vez por dia, e ao completar um tema. Toque para ver grande, publicar ou salvar.</p><div class="gi-gr">${STICKERS.map(f => (own(f.name) ? `<button type="button" data-gi="fig" data-n="${esc(f.name)}" aria-label="Ver ${esc(f.name)}">${figH(f)}</button>` : `<div class="no">${figS(f)}<small>${f.own === undefined ? 'Roleta' : f.own === 'fim' ? 'Os 4 temas' : THEMES[f.own].name}</small></div>`)).join('')}</div><button class="btn gh w" data-gi="${inMap ? 'map' : 'keep'}">${inMap ? 'Voltar' : 'Continuar a fase'}</button>`);
+  show(`<h2>Figurinhas</h2><p>São raras: saem na roleta, uma vez por dia, ao completar um tema e ao terminar o hospital. Toque para ver grande, publicar ou salvar.</p><div class="gi-gr">${STICKERS.map(f => (own(f.name) ? `<button type="button" data-gi="fig" data-n="${esc(f.name)}" aria-label="Ver ${esc(f.name)}">${figH(f)}</button>` : `<div class="no">${figS(f)}<small>${f.own === undefined ? 'Roleta' : f.own === 'fim' ? 'Os 4 temas' : f.own === 'hosp' ? 'Hospital' : THEMES[f.own].name}</small></div>`)).join('')}</div><button class="btn gh w" data-gi="${inMap ? 'map' : 'keep'}">${inMap ? 'Voltar' : 'Continuar a fase'}</button>`);
 }
 function facts(t) {
   const X = THEMES[t]; show(`<h2>Curiosidades</h2><div class="gi-tb" role="group" aria-label="Temas">${THEMES.map((x, i) => `<button data-gi="facts" data-t="${i}" class="${i === t ? 'on' : ''}" aria-pressed="${i === t}">${pic(i, 0)}<span>${x.name}</span></button>`).join('')}<button data-gi="facts" data-t="9" class="${t === 9 ? 'on' : ''}" aria-pressed="${t === 9}">${PI.photo()}<span>Fotos</span></button></div>
@@ -527,6 +556,8 @@ document.addEventListener('click', e => {
   case 'wheel': beep('tap'); wheel(); break;
   case 'roll': roll(); break;
   case 'map': beep('tap'); if (inMap && where !== 'figs' || !K.leave) map(); else K.leave(); break;
+  case 'site': beep('tap'); toSite = true; if (inMap || !K.leave) map(); else K.leave(); break;
+  case 'raise': raise(); break;
   case 'keep': beep('tap'); keep(); break;
   case 'figs': beep('tap'); figs(); break;
   case 'fig': beep('tap'); one(d.n); break;

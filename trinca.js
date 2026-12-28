@@ -186,12 +186,14 @@ function drop(g, dead, made, k, hits = []) {
 }
 function fresh(k, b = Array(N).fill(null)) { for (;;) { const g = b.map(q => q || mk(k)); if (calmo(g) && moves(g).length) return g; } }
 function mix(g) { const o = g.slice(), v = o.map((_, i) => i).filter(i => !o[i].x && !o[i].l && !o[i].p); for (let n = 0; n < 4000; n++) { for (let i = v.length - 1; i > 0; i--) sw(o, v[i], v[rnd(i + 1)]); if (calmo(o) && moves(o).length) return o; } return null; }
-return { W, H, N, WORLDS, MAPS, FORMS, BACK, phase, board, fatN, lockN, deal, HELP, MODES, BOXES, box, exits, surprise, stem, themeOf, key, fact, runs, squares, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions };
+// Partida guardada: as peças voltam com números novos, para não repetir os das que ainda vão cair
+const revive = g => g.map(q => { if (q.x) return q; const id = ++uid; return { ...q, id, t: q.p ? -1000 - id : q.t }; });
+return { revive, W, H, N, WORLDS, MAPS, FORMS, BACK, phase, board, fatN, lockN, deal, HELP, MODES, BOXES, box, exits, surprise, stem, themeOf, key, fact, runs, squares, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions };
 })();
 if (typeof module !== 'undefined') module.exports = TRINCA;
 
 if (typeof window !== 'undefined') window.M_TRINCA = K => {
-const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, HELP, phase, board, fatN, lockN, deal, BOXES, box, exits, surprise, stem, themeOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions } = TRINCA;
+const { $, esc, ic, api } = K, { W, H, N, WORLDS, BACK, HELP, phase, board, fatN, lockN, deal, BOXES, box, exits, surprise, stem, themeOf, key, fact, near, sw, tryMove, moves, power, blast, fire, arm, streak, drop, fresh, mix, MEDALS, grade, missions, revive } = TRINCA;
 // Tema em jogo e suas peças
 let cw = 0;
 const T = () => WORLDS[cw], COL = t => T().col[t], low = (t, w = cw) => WORLDS[w].pieces[t], NAME = (t, w = cw) => { const n = low(t, w).slice(2); return n[0].toUpperCase() + n.slice(1); }; // "o coração" -> "Coração"
@@ -270,10 +272,11 @@ const shake = p => { try { if (navigator.vibrate) navigator.vibrate(p); } catch 
 
 // ---------- O que fica guardado neste aparelho ----------
 // best = recorde de pontos, far = fase mais longe, seen = vezes que cada curiosidade apareceu, first = tema em que a partida começa, st = números das
-// medalhas, md = grau já anunciado de cada medalha, day e days = último dia jogado e dias seguidos, mi = andamento das missões do dia, gift = peças de choque ganhas
+// medalhas, md = grau já anunciado de cada medalha, day e days = último dia jogado e dias seguidos, mi = andamento das missões do dia, gift = peças de choque ganhas,
+// game = partida em andamento, para continuar se o celular fechar o app
 let S = null;
 const sKey = () => 'm_trinca_' + (K.me() ? K.me().id : '');
-function load() { S = { best: 0, far: 0, seen: {}, first: 0, st: {}, md: null, day: 0, mi: [0, 0, 0], gift: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(sKey()) || '{}')); } catch { /* sem armazenamento */ } if (!WORLDS[S.first]) S.first = 0; if (!S.md) S.md = MEDALS.map(m => grade(m, stat(m[0]))); }
+function load() { S = { best: 0, far: 0, seen: {}, first: 0, st: {}, md: null, day: 0, mi: [0, 0, 0], gift: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(sKey()) || '{}')); } catch { /* sem armazenamento */ } if (!WORLDS[S.first]) S.first = 0; if (S.game && S.game.lost) { S.best = Math.max(S.best, S.game.pts); S.game = null; } if (!S.md) S.md = MEDALS.map(m => grade(m, stat(m[0]))); }
 const save = () => { try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
 const num = n => n.toLocaleString('pt-BR');
 const today = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
@@ -496,13 +499,23 @@ function fly(i, t, n, w = cw) {
 }
 const PRAISE = ['', '', 'Boa!', 'Que reflexo!', 'Espetacular!', 'Lendário!'];
 
-function start(w = S.first) { run++; S.first = w; newDay(); save(); on = true; pts = 0; helps = 0; clean = 0; news = []; n0 = 0; nextPhase(); if (!S.far) say(null, 'Troque duas peças vizinhas para alinhar 3 iguais. As que balançam mostram uma troca que dá certo.'); }
+// Guarda a partida a cada jogada. next = fase já vencida: continua na seguinte
+function keep(next) { S.game = { next, g: next ? null : g, first: S.first, n0, pts, got, left, tally, helps, clean, want, tot, saved, lastBox }; save(); }
+// Partida que não vai continuar: os pontos dela ainda podem ser o recorde
+function drop0() { if (S.game && S.game.pts > S.best) S.best = S.game.pts; S.game = null; }
+function resume() {
+  const s = S.game; if (!s) { start(); return; } run++; on = true; news = []; newDay(); S.first = s.first; ({ n0, pts, helps, clean } = s); if (s.next) { nextPhase(); return; }
+  cw = themeOf(S.first, n0); L = phase(n0); ({ got, left, tally, want, tot, saved, lastBox } = s); g = revive(s.g); sel = cur = -1; parts = []; busy = true; hide(); untip(); scene(); fit(); pour(); hud(); say(null, lack() + '.');
+  const me = run; settled().then(() => { if (me !== run) return; if (left <= 0) { ask(); return; } if (!moves(g).length) { g = remix(); place(); } busy = false; tips(); });
+}
+const remix = () => mix(g) || fresh(L.k, g.map(q => (q.x || q.p ? q : null)));
+function start(w = S.first) { drop0(); run++; S.first = w; newDay(); save(); on = true; pts = 0; helps = 0; clean = 0; news = []; n0 = 0; nextPhase(); if (!S.far) say(null, 'Troque duas peças vizinhas para alinhar 3 iguais. As que balançam mostram uma troca que dá certo.'); }
 function nextPhase() {
   n0++; cw = themeOf(S.first, n0); L = phase(n0); got = 0; left = L.moves; tally = Array(6).fill(0); sel = cur = -1; parts = []; hide(); untip(); scene();
   g = deal(n0, cw); saved = 0; tot = walls(); want = [0, 1, 2, 3, 4, 5].slice(0, L.k).sort(() => Math.random() - .5).slice(0, 2);
   const nz = Math.min(4, streak(clean) + S.gift); S.gift = Math.max(0, S.gift - Math.max(0, nz - streak(clean))); save(); arm(g, nz); busy = true; fit(); pour(); hud();
   const [t, x] = aimOf(); say(L.m === 'pedido' ? want[0] : L.m === 'junte' ? 0 : null, x); intro(t, nz); if (nz) beep('made');
-  const me = run, at = n0; settled().then(() => { if (me === run && at === n0) { busy = false; tips(); } });
+  const me = run, at = n0; settled().then(() => { if (me === run && at === n0) { busy = false; keep(); tips(); } });
 }
 // Estouro na tela: as peças somem em onda, a partir de onde a troca ou o raio começou. Devolve quanto a onda demora
 function explode(r, chain, cry, at = {}) {
@@ -574,9 +587,9 @@ async function play(a, b) {
   if (done()) { won(); return; }
   const st = stem(g, L.k); st.forEach(i => { const e = V.get(g[i].id); e.t = g[i].t; e.kick = .8; flash(i, COL(e.t), 1.6); }); if (st.length) wake();
   const nb = box(g); if (nb >= 0) { const e = V.get(g[nb].id); e.b = 1; e.kick = 1; flash(nb, '#c79dff', 2); }
-  if (left <= 0) { ask(); return; }
-  if (!moves(g).length) { g = mix(g) || fresh(L.k, g.map(q => (q.x || q.p ? q : null))); place(); say(null, 'Misturei as peças para você, sem gastar jogada.'); await wait(320); if (me !== run) return; }
-  if (left < 4) beep('low'); busy = false; tips();
+  if (left <= 0) { keep(); ask(); return; }
+  if (!moves(g).length) { g = remix(); place(); say(null, 'Misturei as peças para você, sem gastar jogada.'); await wait(320); if (me !== run) return; }
+  if (left < 4) beep('low'); busy = false; keep(); tips();
 }
 
 // ---------- Janelas ----------
@@ -584,13 +597,13 @@ function show(h) { const v = $('#tvV'); v.innerHTML = `<div class="tv-bx">${h}</
 function hide() { const v = $('#tvV'); if (v) { v.hidden = true; v.innerHTML = ''; } }
 // Fase vencida: cada jogada que sobrou vira uma peça de choque, estoura tudo, e a peça mais juntada conta uma curiosidade
 async function won() {
-  const me = run, o = tally.indexOf(Math.max(...tally)), n = left; clean++; bump('won'); bump('clean', clean); if (n0 > S.far) S.far = n0; save();
+  const me = run, o = tally.indexOf(Math.max(...tally)), n = left; clean++; bump('won'); bump('clean', clean); if (n0 > S.far) S.far = n0; keep(1);
   if (n || g.some(q => q.s)) {
     shout('Plantão extra!', true); await wait(520); if (me !== run) return; const r0 = $('#tvW').getBoundingClientRect(), l0 = $('#tvL').getBoundingClientRect();
     for (let j = 0; j < n; j++) { const [i] = arm(g, 1); left--; hud(); if (i === undefined || j > 9) continue; if (j % 3 === 2) g[i].s = 3; const e = V.get(g[i].id); fx({ k: 'bolt', x: l0.left - r0.left + l0.width / 2, y: l0.top - r0.top + 20, x2: X(i % W), y2: Y(row(i)), w: 3.4, c: '#ffe27a', n: j * 13, d: 300 }); const sn = g[i].s; setTimeout(() => { e.s = sn; e.kick = 1; wake(); }, 90); flash(i, '#fff', 1.8, 90); beep('up', j); await wait(Math.min(150, 900 / n)); if (me !== run) return; }
     await wait(260); if (me !== run) return; left = 0; pts += n * 50; const r = fire(g, g.map((_, i) => i).filter(i => g[i].s)), tm = explode(r, 1, `+${num(n * 50 + r.dead.size * 10)}`); await wait(tm + 380); if (me !== run) return;
   }
-  if (pts > S.best) S.best = pts; const f = fact(cw, o, S.seen), k = key(f.w, f.o, f.n), neu = !S.seen[k]; S.seen[k] = (S.seen[k] || 0) + 1; if (neu) bump('card'); award(); save(); hud();
+  if (pts > S.best) S.best = pts; const f = fact(cw, o, S.seen), k = key(f.w, f.o, f.n), neu = !S.seen[k]; S.seen[k] = (S.seen[k] || 0) + 1; if (neu) bump('card'); award(); keep(1); hud();
   party(f, neu);
 }
 // ---------- Festa: a Boneca comemora e conta a curiosidade ----------
@@ -643,25 +656,27 @@ async function ask() {
   const me = run; beep('lose'); shake(120); await wait(500); if (me !== run) return; show('<h2>Acabaram as jogadas!</h2><p>Preparando a sua pergunta…</p>');
   let q = null; try { q = await Promise.race([api('POST', '/trinca', { theme: cw, step: helps }), new Promise((_, no) => setTimeout(no, 8000))]); } catch { /* usa a do aparelho */ }
   if (me !== run) return; Q = q && q.options ? q : localQ();
-  show(`<h2>Sua última chance!</h2><p class="tv-hp">Acerte e volte com mais ${BACK} jogadas. ${lack()}.</p><small class="tv-sj">${esc(Q.subject)}</small><p class="tv-q" id="tvQ">${esc(Q.text)}</p><div class="tv-os" role="group" aria-labelledby="tvQ">${Q.options.map((o, i) => `<button class="tv-op" data-tv="op" data-o="${i}">${esc(o)}</button>`).join('')}</div><p class="err" id="tvQe" role="alert" hidden></p>`); beep('low');
+  show(`<h2>Sua última chance!</h2><p class="tv-hp">Acerte e volte com mais ${BACK} jogadas. ${lack()}.</p><small class="tv-sj">${esc(Q.subject)}</small>${askH(Q.text)}<div class="tv-os" role="group" aria-labelledby="tvQ">${Q.options.map((o, i) => `<button class="tv-op" data-tv="op" data-o="${i}">${esc(o)}</button>`).join('')}</div><p class="err" id="tvQe" role="alert" hidden></p>`); beep('low');
 }
+// Pergunta de pistas ("Quem sou eu?"): uma pista por linha
+function askH(t) { const l = t.split('\n').map(x => x.trim()).filter(Boolean); return l.length < 2 ? `<p class="tv-q" id="tvQ">${esc(t)}</p>` : `<div id="tvQ"><p class="tv-q">Quem sou eu?</p><ol class="tv-pi">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>`; }
 async function answer(i) {
   const me = run, q = Q, bs = [...document.querySelectorAll('.tv-op')]; if (!q || q.sent) return; q.sent = true; $('#tvQe').hidden = true; bs.forEach((b, k) => { b.disabled = true; b.classList.toggle('on', k === i); });
   let d = q; if (q.right == null) { try { d = await api('POST', '/trinca/answer', { opt: i }); } catch (e) { if (me !== run) return; q.sent = false; bs.forEach(b => { b.disabled = false; b.classList.remove('on'); }); const x = $('#tvQe'); x.textContent = e.message; x.hidden = false; return; } }
   if (me !== run) return; const ok = d.right === i; Q = null; bs.forEach((b, k) => { b.classList.toggle('ok', k === d.right); b.classList.toggle('no', k === i && !ok); });
-  if (ok) { beep('clue'); shake([25, 40, 25]); helps++; clean = 0; bump('back'); award(); save(); } else { beep('bad'); shake(200); on = false; }
+  if (ok) { beep('clue'); shake([25, 40, 25]); helps++; clean = 0; bump('back'); award(); left = BACK; keep(); } else { beep('bad'); shake(200); on = false; keep(); S.game.lost = 1; save(); }
   const x = document.querySelector('.tv-bx'); x.querySelector('h2').textContent = ok ? 'Você voltou!' : 'Game over'; x.querySelector('.tv-hp').textContent = ok ? `Mais ${BACK} jogadas para você.` : `A certa era: ${q.options[d.right]}.`;
   x.insertAdjacentHTML('beforeend', `${d.explain ? `<p class="tv-ex">${esc(d.explain)}</p>` : ''}<button class="btn w" data-tv="${ok ? 'back' : 'over'}">${ok ? 'Voltar ao jogo' : 'Ver meu resultado'}</button>`); const b = x.querySelector('.btn'); b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest' });
 }
-function back() { left = BACK; hide(); hud(); if (!moves(g).length) { g = mix(g) || fresh(L.k, g.map(q => (q.x || q.p ? q : null))); place(); } say(null, `Você voltou! ${lack()}.`); busy = false; tips(); }
+function back() { left = BACK; hide(); hud(); if (!moves(g).length) { g = remix(); place(); } say(null, `Você voltou! ${lack()}.`); busy = false; keep(); tips(); }
 function over() {
-  const rec = pts > S.best; if (rec) { S.best = pts; confetti(); beep('win'); } if (n0 > S.far) S.far = n0; award(); save(); busy = true; g = null;
+  S.game = null; const rec = pts > S.best; if (rec) { S.best = pts; confetti(); beep('win'); } if (n0 > S.far) S.far = n0; award(); save(); busy = true; g = null;
   show(`<h2>${rec ? 'Novo recorde!' : 'Fim de jogo'}</h2><div class="tv-sc"><span><b>${num(pts)}</b><small>pontos</small></span><span><b>${n0}</b><small>${n0 === 1 ? 'fase' : 'fases'}</small></span><span><b>${helps}</b><small>${helps === 1 ? 'volta' : 'voltas'}</small></span></div>${rec ? '' : `<p>Seu recorde é ${num(S.best)} pontos.</p>`}${tell()}<button class="btn w" data-tv="again">Jogar de novo</button><button class="btn gh w" data-tv="menu">Voltar ao início</button>`);
 }
 const themes = (at, a) => `<div class="tv-wd" role="group" aria-label="Temas">${WORLDS.map((x, i) => `<button data-tv="${a}" data-w="${i}" class="${i === at ? 'on' : ''}" aria-pressed="${i === at}">${pic(0, i)}<span>${x.name}</span></button>`).join('')}</div>`;
 function menu() {
   newDay(); save(); const ms = missions(S.day);
-  show(`${S.best ? '' : `<div class="tv-hi" aria-hidden="true">${pic(1, 0)}${pic(0, 0)}${pic(4, 1)}${pic(0, 2)}</div>`}<h2>Plantão de Três</h2>${S.best ? `<div class="tv-sc"><span><b>${num(S.best)}</b><small>recorde</small></span><span><b>${S.far}</b><small>fase mais longe</small></span></div>` : '<p>Junte 3 peças, à vontade. Acabaram as jogadas? Acerte uma pergunta e volte. Errou, é game over.</p>'}${themes(S.first, 'first')}<button class="btn w" data-tv="again">Jogar</button>
+  show(`${S.best ? '' : `<div class="tv-hi" aria-hidden="true">${pic(1, 0)}${pic(0, 0)}${pic(4, 1)}${pic(0, 2)}</div>`}<h2>Plantão de Três</h2>${S.best ? `<div class="tv-sc"><span><b>${num(S.best)}</b><small>recorde</small></span><span><b>${S.far}</b><small>fase mais longe</small></span></div>` : '<p>Junte 3 peças, à vontade. Acabaram as jogadas? Acerte uma pergunta e volte. Errou, é game over.</p>'}${S.game ? `<button class="btn w" data-tv="cont">Continuar a fase ${S.game.n0 + (S.game.next ? 1 : 0)}</button>` : ''}${themes(S.first, 'first')}<button class="btn ${S.game ? 'gh ' : ''}w" data-tv="again">${S.game ? 'Começar outra partida' : 'Jogar'}</button>
     <h3>Missões de hoje</h3><ul class="tv-ms">${ms.map((m, i) => `<li class="${S.mi[i] >= m[2] ? 'ok' : ''}"><span>${m[1]}</span><b>${S.mi[i] >= m[2] ? ic('check', 20) + '<span class="sr">feita</span>' : S.mi[i] + '/' + m[2]}</b><i style="width:${S.mi[i] / m[2] * 100}%"></i></li>`).join('')}</ul><small class="tv-sj">Cada missão dá uma peça de choque.</small>
     <button class="btn gh" data-tv="help">Peças que ajudam</button><div class="tv-2"><button class="btn gh" data-tv="medals">Medalhas<small>${nMed()} de ${MEDALS.length * 3}</small></button><button class="btn gh" data-tv="cards">Cartas<small>${found()} de ${NCL}</small></button></div>`);
 }
@@ -693,6 +708,7 @@ document.addEventListener('click', e => {
   case 'back': back(); break;
   case 'over': over(); break;
   case 'again': start(); break;
+  case 'cont': resume(); break;
   case 'menu': menu(); break;
   case 'cards': cards(); break;
   case 'medals': medals(); break;

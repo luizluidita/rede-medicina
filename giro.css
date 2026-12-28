@@ -5,7 +5,7 @@
 .gi-e em{font-style:normal;font-weight:700;font-size:16px;background:#fff;color:#4a1a9e;border-radius:999px;padding:9px 16px;flex:none}.gi-e:active{transform:scale(.985)}
 
 #s-giro{flex:none;height:100vh;height:100dvh;padding:0;overflow:hidden;color:#fff;position:relative;background:var(--g3,#4b0b52);--ink2:#24163c}
-#s-giro .top{flex:none;padding-bottom:4px;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}#s-giro .top .ib{color:#fff}#s-giro .top .ib:hover{background:rgba(255,255,255,.16)}
+#s-giro .top{flex:none;padding-bottom:4px;background:none;backdrop-filter:none;-webkit-backdrop-filter:none}#s-giro .top .ib{color:#fff}#giSom,#giVb{width:36px}#s-giro .top{gap:4px}#giFb{padding:3px 8px}#s-giro .top .ib:hover{background:rgba(255,255,255,.16)}
 #giH{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:0 10px max(8px,env(safe-area-inset-bottom))}
 #giH>*{position:relative}
 #giH>.gi-bg{position:absolute;inset:0;overflow:hidden;background:radial-gradient(120% 70% at 50% 34%,var(--g1),var(--g2) 46%,var(--g3) 100%);transition:filter .5s}

@@ -1,6 +1,7 @@
 'use strict';
 // Giro Vital (#giro): três tambores giram e 3 iguais em linha dão ponto. Não juntou, perdeu o giro. De vez em quando, por sorte, dá para salvar empurrando uma coluna.
 // Não há aposta, moeda nem dinheiro: não juntar só gasta um giro da fase, e a fase pode ser tentada quantas vezes quiser.
+// A cada 2 giros perdidos vem uma pergunta de estudo: acertou, ganha 1 giro.
 // Acertou: as peças explodem e caem outras (cascata, x2 e x3). Cada acerto conta uma curiosidade, e responder à pergunta sobre ela dobra os pontos do giro. A primeira fase vencida do dia dá uma volta na roleta, que só tem prêmio de brincadeira (figurinhas, fotos, ajudas), nunca desconto.
 // Os prêmios são raros de propósito (pedido do dono do app): dão motivo para voltar outro dia.
 // Tudo fica guardado só neste aparelho. Temas, peças, textos e desenhos: giro-dados.js.
@@ -17,7 +18,9 @@ const pick = k => (Math.random() < .045 ? WILD : rnd(k));
 const col = k => Array.from({ length: 5 }, () => rnd(k));
 // Fase n (a partir de 1): k = peças diferentes, spins = giros, need = pontos, win = chance de já parar com 3 iguais, luck = chance de sair o empurrão da sorte,
 // time = segundos para achar o encaixe, two = chance de o empurrão precisar de 2 colunas
-const phase = n => ({ n, th: Math.floor((n - 1) / STEPS) % DATA.THEMES.length, st: (n - 1) % STEPS, k: n < 2 ? 4 : n < 5 ? 5 : 6, spins: 12, need: 12 + Math.floor((n - 1) / 4) + (n % STEPS ? 0 : 1), win: .3 - (n - 1) * .005, luck: .1, time: Math.max(7, 16 - Math.floor((n - 1) * .5)), two: n < 4 ? 0 : Math.min(.5, .1 + n * .02) });
+// EVERY = giros perdidos até vir uma pergunta que vale 1 giro. A meta (need) conta com isso: quem acerta 6 de cada 10 vence tanto quanto antes delas
+const EVERY = 2;
+const phase = n => ({ n, th: Math.floor((n - 1) / STEPS) % DATA.THEMES.length, st: (n - 1) % STEPS, k: n < 2 ? 4 : n < 5 ? 5 : 6, spins: 12, need: 15 + Math.floor((n - 1) / 4) + (n % STEPS ? 0 : 1), win: .3 - (n - 1) * .005, luck: .1, time: Math.max(7, 16 - Math.floor((n - 1) * .5)), two: n < 4 ? 0 : Math.min(.5, .1 + n * .02) });
 // Linhas formadas: [{ cells: [linha de cada coluna], s: peça }]
 function lines(cs, star = 0) {
   const out = [];
@@ -66,12 +69,12 @@ function party(s) {
   if (!full3().length) { const l = LINES.map(x => x.map((r, c) => (r - 1) * 3 + c)).sort((a, b) => b.filter(i => g[i] != null).length - a.filter(i => g[i] != null).length)[0], hit = l.filter(i => g[i] == null); hit.forEach(i => { g[i] = s; }); steps.push(hit); }
   const ls = full3(), full = g.every(x => x != null); return { s, g, steps, ls, full, pts: full ? 5 : Math.min(3, ls.length) };
 }
-return { DATA, WILD, NP, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, fate, deal, bigAt, grown, fall, stars, health, total, site, party, pick, rnd };
+return { DATA, WILD, NP, STEPS, TOTAL, EVERY, LINES, phase, lines, points, nudge, solve, fate, deal, bigAt, grown, fall, stars, health, total, site, party, pick, rnd };
 })();
 if (typeof module !== 'undefined') module.exports = GIRO;
 
 if (typeof window !== 'undefined') window.M_GIRO = K => {
-const { $, esc, ic } = K, { DATA, WILD, STEPS, TOTAL, LINES, phase, lines, points, nudge, solve, deal, bigAt, grown, fall, stars, health, total, site, party, pick, rnd } = GIRO, { THEMES, ASK, STICKERS, PHOTOS, PATIENTS, HOSP, patient, hospital, svg } = DATA;
+const { $, esc, ic } = K, { DATA, WILD, STEPS, TOTAL, EVERY, LINES, phase, lines, points, nudge, solve, deal, bigAt, grown, fall, stars, health, total, site, party, pick, rnd } = GIRO, { THEMES, ASK, QUEST, STICKERS, PHOTOS, PATIENTS, HOSP, patient, hospital, svg } = DATA;
 const MQ = matchMedia('(prefers-reduced-motion:reduce)'), calm = () => MQ.matches;
 const wait = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), num = n => n.toLocaleString('pt-BR');
 const PH = K.photos || (f => `giro/${f}.webp`);
@@ -129,15 +132,15 @@ function vibShow() { const b = $('#giVb'), on = vibOn(); if (!b) return; b.inner
 function vibFlip() { try { localStorage.setItem('m_vib', vibOn() ? '0' : '1'); } catch { /* sem armazenamento */ } dispatchEvent(new Event('m-vib')); vibShow(); if (vibOn()) shake('hit'); else still(); }
 
 // ---------- O que fica guardado neste aparelho ----------
-// st = estrelas de cada fase, seen = vezes que cada curiosidade apareceu, ph = fotos, fig = figurinhas (nomes), tips = dicas, up = ajudas para a próxima fase, day = dia da última roleta, hn = partes prontas do hospital, hd = dia da última parte, hits = acertos
+// st = estrelas de cada fase, seen = vezes que cada curiosidade apareceu, ph = fotos, fig = figurinhas (nomes), tips = dicas, up = ajudas para a próxima fase, day = dia da última roleta, hn = partes prontas do hospital, hd = dia da última parte, hits = acertos, qz = vezes que cada pergunta que vale giro foi acertada
 let S = null, sOf = '';
 // Conta do dono do app (owner, no giro-dados.js): vem com todas as figurinhas, fotos e ajudas, e com as fases abertas. As estrelas continuam só das fases vencidas.
 let boss = false;
 const gift = () => { S.fig = STICKERS.map(f => f.name); S.ph = PHOTOS.map(p => p[0]); S.tips = Math.max(S.tips, 20); if (!S.gift) { S.gift = 1; S.up = { spin: 1, party: 1 }; } };
 const sKey = () => 'm_giro_' + (K.me() ? K.me().id : '');
-function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } fix(); S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; boss = DATA.owner(K.me()); if (boss) gift(); }
+function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0, qz: {} }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } fix(); S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; boss = DATA.owner(K.me()); if (boss) gift(); }
 // Dado estragado volta ao valor inicial, em vez de travar o jogo
-function fix() { const D0 = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; for (const [k, v] of Object.entries(D0)) if (S[k] == null || typeof S[k] !== typeof v || Array.isArray(S[k]) !== Array.isArray(v)) S[k] = v; if (S.due && !PZ.some(p => p[0] === S.due)) S.due = ''; }
+function fix() { const D0 = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0, qz: {} }; for (const [k, v] of Object.entries(D0)) if (S[k] == null || typeof S[k] !== typeof v || Array.isArray(S[k]) !== Array.isArray(v)) S[k] = v; if (S.due && !PZ.some(p => p[0] === S.due)) S.due = ''; }
 // Outra aba deste aparelho gravou: usa o que ela guardou, para uma não apagar o progresso da outra
 let stale = false; addEventListener('storage', e => { if (S && e.key === sKey()) { S = null; load(); stale = true; } });
 const save = () => { try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
@@ -323,7 +326,7 @@ const anim = (ms, f) => new Promise(ok => { let t0 = 0; const m = (now, dt) => {
 const tilt = (x, y, ms = 420) => { if (!calm()) $('#giBx').animate([{ transform: 'none' }, { transform: `rotateX(${x}deg) rotateY(${y}deg) translateZ(${Math.abs(x) + Math.abs(y)}px)`, offset: .28 }, { transform: `rotateX(${-x * .35}deg) rotateY(${-y * .35}deg)`, offset: .62 }, { transform: 'none' }], { duration: ms, easing: 'ease-out' }); };
 
 // ---------- Partida ----------
-let L = null, state = 'off', cs, mv, left, got, combo, target, T0, Tl, sec = 0, tipped, run_ = 0, first1 = false, taught = false, extra = 0, tries = 0;
+let L = null, state = 'off', cs, mv, left, got, combo, target, T0, Tl, sec = 0, tipped, run_ = 0, first1 = false, taught = false, extra = 0, tries = 0, lost_ = 0, qs = [], quest_ = null, due = false; // due = está na hora da pergunta; lost_ = giros perdidos na fase, qs = perguntas já feitas nela, quest_ = a que está na tela
 const say = (t, k = '') => { const e = $('#giSy'); e.className = 'gi-sy ' + k; e.innerHTML = t; if (!calm()) e.animate([{ transform: 'scale(.7)', opacity: .3 }, { transform: 'scale(1.06)', offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 300 }); };
 const TH = () => THEMES[L.th];
 function card(h, neu) { const e = $('#giCd'); e.innerHTML = h; e.classList.toggle('neu', !!neu); e.classList.add('on'); } // aparece por cima da máquina quando os tambores param; o próximo giro recolhe
@@ -351,11 +354,11 @@ function scene(th) {
 }
 async function start(n) {
   moves.clear(); $('#s-giro').classList.remove('fest', 'gi-hot', 'gi-go_', 'gi-tn'); $('#giLt').classList.remove('fast'); // sobras de uma fase largada no meio
-  run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = drops = ask_ = tense = null; small(); first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
+  run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = drops = ask_ = quest_ = tense = null; lost_ = 0; qs = []; due = false; small(); first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
   // O prêmio da roleta só é gasto no primeiro giro: recarregar antes disso não o perde
   const up = S.up, got_ = []; if (up.spin) { left += 2; got_.push('+2 giros'); } if (up.time) { T0 *= 2; got_.push('tempo em dobro'); }
   cs = deal(L, target, 'none').cs; reels = cs.map(rest); state = 'wait'; hud(); fit(); await sprites(L.th); if (me !== run_) return;
-  card(first1 ? `<i>${pic(L.th, 0)}</i><div><b>Junte 3 iguais e salve ${who()[0]}</b><p>Não juntou, perdeu o giro. Se der sorte, você salva empurrando uma coluna.</p></div>` : `<i>${pic(L.th, target)}</i><div><b>${got_.length ? 'Prêmio da roleta: ' + got_.join(' e ') : `${who()[0]}: ${who()[1]}`}</b><p>Faça ${L.need} pontos em ${left} giros para dar alta. ${TH().pieces[target]} vale 2.</p></div>`);
+  card(first1 ? `<i>${pic(L.th, 0)}</i><div><b>Junte 3 iguais e salve ${who()[0]}</b><p>Não juntou, perdeu o giro. A cada ${EVERY} perdidos vem uma pergunta: acertou, ganha 1 giro.</p></div>` : `<i>${pic(L.th, target)}</i><div><b>${got_.length ? 'Prêmio da roleta: ' + got_.join(' e ') : `${who()[0]}: ${who()[1]}`}</b><p>Faça ${L.need} pontos em ${left} giros para dar alta. ${TH().pieces[target]} vale 2.</p></div>`);
   say(first1 ? 'Toque em Girar!' : 'Vamos lá!'); if (up.party) { state = 'busy'; hud(); await wait(700); if (me === run_) await feast(); return; } state = 'idle'; hud(); run();
 }
 // Suspense honesto: só quando os dois primeiros tambores já mostram um par no meio ou da peça que vale 2. Não muda o sorteio, só a demora do terceiro
@@ -443,22 +446,37 @@ function ask(end) {
   if (!ask_ || !ask_.pts || state !== 'idle') return; const [q, a, b] = ASK[ask_.th][ask_.s][ask_.i], o = Math.random() < .5 ? [a, b] : [b, a]; state = 'ask'; hud(); mood('wow'); say(end ? 'Acerte e vença a fase!' : 'Vale o dobro!', 'ask'); beep('peg');
   card(`<div class="gi-as"><b>${esc(q)}</b><div>${o.map(x => `<button data-gi="ans" data-ok="${x === a ? 1 : 0}">${esc(x)}</button>`).join('')}</div></div>`); if ($('#giV').hidden) $('.gi-as button').focus({ preventScroll: true });
 }
+const mark = b => document.querySelectorAll('.gi-as button').forEach(x => { x.disabled = true; x.classList.add(x.dataset.ok === '1' ? 'ok' : x === b ? 'no' : 'off'); }); // mostra a certa
 async function answer(b) {
-  if (state !== 'ask' || !ask_) return; const me = run_, q = ask_, ok = b.dataset.ok === '1'; ask_ = null; state = 'show'; hud(); document.querySelectorAll('.gi-as button').forEach(x => { x.disabled = true; x.classList.add(x.dataset.ok === '1' ? 'ok' : x === b ? 'no' : 'off'); });
+  if (state !== 'ask') return; if (quest_) { reply(b); return; } if (!ask_) return; const me = run_, q = ask_, ok = b.dataset.ok === '1'; ask_ = null; state = 'show'; hud(); mark(b);
   if (ok) { const r = b.getBoundingClientRect(), a = $('#giH').getBoundingClientRect(); beep('hit', 4); shake('hit'); mood('star', 1); say(`Dobrou! <b>+${q.pts}</b>`, 'ok'); gain([[r.left - a.left + r.width / 2 - ox, r.top - a.top + r.height / 2 - oy, q.s]], q.pts); save(); }
   else { beep('miss'); mood('sad'); say('Era a outra!', 'no'); }
   await wait(ok ? 1300 : 1700); if (me !== run_) return; after();
 }
+// ---------- Pergunta que vale giro ----------
+// A cada EVERY giros perdidos na fase. Certo devolve um giro; errado mostra a certa e o porquê. Vêm primeiro as menos acertadas, sem repetir na mesma fase.
+function quest() {
+  const t = L.th, list = QUEST[t].map((_, i) => i).filter(i => !qs.includes(i)), n = i => S.qz[`${t}.${i}`] || 0; if (!list.length) qs = [];
+  const i = (list.length ? list : QUEST[t].map((_, k) => k)).map(k => [n(k), Math.random(), k]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0][2]; qs.push(i); quest_ = { t, i }; const [q, a, x, y, z] = QUEST[t][i], o = [a, x, y, z].map(v => [Math.random(), v]).sort((u, v) => u[0] - v[0]).map(v => v[1]);
+  state = 'ask'; hud(); mood('talk'); say(left <= 0 ? 'Acerte e ganhe mais 1 giro!' : 'Vale 1 giro!', 'ask'); beep('peg'); shake('push');
+  card(`<div class="gi-as q4"><b>${esc(q)}</b><div>${o.map(v => `<button data-gi="ans" data-ok="${v === a ? 1 : 0}">${esc(v)}</button>`).join('')}</div></div>`); if ($('#giV').hidden) $('.gi-as button').focus({ preventScroll: true });
+}
+async function reply(b) {
+  const me = run_, { t, i } = quest_, ok = b.dataset.ok === '1', [, a, , , , why] = QUEST[t][i]; quest_ = null; state = 'show'; hud(); mark(b);
+  if (ok) { left++; S.qz[`${t}.${i}`] = (S.qz[`${t}.${i}`] || 0) + 1; save(); beep('gift'); shake('gift'); mood('star', 1); say('Certo! <b>+1 giro</b>', 'ok'); boost('+1 giro'); rain(26); hud(); if (!calm()) $('#giL').animate([{ transform: 'none' }, { transform: 'scale(1.7)', offset: .35 }, { transform: 'none' }], { duration: 620 }); }
+  else { beep('miss'); shake('miss'); mood('sad'); say('Não era essa!', 'no'); }
+  await wait(ok ? 1200 : 1700); if (me !== run_) return; state = 'wait'; hud(); card(`<i>${pic(t, L.st)}</i><div><b>${esc(a)}</b><p>${esc(why)}</p></div>`); if (left <= 0) { await wait(2600); if (me !== run_) return; } after();
+}
 async function miss(t) {
-  free(); const me = run_; state = 'show'; combo = 0; unhint(); $('#s-giro').classList.remove('gi-hot'); if (!used.some(Boolean)) hint(); beep('miss'); shake('miss'); mood('sad'); say(t, 'no'); hud(); tilt(0, 9, 360); run(); await wait(1100); if (me !== run_) return; after();
+  free(); const me = run_; state = 'show'; combo = 0; lost_++; due = lost_ % EVERY === 0; unhint(); $('#s-giro').classList.remove('gi-hot'); if (!used.some(Boolean)) hint(); beep('miss'); shake('miss'); mood('sad'); say(t, 'no'); hud(); tilt(0, 9, 360); run(); await wait(1100); if (me !== run_) return; after();
 }
 // Girou e não juntou: perde o giro e a sequência, sem demora para poder girar de novo
 async function blank() {
-  const me = run_; state = 'show'; combo = 0; beep('miss'); mood('sad'); say(solve(cs, 1, target).length ? 'Quase!' : NOPE[rnd(3)], 'no'); hud(); run(); await wait(650); if (me !== run_) return; after();
+  const me = run_; state = 'show'; combo = 0; lost_++; due = lost_ % EVERY === 0; beep('miss'); mood('sad'); say(solve(cs, 1, target).length ? 'Quase!' : NOPE[rnd(3)], 'no'); hud(); run(); await wait(650); if (me !== run_) return; after();
 }
 function after() {
   unhint(); small(); popW = null; dirty = true; run();
-  if (got >= L.need) { won(); return; } if (combo >= 3) { combo = 0; feast(); return; }
+  if (got >= L.need) { won(); return; } if (combo >= 3) { combo = 0; feast(); return; } if (due) { due = false; quest(); return; }
   const q = !!ask_ && ask_.pts > 0; state = 'idle'; if (left <= 0) { if (q && got + ask_.pts >= L.need) ask(true); else lost(); return; } // no último giro, a pergunta ainda pode salvar a fase
   mood('ok'); hud(); say(left === 1 ? 'Último giro!' : left < 4 ? `Só mais ${left} giros` : q ? 'Quer dobrar?' : 'Gire de novo!'); if (q) offer(); if ($('#giV').hidden) $('#giGo').focus({ preventScroll: true });
 }
@@ -676,5 +694,5 @@ const chat = t => { const f = byText(t); return f ? figH(f) : ''; };
 const tail = t => { const i = String(t || '').lastIndexOf('\n') + 1, f = byText(String(t || '').slice(i)); return f ? { text: t.slice(0, i).trimEnd(), fig: figH(f), name: f.name } : { text: t, fig: '' }; };
 // post = escolher para a publicação; sem post = enviar na conversa
 const panel = post => { load(); return `<h3>Figurinhas</h3>${S.fig.length ? `<div class="gi-gr">${STICKERS.filter(f => own(f.name)).map(f => `<button data-a="${post ? 'nvFigS' : 'figSend'}" data-v="${esc(PRE + f.name)}" aria-label="${post ? 'Escolher' : 'Enviar'} ${esc(f.name)}">${figH(f)}</button>`).join('')}</div>` : `<div class="gi-0">${figS(STICKERS[0])}<p>Você ainda não tem figurinhas. Ganhe jogando o Giro Vital.</p></div>`}<a class="btn ${S.fig.length ? 'gh ' : ''}w" href="#giro${S.fig.length ? '/figs' : ''}" data-a="figGo">${S.fig.length ? 'Ver a coleção e salvar' : 'Jogar agora'}</a>`; };
-return { entry, home, stop, chat, panel, tail, line: n => PRE + n, reset() { stop(); run_++; state = 'off'; popW = fest = drops = ask_ = tense = null; small(); S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'gi-hot', 'gi-go_', 'gi-tn'); hide(); } $('#giE').innerHTML = ''; } };
+return { entry, home, stop, chat, panel, tail, line: n => PRE + n, reset() { stop(); run_++; state = 'off'; popW = fest = drops = ask_ = quest_ = tense = null; small(); S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'gi-hot', 'gi-go_', 'gi-tn'); hide(); } $('#giE').innerHTML = ''; } };
 };

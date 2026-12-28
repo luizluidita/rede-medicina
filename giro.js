@@ -100,6 +100,7 @@ const SND = {
   hurry: () => tone(990, 0, .07, .16, 'square'),
   stick: n => { bell(SC[Math.min(9, n)], 0, .3); tone(120, 0, .12, .5, 'sine', 60); },
   party: () => { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => { tone(f, i * .1, .22, .16, 'sawtooth'); bell(f * 2, i * .1, .1); }); [0, .2, .4, .6].forEach(t => tone(140, t, .18, .7, 'sine', 46)); },
+  heart: () => { [0, .42, .84, 1.2].forEach(t => { tone(66, t, .16, .9, 'sine', 40); tone(58, t + .15, .14, .6, 'sine', 38); }); tone(392, .1, 1.2, .07, 'triangle', 784); },
   boom: () => { air(0, .3, .5, 1800, 200, 'lowpass'); tone(130, 0, .28, .8, 'sine', 40); [1319, 1760, 2093].forEach((f, i) => tone(f, .03 + i * .04, .12, .1, 'triangle')); },
   peg: () => { tone(1250, 0, .035, .2, 'triangle', 800); air(0, .02, .16, 3000); },
   win: () => { [[523, 659, 784], [587, 740, 880], [659, 784, 1047, 1319]].forEach((c, i) => { c.forEach(f => tone(f, i * .22, i === 2 ? 1 : .24, .12, 'sawtooth')); tone(c[0] / 4, i * .22, .3, .6, 'sine'); }); [1047, 1319, 1568, 2093].forEach((f, i) => bell(f, .5 + i * .08, .18)); },
@@ -165,7 +166,7 @@ async function sprites(th) {
 let R0 = null, cx, fc, W = 0, H = 0, CW = 1, CH = 1, D = 1, FD = 1, TOP = 4, RAD = 1, dirty = true, bw = 0, bh = 0, ox = 0, oy = 0;
 const STEP = 31 * Math.PI / 180, EDGE = 77 * Math.PI / 180;
 function build() {
-  $('#giH').innerHTML = `<div class="gi-bg" id="giBg" aria-hidden="true"><i class="gi-ray"></i><div id="giFl"></div></div>
+  $('#giH').innerHTML = `<div class="gi-bg" id="giBg" aria-hidden="true"><i class="gi-ray"></i><i class="gi-spd"></i><div id="giFl"></div><i class="gi-lz a"></i><i class="gi-lz b"></i><i class="gi-flr"></i></div>
   <section class="gi-hud"><small id="giG"></small><div class="gi-sp"><b id="giL"></b><small id="giL2"></small></div><div class="gi-br" id="giBr"><svg class="gi-ecg" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path id="giEc"/></svg><i></i><span id="giP"></span></div><div class="gi-pa" id="giPa" role="img"></div></section>
   <div class="gi-mc" id="giMc"><div class="gi-top"><div id="giCa" aria-hidden="true"></div><div class="gi-sy" id="giSy" aria-live="polite"></div></div>
     <div class="gi-pv"><div class="gi-bx" id="giBx"><div class="gi-lt" id="giLt" aria-hidden="true"></div>
@@ -201,6 +202,20 @@ function drawReel(r, c, w, h) {
     cx.drawImage(set[at(r.arr, i)], 0, clamp(f * sh - d / 2, 0, sh - d), sw, d, x0 + w * (1 - k) / 2, y, w * k, st);
   }
 }
+// Aro dourado entre os tambores: os dentes giram junto, e dão a noção de cilindro
+function drawRims() {
+  const w = R0.width / 3, h = R0.height, R = RAD * D, z = Math.max(5 * D, w * .055); [0, 1, 2, 3].forEach(i => {
+    const r = reels[Math.min(2, i)], x = clamp(i * w, z / 2, R0.width - z / 2), G = cx.createLinearGradient(x - z / 2, 0, x + z / 2, 0); G.addColorStop(0, '#6a2f04'); G.addColorStop(.45, '#ffdf7d'); G.addColorStop(1, '#8a4306'); cx.fillStyle = G; cx.fillRect(x - z / 2, 0, z, h); cx.fillStyle = 'rgba(70,24,0,.75)';
+    const S1 = STEP / 3, o = ((r.p % 1) + 1) % 1 * STEP; for (let k = -9; k <= 9; k++) { const a = k * S1 + o % S1; if (Math.abs(a) > EDGE) continue; cx.fillRect(x - z / 2, h / 2 + Math.sin(a) * R, z, Math.max(1, 2.4 * D * Math.cos(a))); }
+  });
+}
+function drawFlash(now) { flash.forEach((t, i) => { const u = (now - t) / 230; if (u < 0 || u > 1) return; const w = R0.width / 3, G = cx.createLinearGradient(0, 0, 0, R0.height); G.addColorStop(0, 'rgba(255,240,170,0)'); G.addColorStop(1, `rgba(255,240,170,${.75 * (1 - u)})`); cx.fillStyle = G; cx.fillRect(i * w, 0, w, R0.height); }); }
+// Suspense: escurece os dois tambores parados, o par pulsa e a coluna que falta fica acesa
+function drawTense(now) {
+  const u = (now - tense.t0) / 1000, w = R0.width / 3, h = R0.height; cx.fillStyle = `rgba(18,4,40,${.6 * Math.min(1, u * 5)})`; cx.fillRect(0, 0, w * 2, h);
+  const q = .5 + .5 * Math.sin(u * 13), G = cx.createLinearGradient(w * 2, 0, w * 3, 0); G.addColorStop(0, `rgba(255,214,80,${.55 + .35 * q})`); G.addColorStop(.18, 'rgba(255,214,80,0)'); G.addColorStop(.82, 'rgba(255,214,80,0)'); G.addColorStop(1, `rgba(255,214,80,${.55 + .35 * q})`); cx.fillStyle = G; cx.fillRect(w * 2, 0, w, h);
+  tense.cells.forEach(([c, r, s]) => { const [x, y] = mid(c, r - 2); coin(s, x * D, y * D, Math.sin(u * 5) * .25, .84 + .1 * q); });
+}
 function drawShade(w, h) {
   const c = cvs(w, h), g = c.getContext('2d'), G = g.createLinearGradient(0, 0, 0, h);
   [[0, 'rgba(20,4,40,.86)'], [.13, 'rgba(20,4,40,.4)'], [.3, 'rgba(20,4,40,0)'], [.72, 'rgba(20,4,40,0)'], [.88, 'rgba(20,4,40,.42)'], [1, 'rgba(20,4,40,.9)']].forEach(([a, b]) => G.addColorStop(a, b)); g.fillStyle = G; g.fillRect(0, 0, w, h);
@@ -218,7 +233,7 @@ const back = u => 1 + 2.2 * (u - 1) ** 3 + 1.2 * (u - 1) ** 2;
 function drawPop(now) {
   const u = (now - popW.t0) / 1000, w = CW * D; cx.fillStyle = `rgba(22,6,44,${.62 * Math.min(1, u * 5)})`; cx.fillRect(0, 0, R0.width, R0.height);
   popW.ls.forEach((l, n) => { const a = mid(0, l.cells[0] - 2), b = mid(2, l.cells[2] - 2), e = clamp(u * 3.2 - n * .3, 0, 1); cx.lineCap = 'round'; [[.2, 'rgba(255,190,40,.35)'], [.1, 'rgba(255,225,110,.8)'], [.035, '#fff']].forEach(([z, k]) => { cx.strokeStyle = k; cx.lineWidth = CH * D * z; cx.beginPath(); cx.moveTo(a[0] * D - w * .2, a[1] * D); cx.lineTo((a[0] + (b[0] - a[0]) * e) * D + w * .2 * e, (a[1] + (b[1] - a[1]) * e) * D); cx.stroke(); }); });
-  popW.cells.forEach(([c, r, s], i) => { const t = clamp((u - i * .07) / .38, 0, 1); if (t <= 0) return; const [x, y] = mid(c, r - 2), z = .78 + .3 * back(t), sp = u - .1 - i * .09, a = sp > 0 && sp < .75 && !calm() ? (1 - (1 - sp / .75) ** 3) * Math.PI * 2 : calm() ? 0 : Math.sin(u * 3 + i) * .22; coin(s, x * D, (y - Math.sin(clamp(u * 2.2 - i * .12, 0, 1) * Math.PI) * CH * .3) * D, a, z); });
+  popW.cells.forEach(([c, r, s], i) => { const t = clamp((u - i * .07) / .38, 0, 1); if (t <= 0 || popW.fly && s !== WILD && now > popW.t0 + 300 + i * 55) return; const [x, y] = mid(c, r - 2), z = .78 + .3 * back(t), sp = u - .1 - i * .09, a = sp > 0 && sp < .75 && !calm() ? (1 - (1 - sp / .75) ** 3) * Math.PI * 2 : calm() ? 0 : Math.sin(u * 3 + i) * .22; coin(s, x * D, (y - Math.sin(clamp(u * 2.2 - i * .12, 0, 1) * Math.PI) * CH * .3) * D, a, z); });
 }
 function drawFest(now) {
   const w = R0.width / 3, h = R0.height / 3, g = cx.createRadialGradient(R0.width / 2, R0.height / 2, 0, R0.width / 2, R0.height / 2, R0.height * .8); g.addColorStop(0, '#8a2be0'); g.addColorStop(1, '#2a0a5e'); cx.fillStyle = g; cx.fillRect(0, 0, R0.width, R0.height);
@@ -239,7 +254,7 @@ function drawDrops(now) {
 function paint(now) {
   if (!SP || !W) return; dirty = false; if (fest) { drawFest(now); if (popW) drawPop(now); return; }
   cx.fillStyle = '#1a0830'; cx.fillRect(0, 0, R0.width, R0.height); reels.forEach((r, c) => drawReel(r, c, R0.width / 3, R0.height));
-  if (!shade || shade.width !== R0.width || shade.height !== R0.height) shade = drawShade(R0.width, R0.height); if (drops) drawDrops(now); cx.drawImage(shade, 0, 0); if (popW) drawPop(now);
+  if (!shade || shade.width !== R0.width || shade.height !== R0.height) shade = drawShade(R0.width, R0.height); if (drops) drawDrops(now); drawRims(); cx.drawImage(shade, 0, 0); drawFlash(now); if (tense) drawTense(now); if (popW) drawPop(now);
 }
 
 // ---------- Confete, faíscas e peças que voam ----------
@@ -253,7 +268,11 @@ function paintFx(now) {
   for (const p of parts) {
     const u = (now - p.t0) / p.d, s = (now - p.t0) / 1000; if (u < 0) continue; fc.globalAlpha = Math.min(1, (1 - u) * 2.2); fc.fillStyle = fc.strokeStyle = p.c;
     if (p.k === 'ring') { fc.lineWidth = 12 * (1 - u); fc.beginPath(); fc.arc(p.x, p.y, p.r * (1 - (1 - u) ** 3), 0, 7); fc.stroke(); continue; }
-    if (p.k === 'fly') { const e = u * u * (3 - 2 * u), x = p.x + (p.tx - p.x) * e, y = p.y + (p.ty - p.y) * e - Math.sin(u * Math.PI) * 60, z = p.w * (1.1 - .75 * e); fc.globalAlpha = 1; fc.drawImage(SP.solo[p.s], x - z / 2, y - z / 2, z, z); continue; }
+    if (p.k === 'fly') {
+      const A = clamp(u / .42, 0, 1), B = clamp((u - .5) / .5, 0, 1), o = 1 - (1 - A) ** 3, e = B * B * B, x = p.x + (p.mx - p.x) * o + (p.tx - p.mx) * e, y = p.y + (p.my - p.y) * o + (p.ty - p.my) * e, z = p.w * (1 + .55 * o) * (1 - .72 * e), c = Math.cos(o * Math.PI * 2), k = Math.max(.08, Math.abs(c)); fc.globalAlpha = 1;
+      if (B > 0) for (let q = 3; q > 0; q--) { const b = Math.max(0, B - q * .07), f = b * b * b, zz = z * (1 - q * .14); fc.globalAlpha = .16; fc.drawImage(SP.solo[p.s], p.mx + (p.tx - p.mx) * f - zz / 2, p.my + (p.ty - p.my) * f - zz / 2, zz, zz); } fc.globalAlpha = 1;
+      for (let q = 4; q > 0; q--) fc.drawImage(SP.edge[p.s], x - z * k / 2 + Math.sin(o * Math.PI * 2) * q * 1.6, y - z / 2 + q, z * k, z); fc.save(); fc.translate(x, y); if (c < 0) fc.scale(-1, 1); fc.drawImage(SP.solo[p.s], -z * k / 2, -z / 2, z * k, z); fc.restore(); continue;
+    }
     fc.save(); fc.translate(p.x + p.vx * s * (1 - u * .35), p.y + p.vy * s + 480 * s * s); fc.rotate(p.a + s * 5); fc.scale(1, Math.cos(s * 9 + p.a)); if (p.k === 'star') { fc.beginPath(); for (let i = 0; i < 10; i++) { const q = i % 2 ? p.w * .45 : p.w; fc.lineTo(Math.cos(i * .628) * q, Math.sin(i * .628) * q); } fc.fill(); } else fc.fillRect(-p.w / 2, -p.w / 3, p.w, p.w * .66); fc.restore();
   }
   fc.globalAlpha = 1;
@@ -282,7 +301,7 @@ const tilt = (x, y, ms = 420) => { if (!calm()) $('#giBx').animate([{ transform:
 let L = null, state = 'off', cs, mv, left, got, combo, target, T0, Tl, sec = 0, tipped, run_ = 0, first1 = false, taught = false, extra = 0, tries = 0;
 const say = (t, k = '') => { const e = $('#giSy'); e.className = 'gi-sy ' + k; e.innerHTML = t; if (!calm()) e.animate([{ transform: 'scale(.7)', opacity: .3 }, { transform: 'scale(1.06)', offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 300 }); };
 const TH = () => THEMES[L.th];
-function card(h, neu) { const e = $('#giCd'); e.innerHTML = h; e.classList.toggle('neu', !!neu); if (!calm()) e.animate([{ transform: 'perspective(700px) rotateX(-75deg)', opacity: 0 }, { transform: 'perspective(700px) rotateX(12deg)', opacity: 1, offset: .65 }, { transform: 'none' }], { duration: 460, easing: 'ease-out' }); }
+function card(h, neu) { const e = $('#giCd'); e.innerHTML = h; e.classList.toggle('neu', !!neu); e.classList.add('on'); } // aparece por cima da máquina quando os tambores param; o próximo giro recolhe
 function hud() {
   if (!inMap) $('#giT').innerHTML = `${TH().name}<small>Fase ${L.st + 1} de ${STEPS}</small>`; $('#giL').textContent = Math.max(0, left); $('#giL2').textContent = left === 1 ? 'giro' : 'giros'; $('#giP').textContent = `${Math.min(got, L.need)} de ${L.need}`; $('#giBr i').style.width = Math.min(100, got / L.need * 100) + '%'; bed();
   $('#giG').innerHTML = `${pic(L.th, target)}vale 2`; $('#giTp').innerHTML = `${ic('bulb', 24)}<span>Dica</span><b>${S.tips}</b>`; $('#giTp').disabled = state !== 'pick' || !S.tips || tipped;
@@ -306,21 +325,29 @@ function scene(th) {
   $('#giFl').innerHTML = [0, 1, 2, 3, 4, 5].map(i => `<i style="left:${[4, 78, 14, 84, 40, 60][i]}%;top:${[10, 6, 46, 40, 74, 22][i]}%;--z:${[54, 70, 40, 48, 64, 36][i]}px;animation-duration:${9 + i * 1.7}s;animation-delay:${-i * 2.3}s">${pic(th, i)}</i>`).join('');
 }
 async function start(n) {
-  run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = drops = ask_ = null; small(); first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
+  run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = drops = ask_ = tense = null; small(); first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
   const up = S.up; S.up = {}; const got_ = []; if (up.spin) { left += 2; got_.push('+2 giros'); } if (up.time) { T0 *= 2; got_.push('tempo em dobro'); } save();
   cs = deal(L, target, 'none').cs; reels = cs.map(rest); state = 'wait'; hud(); fit(); await sprites(L.th); if (me !== run_) return;
   card(first1 ? `<i>${pic(L.th, 0)}</i><div><b>Junte 3 iguais e salve ${who()[0]}</b><p>Não juntou, perdeu o giro. Se der sorte, você salva empurrando uma coluna.</p></div>` : `<i>${pic(L.th, target)}</i><div><b>${got_.length ? 'Prêmio da roleta: ' + got_.join(' e ') : `${who()[0]}: ${who()[1]}`}</b><p>Faça ${L.need} pontos em ${left} giros para dar alta. ${TH().pieces[target]} vale 2.</p></div>`);
   say(first1 ? 'Toque em Girar!' : 'Vamos lá!'); if (up.party) { state = 'busy'; hud(); await wait(700); if (me === run_) await feast(); return; } state = 'idle'; hud(); run();
 }
+// Suspense honesto: só quando os dois primeiros tambores já mostram um par no meio ou da peça que vale 2. Não muda o sorteio, só a demora do terceiro
+let tense = null; const flash = [0, 0, 0];
+const calmDown = () => { tense = null; $('#s-giro').classList.remove('gi-go_', 'gi-tn'); };
+function near(c, t) { for (const l of LINES) { const a = c[0][l[0]], b = c[1][l[1]]; if ((a === b || a === WILD || b === WILD) && (l === LINES[0] || a === t || b === t)) return [[0, l[0], a], [1, l[1], b]]; } return null; }
+// Tambor para: tranco, clarão na coluna e faíscas na base
+function slam(i) { flash[i] = performance.now(); beep('stop', i); shake(16); if (calm()) return; anim(240, () => { dirty = true; }); $('#giMc').animate([{ translate: '0 0' }, { translate: '0 7px', offset: .25 }, { translate: '0 -2px', offset: .6 }, { translate: '0 0' }], { duration: 260 }); for (let k = 0; k < 9; k++) fx({ k: 'bit', x: ox + CW * (i + .15 + Math.random() * .7), y: oy + H, vx: (Math.random() - .5) * 190, vy: -(70 + Math.random() * 170), a: Math.random() * 6, w: 4 + Math.random() * 4, c: k % 2 ? '#fff3b8' : '#ffb31f', d: 460 }); }
+// Clarão e tremor do acerto; f = força
+function blast(f) { if (calm()) return; const e = document.createElement('i'); e.className = 'gi-bo'; $('#giH').append(e); e.animate([{ opacity: Math.min(.95, .5 * f), transform: 'scale(.4)' }, { opacity: 0, transform: 'scale(1.7)' }], { duration: 480, easing: 'ease-out' }).finished.catch(() => {}).then(() => e.remove()); const q = 5 * f; $('#giMc').animate([[0, 0], [-q, q * .6], [q, -q * .5], [-q * .6, -q * .4], [q * .4, q * .3], [0, 0]].map(([x, y]) => ({ translate: `${x}px ${y}px` })), { duration: 380 }); }
 async function spin() {
-  if (state !== 'idle') return; const me = run_; state = 'spin'; left--; popW = ask_ = null; const db = $('.gi-db'); if (db) db.remove(); const d = deal(L, target); used = [false, false, false]; tipped = false; hud(); say('Girando...'); mood('spin'); beep('spin'); tilt(7, 0, 700); $('#giLt').classList.add('fast');
+  if (state !== 'idle') return; const me = run_; state = 'spin'; left--; popW = ask_ = null; const db = $('.gi-db'); if (db) db.remove(); const d = deal(L, target); used = [false, false, false]; tipped = false; $('#giCd').classList.remove('on'); hud(); say('Girando...'); $('#s-giro').classList.add('gi-go_'); const hot = near(d.cs, target); mood('spin'); beep('spin'); tilt(7, 0, 700); $('#giLt').classList.add('fast');
   const stops = d.cs.map((c, i) => {
-    const old = reels[i], n = calm() ? 6 : 15 + i * 6, ms = calm() ? 260 : 820 + i * 300, arr = [...old.arr]; while (arr.length < n) arr.push(pick(L.k)); const to = arr.length + 3; arr.push(...rest(c).arr, 0); const from = old.p, dist = to - from; reels[i] = { arr, p: from, v: 0 }; let tk = 0;
+    const old = reels[i], slow_ = i === 2 && hot && !calm(), n = calm() ? 6 : 15 + i * 6 + (slow_ ? 9 : 0), ms = calm() ? 260 : 820 + i * 300 + (slow_ ? 1250 : 0), arr = [...old.arr]; while (arr.length < n) arr.push(pick(L.k)); const to = arr.length + 3; arr.push(...rest(c).arr, 0); const from = old.p, dist = to - from; reels[i] = { arr, p: from, v: 0 }; let tk = 0;
     // Puxa um pouco para trás, dispara e assenta com um tranco
     return anim(ms, (u, dt) => { const r = reels[i], b = r.p, e = u < .1 ? -.35 * Math.sin(u / .1 * Math.PI / 2) : u < .9 ? -.35 + (dist + .35 + .24) * (1 - (1 - (u - .1) / .8) ** 1.9) : dist + .24 * Math.cos((u - .9) / .1 * Math.PI / 2); r.p = from + e; r.v = Math.abs(r.p - b) / Math.max(1, dt); if (i === 2 && Math.floor(r.p) !== tk) { tk = Math.floor(r.p); beep('tick', 1 - u); } })
-      .then(() => { reels[i] = rest(c); if (me !== run_) return; beep('stop', i); shake(12); tilt(-2.5, (i - 1) * 5, 320); });
+      .then(() => { reels[i] = rest(c); if (me !== run_) return; slam(i); if (i === 1 && hot && !calm()) { tense = { cells: hot, t0: performance.now() }; mood('wow'); say('Será que vem?', 'ask'); beep('heart'); $('#s-giro').classList.add('gi-tn'); } });
   });
-  await Promise.all(stops); if (me !== run_) return; $('#giLt').classList.remove('fast'); cs = d.cs; mv = d.mv; label();
+  await Promise.all(stops); if (me !== run_) return; calmDown(); $('#giLt').classList.remove('fast'); cs = d.cs; mv = d.mv; label();
   if (d.out === 'win') { hit(); return; } if (d.out === 'none') { blank(); return; }
   Tl = T0 + (mv > 1 ? 4000 : 0); sec = Math.ceil(Tl / 1000); state = 'pick'; hud(); mood('wow'); say(`Deu sorte! Empurre ${mv > 1 ? '2 colunas' : '1 coluna'}`, 'ask'); beep('peg'); if (first1 && !taught) { taught = true; hint(); } run();
 }
@@ -346,8 +373,10 @@ const CHEER = ['Boa!', 'Isso!', 'Três iguais!', 'Que giro!', 'Mandou bem!'], NO
 function pop(ls) { const seen = {}; ls.forEach(l => l.cells.forEach((r, c) => { seen[c + '.' + r] = [c, r, cs[c][r]]; })); popW = { t0: performance.now(), ls, cells: Object.values(seen) }; }
 // Pontos voam das peças para a barra
 function gain(cells, pts) {
-  const a = $('#giH').getBoundingClientRect(), b = $('#giBr').getBoundingClientRect(), n0 = got; got += pts; cells.forEach(([x, y, s], i) => { sparks(ox + x, oy + y, 9); fx({ k: 'fly', s, x: ox + x, y: oy + y, tx: b.left - a.left + b.width * Math.min(1, n0 / L.need), ty: b.top - a.top + b.height / 2, w: CH, d: 620, t0: performance.now() + 420 + i * 70 }); });
-  setTimeout(() => { if (L && state !== 'off') { hud(); $('#giBr').animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260 }); } }, calm() ? 0 : 1050);
+  // As peças saltam para perto da tela, batem uma na outra e voam até o paciente
+  const a = $('#giH').getBoundingClientRect(), b = $('#giPa').getBoundingClientRect(), n = cells.length, z = Math.min(CH, CW) * 1.05; if (popW && !calm()) popW.fly = true; got += pts; cells.forEach(([x, y, s], i) => { sparks(ox + x, oy + y, 9); fx({ k: 'fly', s, x: ox + x, y: oy + y, mx: ox + W / 2 + (i - (n - 1) / 2) * Math.min(86, W / (n + .6)), my: oy + H * .46, tx: b.left - a.left + b.width / 2, ty: b.top - a.top + b.height / 2, w: z, d: 1050, t0: performance.now() + 300 + i * 55 }); });
+  setTimeout(() => { if (L && state !== 'off' && !inMap) { blast(.8 + Math.min(pts, 6) * .18); fx({ k: 'ring', x: ox + W / 2, y: oy + H * .46, r: 170, c: '#fff', d: 460 }); } }, 740);
+  setTimeout(() => { if (L && state !== 'off') { hud(); $('#giBr').animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260 }); const q = $('#giPa').getBoundingClientRect(), h = $('#giH').getBoundingClientRect(); sparks(q.left - h.left + q.width / 2, q.top - h.top + q.height / 2, 10, .7); } }, calm() ? 0 : 1370);
 }
 // Boneca gigante: sai da casa dela e ocupa a coluna
 let big = null;
@@ -373,7 +402,7 @@ async function hit(cry) {
     const ls = lines(cs, target), pts = points(ls, target) * m; total += pts; S.hits++; pop(ls); beep('hit', combo + m - 1); shake([20, 30, 40]); tilt(-6, 0, 600); mood(combo > 1 || m > 1 || b >= 0 ? 'star' : 'joy', 1);
     say(`${m > 1 ? `Cascata x${m}!` : b >= 0 ? 'Boneca gigante!' : cry || (ls.length > 1 ? 'Linha dupla!' : CHEER[rnd(5)])} <b>+${pts}</b>`, 'ok'); if (m > 1) { rain(24 * m); boost(`x${m}`); }
     const cells = popW.cells; if (m === 1) { popW.cells = cells.filter(([, , s]) => s !== WILD); fact((ls.find(l => l.s === target) || ls[0]).s); }
-    gain(cells.filter(([, , s]) => s !== WILD).map(([c, r, s]) => [...mid(c, r - 2), s]), pts); save(); hud(); await wait(1250); if (me !== run_) return;
+    gain(cells.filter(([, , s]) => s !== WILD).map(([c, r, s]) => [...mid(c, r - 2), s]), pts); save(); hud(); await wait(calm() ? 1250 : 1560); if (me !== run_) return;
     if (got >= L.need) break; await tumble(cells); if (me !== run_) return; if (!lines(cs, target).length) break; m = Math.min(3, m + 1);
   }
   if (ask_) ask_.pts = total; after();
@@ -477,16 +506,44 @@ function award(k) {
 const photo = p => `<figure class="gi-ft"><img src="${PH(p[0])}" alt="${esc(p[1])}" loading="lazy"><figcaption><b>${esc(p[1])}</b><small>${esc(p[2])}</small><p>${esc(p[3])}</p></figcaption></figure>`;
 
 // ---------- Fases, figurinhas e curiosidades ----------
+// ---------- Palco giratório dos 4 níveis ----------
+// Tudo em 2D: lugar, tamanho e sombra de cada cena saem do ângulo do palco (a perspectiva do navegador embaça o desenho)
+const N4 = THEMES.length; let spot = 0, face = 0, now_ = 1; // spot = ângulo do palco, em níveis; face = nível da frente
+const steps = () => { const t = THEMES[face], a = face * STEPS + 1, all = done(TOTAL) && next() === TOTAL; return [0, 1, 2, 3, 4].map(k => { const m = a + k; return `<button data-gi="play" data-n="${m}" ${open(m) ? '' : 'disabled'} class="${m === now_ && !all ? 'now' : done(m) ? 'ok' : ''}" aria-label="${t.name}, fase ${k + 1}${done(m) ? `, ${S.st[m]} de 3 estrelas` : open(m) ? '' : ', fechada'}"><b>${k + 1}</b>${done(m) ? `<i>${[0, 1, 2].map(q => star(q < S.st[m])).join('')}</i>` : ''}</button>`; }).join(''); };
+const plate = () => { const a = face * STEPS + 1, on = open(a), g = [0, 1, 2, 3, 4].reduce((q, k) => q + (S.st[a + k] || 0), 0); return `<h2>${THEMES[face].name}</h2><small>Nível ${face + 1} de ${N4} ${on ? `${star(true)}${g} de 15` : `${ic('lock', 15)}${face ? `Vença ${THEMES[face - 1].name}` : ''}`}</small>`; };
+function stand(n) {
+  now_ = n; face = phase(n).th; spot = face;
+  return `<section class="gi-pl" id="giPl" aria-label="Níveis"><i class="gi-lz a"></i><i class="gi-lz b"></i><div class="gi-dk" aria-hidden="true"><i id="giDk"></i></div>${THEMES.map((_, i) => `<div class="gi-di ${open(i * STEPS + 1) ? '' : 'lk'}" data-th="${i}">${DATA.stage(i, pic(i, 3), pic(i, 0))}</div>`).join('')}<div class="gi-gd" aria-hidden="true">${dance('hello')}</div>
+    <button class="gi-sd l" data-gi="lvl" data-d="-1" aria-label="Nível anterior">${ic('back', 24)}</button><button class="gi-sd r" data-gi="lvl" data-d="1" aria-label="Próximo nível">${ic('back', 24)}</button></section>
+    <div class="gi-pn" id="giPn_" aria-live="polite">${plate()}</div><div class="gi-nd" id="giNd">${steps()}</div>`;
+}
+function lay() {
+  const p = $('#giPl'); if (!p) return; const w = p.clientWidth;
+  for (const e of p.querySelectorAll('.gi-di')) { const a = (+e.dataset.th - spot) * Math.PI * 2 / N4, z = Math.cos(a), k = (z + 1) / 2; e.style.transform = `translate(${(Math.sin(a) * w * .4).toFixed(1)}px,${(-84 * (1 - k)).toFixed(1)}px) scale(${(.34 + .66 * k).toFixed(3)})`; e.style.zIndex = Math.round(k * 10); e.style.setProperty('--dim', (.5 + .5 * k).toFixed(2)); }
+  $('#giDk').style.transform = `rotate(${-spot * 360 / N4}deg)`;
+}
+function front() { const f = ((Math.round(spot) % N4) + N4) % N4; if (f === face) return; face = f; beep('peg'); $('#giPn_').innerHTML = plate(); $('#giNd').innerHTML = steps(); scene(face); if (!calm()) for (const [i, b] of [...$('#giNd').children].entries()) b.animate([{ transform: 'translateY(26px) scale(.6)', opacity: 0 }, { transform: 'translateY(-5px) scale(1.06)', opacity: 1, offset: .7 }, {}], { duration: 340, delay: i * 45, fill: 'backwards' }); }
+let hold = null, turnN = 0;
+async function level(to, ms = 620) { const me = ++turnN, a = spot; await anim(calm() ? 1 : ms, u => { if (me !== turnN || !$('#giPl')) return; spot = a + (to - a) * (calm() ? 1 : 1 + 1.7 * (u - 1) ** 3 + .7 * (u - 1) ** 2); lay(); front(); }); if (me === turnN) { spot = ((Math.round(to) % N4) + N4) % N4; if ($('#giPl')) lay(); } }
+document.addEventListener('pointerdown', e => { const p = e.target.closest && e.target.closest('#giPl'); if (!p || e.target.closest('button')) return; turnN++; hold = { x: e.clientX, a: spot, id: e.pointerId, w: p.clientWidth, t: performance.now() }; try { p.setPointerCapture(e.pointerId); } catch { /* ponteiro já solto */ } });
+addEventListener('pointermove', e => { if (!hold || e.pointerId !== hold.id || !$('#giPl')) return; spot = hold.a - (e.clientX - hold.x) / hold.w * 1.7; lay(); front(); });
+const letgo = e => { if (!hold || e.pointerId !== hold.id) return; const d = hold.x - e.clientX, q = performance.now() - hold.t < 260 && Math.abs(d) > 24 ? Math.round(hold.a) + Math.sign(d) : Math.round(spot); hold = null; if ($('#giPl')) level(q, 420); };
+addEventListener('pointerup', letgo); addEventListener('pointercancel', letgo);
+// Entra na fase: a câmera avança para dentro do prédio
+async function enter(n) {
+  const p = $('#giPl'), e = p && p.querySelector(`[data-th="${phase(n).th}"]`), me = run_; if (e && !calm() && face === phase(n).th) { beep('spin'); $('#giV').firstElementChild.animate([{ opacity: 1 }, { opacity: 1, offset: .45 }, { opacity: 0 }], { duration: 430, fill: 'forwards' }); await e.animate([{ transform: e.style.transform }, { transform: 'translateY(60px) scale(2.7)' }], { duration: 430, easing: 'cubic-bezier(.5,0,.9,.6)' }).finished.catch(() => {}); if (me !== run_ || !inMap) return; }
+  start(n); if (K.open) K.open();
+}
 let toSite = false; // abrir a tela inicial já no hospital
 function map() {
   // Com uma fase em andamento, esta tela só pausa: "Continuar a fase" volta para o mesmo giro
-  const live = state !== 'off'; if (!live) { run_++; popW = fest = drops = ask_ = null; small(); $('#s-giro').classList.remove('fest', 'gi-hot'); }
+  const live = state !== 'off'; if (!live) { run_++; popW = fest = drops = ask_ = tense = null; small(); $('#s-giro').classList.remove('fest', 'gi-hot', 'gi-go_', 'gi-tn'); }
   inMap = true; $('#giT').textContent = 'Giro Vital'; if (!live && S.due) { scene(phase(next()).th); award(S.due); return; } const n = live ? L.n : next(), all = [...Array(TOTAL)].every((_, i) => done(i + 1)); scene(phase(n).th);
-  show(`<div class="gi-hi">${dance('hello')}<div><h2>Giro Vital</h2><p>${S.hits ? `${num(S.hits)} ${S.hits === 1 ? 'acerto' : 'acertos'} até agora` : 'Gire, junte 3 iguais e descubra uma curiosidade.'}</p></div></div>
-    <button class="btn w" data-gi="play" data-n="${n}">${live ? `Continuar a fase ${L.st + 1}` : all ? 'Jogar a última fase' : n > 1 ? `Continuar: ${THEMES[phase(n).th].name}, fase ${phase(n).st + 1}` : 'Jogar'}</button>
+  if (S.hits) $('#giT').innerHTML = `Giro Vital<small>${num(S.hits)} ${S.hits === 1 ? 'acerto' : 'acertos'}</small>`;
+  show(`${stand(n, all)}
+    <button class="btn w" data-gi="play" data-n="${n}">${live ? `Continuar a fase ${L.st + 1}` : all ? 'Jogar a última fase' : n > 1 ? `Jogar a fase ${phase(n).st + 1}` : 'Jogar'}<small>${THEMES[phase(n).th].name}</small></button>
     ${!live && wheelOk() && S.can === today() ? '<button class="btn gh w" data-gi="wheel">Girar a roleta do dia</button>' : ''}<div class="gi-2"><button class="btn gh" data-gi="figs">Figurinhas<small>${S.fig.length} de ${STICKERS.length}</small></button><button class="btn gh" data-gi="facts" data-t="0">Curiosidades<small>${found()} de ${NF}</small></button></div>
-    <section class="gi-ho" id="giHo">${works()}</section>
-    ${THEMES.map((t, i) => { const a = i * STEPS + 1, on = open(a); return `<section class="gi-tm ${on ? '' : 'lk'}" style="--g1:${t.bg[0]};--g2:${t.bg[1]};--g3:${t.bg[2]}"><div class="gi-ti"><span aria-hidden="true">${[0, 5, 2].map(o => pic(i, o)).join('')}</span><b>${t.name}</b>${on ? '' : ic('lock', 18)}</div><div class="gi-nd">${[0, 1, 2, 3, 4].map(k => { const m = a + k; return `<button data-gi="play" data-n="${m}" ${open(m) ? '' : 'disabled'} class="${m === n && !all ? 'now' : ''}" aria-label="${t.name}, fase ${k + 1}${done(m) ? `, ${S.st[m]} de 3 estrelas` : open(m) ? '' : ', fechada'}"><b>${k + 1}</b><i>${done(m) ? [0, 1, 2].map(q => star(q < S.st[m])).join('') : ''}</i></button>`; }).join('')}</div></section>`; }).join('')}`, 'map');
+    <section class="gi-ho" id="giHo">${works()}</section>`, 'map'); lay();
   if (toSite) { toSite = false; const v = $('#giV'); v.scrollTop = $('#giHo').offsetTop - 60; }
 }
 // ---------- Hospital ----------
@@ -550,7 +607,8 @@ document.addEventListener('click', e => {
   case 'ask': ask(); break;
   case 'ans': answer(b); break;
   case 'tip': if (state === 'pick' && S.tips && !tipped) { S.tips--; tipped = true; save(); beep('tap'); hud(); hint(); } break;
-  case 'play': beep('tap'); if (state !== 'off' && +d.n === L.n) keep(); else { extra = 0; start(+d.n); } if (K.open) K.open(); break;
+  case 'play': beep('tap'); if (state !== 'off' && +d.n === L.n) keep(); else { extra = 0; if (inMap) { enter(+d.n); break; } start(+d.n); } if (K.open) K.open(); break;
+  case 'lvl': level(Math.round(spot) + +d.d); break;
   case 'next': beep('tap'); start(L.n + 1); if (K.open) K.open(); break;
   case 'again': beep('tap'); start(L.n); if (K.open) K.open(); break;
   case 'wheel': beep('tap'); wheel(); break;
@@ -587,5 +645,5 @@ const chat = t => { const f = byText(t); return f ? figH(f) : ''; };
 const tail = t => { const i = String(t || '').lastIndexOf('\n') + 1, f = byText(String(t || '').slice(i)); return f ? { text: t.slice(0, i).trimEnd(), fig: figH(f), name: f.name } : { text: t, fig: '' }; };
 // post = escolher para a publicação; sem post = enviar na conversa
 const panel = post => { load(); return `<h3>Figurinhas</h3>${S.fig.length ? `<div class="gi-gr">${STICKERS.filter(f => own(f.name)).map(f => `<button data-a="${post ? 'nvFigS' : 'figSend'}" data-v="${esc(PRE + f.name)}" aria-label="${post ? 'Escolher' : 'Enviar'} ${esc(f.name)}">${figH(f)}</button>`).join('')}</div>` : `<div class="gi-0">${figS(STICKERS[0])}<p>Você ainda não tem figurinhas. Ganhe jogando o Giro Vital.</p></div>`}<a class="btn ${S.fig.length ? 'gh ' : ''}w" href="#giro${S.fig.length ? '/figs' : ''}" data-a="figGo">${S.fig.length ? 'Ver a coleção e salvar' : 'Jogar agora'}</a>`; };
-return { entry, home, stop, chat, panel, tail, line: n => PRE + n, reset() { stop(); run_++; state = 'off'; popW = fest = drops = ask_ = null; small(); S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'gi-hot'); hide(); } $('#giE').innerHTML = ''; } };
+return { entry, home, stop, chat, panel, tail, line: n => PRE + n, reset() { stop(); run_++; state = 'off'; popW = fest = drops = ask_ = tense = null; small(); S = null; sOf = ''; extra = 0; if (R0) { $('#s-giro').classList.remove('fest', 'gi-hot', 'gi-go_', 'gi-tn'); hide(); } $('#giE').innerHTML = ''; } };
 };

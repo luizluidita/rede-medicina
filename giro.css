@@ -143,3 +143,10 @@
 #giH>.gi-bg::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 74% 56%,transparent 24%,rgba(12,0,30,.72) 72%);opacity:0;transition:opacity .4s}.gi-tn .gi-bg::after{opacity:1}
 .gi-bo{position:absolute!important;left:50%;top:50%;width:520px;height:520px;margin:-260px;border-radius:50%;z-index:8;pointer-events:none;background:radial-gradient(circle,#fff,rgba(255,240,170,.75) 26%,rgba(255,200,60,0) 66%)}
 .map .btn.w[data-gi=play] small{font:600 14px/1.2 var(--gf)}
+/* A janela e o confete medem a partir do jogo, abaixo da barra do alto. Na tela inicial, o fundo sobe e passa por trás da barra */
+#giH{position:relative}
+#giH>.gi-ov.map{background:none}#giH:has(>.gi-ov.map:not([hidden]))>:not(.gi-ov,.gi-bg){visibility:hidden}
+#giH:has(>.gi-ov.map:not([hidden]))>.gi-bg{top:-90px;background:radial-gradient(90% 300px at 50% 270px,color-mix(in srgb,var(--g1) 80%,transparent),transparent),linear-gradient(var(--g2),var(--g3) 78%);transition:none}#giH:has(>.gi-ov.map:not([hidden]))>.gi-bg>*{display:none}
+.gi-ho{color:var(--ink)}.gi-pl .gi-lz{top:-3px}
+@media(max-width:345px){.gi-db{top:-34px}}
+@media(orientation:landscape) and (max-height:500px){#giH>.gi-ov.map{top:54px}#giH:has(>.gi-ov.map:not([hidden]))>.gi-bg{top:0}#giCa{width:74px;height:82px;margin-bottom:-6px}.gi-sy{max-width:calc(100% - 80px)}}

@@ -64,7 +64,7 @@ async function open(id) {
 }
 function time() {
   const l = R.end - Date.now(), e = $('#rvTm'); if (e) { e.textContent = clock(l); e.classList.toggle('low', l < 600000); }
-  if (l <= 0) { clearInterval(tick); act(async () => { try { await finish(); } catch (x) { setTimeout(() => { if (live()) time(); }, 5000); throw x; } }); }
+  if (l <= 0) { clearInterval(tick); act(async () => { try { await finish(true); } catch (x) { setTimeout(() => { if (live()) time(); }, 5000); throw x; } }); }
 }
 const optH = (x, i) => {
   const a = ans(x), show = 'right' in x, ok = show && x.right === i, no = show && a === i && x.right !== null && !ok;
@@ -84,15 +84,21 @@ function draw(keep) {
   scrollTo(0, keep ? y : 0);
 }
 async function pick(i) {
-  const r = R, x = q(), old = ans(x); if (!live() || 'right' in x || x.busy) return;
-  x.busy = true; r.answers[x.n] = i; draw(true); // marca na hora; se não salvar, volta e avisa
-  try {
-    const d = await api('POST', `/reval/${r.id}/answer`, { n: x.n, opt: i }); if (R !== r) return;
-    if (d.done) { open(r.id); return; }
-    r.answers[x.n] = d.opt; if ('right' in d) { x.right = d.right; if ('talk' in d) x.talk = d.talk; }
-  } catch (e) { if (old === undefined) delete r.answers[x.n]; else r.answers[x.n] = old; if (R === r) fail(e); }
-  finally { x.busy = false; }
-  if (R === r && q() === x && $('#rvC .rv-q')) { draw(true); $('#rvLive').textContent = word(x); const b = document.querySelector(`#rvC [data-i="${i}"]`); if (b && !b.disabled) b.focus({ preventScroll: true }); }
+  const r = R, x = q(); if (!live() || 'right' in x) return;
+  if (x.busy) { if (prova()) { x.next = r.answers[x.n] = i; draw(true); } return; } // trocou enquanto salvava: vale a última
+  let old = ans(x); x.busy = true; r.answers[x.n] = i; draw(true); // marca na hora; se não salvar, volta e avisa
+  const job = (async () => {
+    try {
+      for (let o = i; ;) {
+        x.next = undefined; const d = await api('POST', `/reval/${r.id}/answer`, { n: x.n, opt: o });
+        if (d.done) { if (R === r) open(r.id); return true; }
+        old = d.opt; if (x.next !== undefined && x.next !== d.opt) { o = x.next; continue; }
+        r.answers[x.n] = d.opt; if ('right' in d) { x.right = d.right; if ('talk' in d) x.talk = d.talk; } return true;
+      }
+    } catch (e) { if (old === undefined) delete r.answers[x.n]; else r.answers[x.n] = old; if (R === r) fail(e); return false; } finally { x.busy = false; x.next = undefined; }
+  })();
+  const jobs = r.jobs = r.jobs || new Set(); jobs.add(job); await job; jobs.delete(job);
+  if (R === r && q() === x && $('#rvC .rv-q')) { draw(true); $('#rvLive').textContent = word(x); const b = document.querySelector(`#rvC [data-i="${r.answers[x.n]}"]`); if (b && !b.disabled && !$('.shw:not(.out)')) b.focus({ preventScroll: true }); }
 }
 
 // ---------- Comentários da questão ----------
@@ -118,7 +124,7 @@ async function talk(sent) {
   f.addEventListener('submit', async e => {
     e.preventDefault(); const t = i.value.trim(); if (!t || f.classList.contains('busy')) return; f.classList.add('busy');
     try { await api('POST', `/reval/${r.id}/talk/${x.n}`, { text: t }); } catch (er) { fail(er); f.classList.remove('busy'); return; }
-    drafts.delete(k); i.value = ''; // já foi salvo: se a lista não atualizar, tocar de novo não repete
+    if (i.value.trim() === t) { drafts.delete(k); i.value = ''; } else drafts.set(k, i.value); // já foi salvo: se a lista não atualizar, tocar de novo não repete
     x.talk++; tkPaint(r, x); if (!tkOpen(r, x)) return;
     try { await talk(true); } catch { f.classList.remove('busy'); toast('Comentário enviado. Abra de novo para ver.'); }
   });
@@ -130,7 +136,14 @@ function endAsk() {
   const left = R.questions.length - count();
   sheet(`<h3>${prova() ? 'Entregar a prova?' : 'Terminar o treino?'}</h3><p>${left ? `Você deixou ${n1(left, 'questão', 'questões')} em branco.` : 'Você respondeu todas as questões.'} ${prova() ? 'Depois de entregar não dá para mudar.' : 'Um treino novo começa do zero.'}</p><button class="btn w" data-rv="fin">${prova() ? 'Entregar' : 'Terminar'}</button><button class="btn gh w" data-rv="close">Continuar respondendo</button>`);
 }
-async function finish() { const r = R, d = await api('POST', `/reval/${r.id}/finish`); if (R !== r) return; close(); clearInterval(tick); R = d; H = null; result(); }
+// Entrega só depois de salvar as respostas que ainda estão indo. up = o tempo acabou: espera pouco e entrega assim mesmo
+async function finish(up) {
+  const r = R; if (r.jobs && r.jobs.size) {
+    const l = await Promise.race([Promise.all(r.jobs), new Promise(ok => setTimeout(ok, up ? 3000 : 10000))]); if (R !== r) return;
+    if (!up && !l) throw new Error('Sua última resposta ainda está sendo salva. Tente entregar de novo.'); if (!up && l.includes(false)) throw new Error('Sua última resposta não foi salva. Marque de novo antes de entregar.');
+  }
+  const d = await api('POST', `/reval/${r.id}/finish`); if (R !== r) return; close(); clearInterval(tick); R = d; H = null; result();
+}
 function result() {
   const nul = R.questions.filter(x => x.right === null).length, by = c => R.questions.filter(x => cls(x) === c).length; at = 1;
   top('Resultado');
@@ -158,11 +171,11 @@ document.addEventListener('click', e => {
   case 'map': sheet(`<h3>Questões</h3><p class="mut">${R.done ? '' : `${count()} de ${R.questions.length} respondidas`}</p>${mapH()}${R.done ? '' : `<button class="btn w" data-rv="end">${prova() ? 'Entregar a prova' : 'Terminar o treino'}</button>`}`); break;
   case 'img': b.classList.toggle('big'); break;
   case 'end': endAsk(); break;
-  case 'fin': act(finish, b); break;
+  case 'fin': act(() => finish(), b); break;
   case 'res': result(); break;
   case 'talk': talk(); break;
-  case 'tkDel': sheet(`<h3>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-rv="tkDelOk" data-id="${d.id}">Apagar</button><button class="btn gh w" data-rv="talk">Cancelar</button>`); break;
-  case 'tkDelOk': act(async () => { await api('DELETE', '/reval/talk/' + d.id); await talk(); }, b); break;
+  case 'tkDel': sheet(`<h3 data-tkc>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-rv="tkDelOk" data-id="${d.id}">Apagar</button><button class="btn gh w" data-rv="talk">Cancelar</button>`); break;
+  case 'tkDelOk': act(async () => { const r = R, x = q(); await api('DELETE', '/reval/talk/' + d.id); x.talk--; tkPaint(r, x); if (R === r && q() === x && $('.shw:not(.out) [data-tkc]')) await talk(); }, b); break;
   }
 });
 return { entry, card, owned, show, stop, reset };

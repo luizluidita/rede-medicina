@@ -584,10 +584,33 @@ async function rBuscar() {
 // ---------- Nova publicação ----------
 // Quiz: a pessoa escreve a pergunta. As do banco só existem no jogo.
 const newQz = () => ({ kind: 'abcd', opts: ['', '', '', ''], ans: null, ansVf: null, explain: '', level: '', clues: ['', '', ''], hours: 24 });
-const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz(), fig: '' };
+const nv = { type: 'text', file: null, preview: '', opts: ['', ''], qz: newQz(), fig: '', lost: '' }; // lost: havia foto ou arquivo no rascunho, que precisa ser escolhido de novo
 const ansK = Q => Q.kind === 'vf' ? 'ansVf' : 'ans';
 // Há quiz escrito e ainda não publicado? (usado por atualizar.js, porque os campos podem estar fora da tela)
 window.M_DRAFT = () => { const Q = nv.qz; return !!(nv.file || nv.fig || Q.explain.trim() || [...nv.opts, ...Q.opts, ...Q.clues].some(x => x.trim())); };
+// Rascunho: guardado neste aparelho a cada mudança, separado por conta. Foto e arquivo não são guardados.
+let nvOf = '', nvBack = false; // conta cujo rascunho já foi lido, e se a tela abriu com um texto que já existia
+const nvKey = () => 'm_rascunho_' + ME.id;
+const nvText = () => { const Q = nv.qz; return [$('#txt').value, Q.explain, ...nv.opts, ...Q.opts, ...Q.clues].some(x => x.trim()); };
+function paintDraft() { $('#cmpAv span').textContent = nvText() || nv.fig ? 'Continuar seu rascunho…' : 'Compartilhe algo…'; }
+function saveNovo() {
+  if (!ME || nvOf !== ME.id) return;
+  lsSet(nvKey(), nvText() || nv.fig ? JSON.stringify({ text: $('#txt').value, type: nv.type, opts: nv.opts, qz: nv.qz, fig: nv.fig, lost: nv.file ? nv.type === 'file' ? 'file' : 'photo' : nv.lost, anon: $('#anon').checked, cm: $('#cmOk').checked, fac: $('#showFac').checked }) : null);
+  paintDraft();
+}
+function loadNovo() {
+  if (nvOf === ME.id) return; // só ao abrir o app ou entrar na conta: não passa por cima do que está sendo escrito
+  nvOf = ME.id;
+  let d = null; try { d = JSON.parse(lsGet(nvKey())); } catch { /* rascunho estragado: começa vazio */ }
+  if (d && typeof d === 'object') {
+    const str = x => typeof x === 'string' ? x : '', list = (x, min, max) => { const l = Array.isArray(x) ? x.slice(0, max).map(str) : []; while (l.length < min) l.push(''); return l; };
+    const q = d.qz || {}, z = newQz(), idx = (x, n) => Number.isInteger(x) && x >= 0 && x < n ? x : null;
+    $('#txt').value = str(d.text); nv.type = TY.some(t => t[0] === d.type) ? d.type : 'text'; nv.opts = list(d.opts, 2, 6); nv.fig = str(d.fig); nv.lost = ['photo', 'file'].includes(d.lost) ? d.lost : '';
+    nv.qz = { kind: QK.some(k => k[0] === q.kind) ? q.kind : z.kind, opts: list(q.opts, 4, 4), ans: idx(q.ans, 4), ansVf: idx(q.ansVf, 2), explain: str(q.explain), level: Object.keys(LV).includes(q.level) ? q.level : '', clues: list(q.clues, 3, 3), hours: [1, 6, 24].includes(q.hours) ? q.hours : z.hours };
+    $('#anon').checked = d.anon === true; $('#cmOk').checked = d.cm !== false; $('#showFac').checked = d.fac !== false;
+  }
+  paintDraft();
+}
 const qzTop = Q => '<div class="qz-k">' + QK.map(([k, n]) => `<button type="button" class="chip ${Q.kind === k ? 'on' : ''}" data-a="qzK" data-k="${k}" aria-pressed="${Q.kind === k}"${k === 'vf' ? ' aria-label="Verdadeiro ou falso"' : ''}>${n}</button>`).join('') + '</div>';
 const qzTime = Q => `<div class="qz-n"><span class="lbl">Tempo para responder</span>${[[1, '1 hora'], [6, '6 horas'], [24, '24 horas']].map(([h, l]) => `<button type="button" class="chip ${Q.hours === h ? 'on' : ''}" data-a="qzH" data-h="${h}" aria-pressed="${Q.hours === h}">${l}</button>`).join('')}</div>`;
 function qzBody(Q) {
@@ -636,7 +659,8 @@ function rNovo() {
   $('#extra').innerHTML = x;
   if (fk) { const f = document.querySelector(fk); if (f) f.focus({ preventScroll: true }); } // o teclado continua de onde estava
   $('#facS').textContent = ME.faculty ? `Aparece “Anônimo · ${ME.faculty}”.` : 'Você não informou faculdade no perfil.';
-  rPrev();
+  $('#nvR').hidden = !nvBack; $('#nvRt').textContent = 'Seu rascunho está aqui.' + (nv.lost ? nv.lost === 'file' ? ' Escolha o arquivo de novo.' : ' Escolha a foto de novo.' : '');
+  rPrev(); saveNovo();
 }
 function rPrev() {
   const an = $('#anon').checked, sf = $('#showFac').checked;
@@ -646,7 +670,7 @@ function rPrev() {
   const w = whoH(an ? { anon: 1, anon_faculty: sf ? ME.faculty : '' } : { author: ME });
   $('#prev').innerHTML = `<div class="ph">${w.img}<div class="pm"><div class="pn">${w.name}</div><div class="ps">${w.sub} · agora</div></div></div>`;
 }
-function resetNovo() { $('#txt').value = ''; nv.type = 'text'; nv.file = null; nv.preview = ''; nv.opts = ['', '']; nv.qz = newQz(); nv.fig = ''; $('#anon').checked = false; $('#cmOk').checked = true; $('#showFac').checked = true; }
+function resetNovo() { $('#txt').value = ''; nv.type = 'text'; nv.file = null; nv.preview = ''; nv.opts = ['', '']; nv.qz = newQz(); nv.fig = nv.lost = ''; nvBack = false; $('#anon').checked = false; $('#cmOk').checked = true; $('#showFac').checked = true; }
 async function publish() {
   const fd = new FormData();
   const tx = $('#txt').value.trim();
@@ -661,7 +685,7 @@ async function publish() {
   try {
     if (quiz) { const miss = await quizData(fd); if (miss) { toast(miss); return; } }
     await api('POST', '/posts', fd);
-    resetNovo();
+    resetNovo(); saveNovo();
     feedLoaded = false; SCRL.delete('#feed'); go('feed'); toast(an ? 'Publicado como anônimo' : 'Publicado');
   } catch (e) { fail(e); } finally { box.inert = false; b.disabled = false; b.textContent = 'Publicar'; }
 }
@@ -1716,7 +1740,7 @@ function route() {
   $('#fab').hidden = !f; if (f) { $('#fab').href = '#' + f[0]; $('#fabT').textContent = f[1]; }
   document.body.classList.toggle('fabon', !!f); document.body.classList.toggle('cmpin', h === 'feed'); // no topo do Início a caixa já faz esse papel
   close(); lbxClose(); instPaint();
-  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), trinca: () => TV && TV.home(), giro: () => GI && GI.home(arg), caso: () => CS && CS.home(arg), revalida: () => RV && RV.show(arg), partida: () => JG && JG.play(+arg), buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: rNovo, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
+  const R = { feed: () => feedLoaded ? (rOnlineStrip(), ping(), undefined) : rFeed(), ranking: rRank, turma: rTurma, quizzes: rQuizzes, jogo: () => JG && JG.home(), trinca: () => TV && TV.home(), giro: () => GI && GI.home(arg), caso: () => CS && CS.home(arg), revalida: () => RV && RV.show(arg), partida: () => JG && JG.play(+arg), buscar: rBuscar, chat: rChats, conversa: () => { if (WIDE.matches) rChats(); return rConv(arg); }, post: () => rPost(arg), perfil: () => rProf(arg), editar: rEditar, ajustes: rCfg, avisos: rAvisos, senha: rSenha, selo: rSelo, admin: rAdmin, novo: () => { nvBack = nvText(); rNovo(); }, loja: () => rLoja(arg), material: () => rMaterial(arg), anunciar: () => rAnunciar(arg), carteira: rWallet, pagamento: () => rPay(arg) };
   const key = location.hash || '#', y = DIR === 'back' || DIR === 'tab' ? SCRL.get(key) || 0 : 0;
   const restore = () => { if ((location.hash || '#') === key && CUR === h) scrollTo(0, y); };
   const r = R[h] ? R[h]() : null;
@@ -1756,7 +1780,7 @@ async function boot(goTo, err) {
   if (NOBOOT) bootScr(errH(bad)); else if (bad) { recOff(); banned(bad, goTo); }
   if (ME) {
     leaving = false; const rec = ssGet('m_rec'); if (rec && rec !== ME.id) recOff();
-    loadSeen(); paintMe(); clearInterval(pingT); pingT = setInterval(() => { if (!document.hidden) ping(); }, 20000); ping(); pushSync();
+    loadSeen(); loadNovo(); paintMe(); clearInterval(pingT); pingT = setInterval(() => { if (!document.hidden) ping(); }, 20000); ping(); pushSync();
     let back = null; try { back = sessionStorage.getItem('m_pay_back'); sessionStorage.removeItem('m_pay_back'); } catch { /* ok */ }
     if (back && !ME.needs_terms) goTo = 'pagamento/' + back;
     else if (!ME.needs_terms && !window.M_RECOVERY) { // link que a pessoa abriu antes de entrar
@@ -1781,7 +1805,8 @@ function bootScr(h) {
 // Recarrega porque a biblioteca de login espera 1 minuto depois de uma falha; sem internet, só tenta de novo.
 const reboot = () => { if (navigator.onLine === false) boot(); else location.reload(); };
 function signedOut() {
-  PAYCFG = null; resetNovo(); // rascunho não passa para a próxima conta
+  if (ME && leaving) lsSet(nvKey(), null); // tocou em Sair: apaga do aparelho. Se a sessão só terminou, o rascunho espera a pessoa entrar de novo.
+  PAYCFG = null; resetNovo(); nvOf = ''; paintDraft(); // rascunho não passa para a próxima conta
   ME = null; $('#lgForm').reset(); setMode(0); convs = []; convsLoaded = feedLoaded = shLoaded = false; PC.clear(); LC.clear(); NEWS = {}; fdReq++; tuReq++; rkReq++; bqReq++; poReq++; cmReq++; clearTimeout(bqT); picks.clear(); OPT.clear(); tu = 'online'; rk = 'week'; rkT = 'p'; $('#tuL').innerHTML = $('#rkL').innerHTML = $('#bL').innerHTML = $('#postC').innerHTML = ''; $('#bq').value = ''; $('#rkU').innerHTML = ''; an = an0(); shCat = shQ = shSem = shFac = shSub = ''; $('#shq').value = '';
   if (JG) JG.reset(); if (TV) TV.reset(); if (GI) GI.reset(); if (CS) CS.reset(); if (RV) RV.reset(); avReq++; pushStop(); $('#avL').innerHTML = $('#avP').innerHTML = ''; cmKeep = null;
   $('#feedL').innerHTML = ''; $('#chatL').innerHTML = ''; sideOk = false; $('#sdOl').hidden = $('#sdHot').hidden = true; $('#olS3').innerHTML = $('#sdHotL').innerHTML = ''; document.body.classList.remove('desk'); $('#shL').innerHTML = ''; $('#pfC').innerHTML = ''; $('#pfC').dataset.u = '';
@@ -1853,13 +1878,15 @@ document.addEventListener('click', e => {
   case 'figGo': close(); break;
   case 'nvFig': if (GI) sheet(GI.panel(true)); break;
   case 'nvFigS': close(); nv.fig = b.dataset.v; rNovo(); break;
+  case 'nvDel': sheet('<h3>Apagar rascunho?</h3><p class="mut">O que você escreveu nesta publicação será apagado.</p><button class="btn w" data-a="nvDelOk">Apagar rascunho</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>'); break;
+  case 'nvDelOk': close(); resetNovo(); rNovo(); break;
   case 'nvFigX': nv.fig = ''; rNovo(); break;
   case 'figPost': nv.fig = GI.line(b.dataset.v); if (nv.type === 'quiz') nv.type = 'text'; go('novo'); break;
   case 'figChat': go('chat'); figTo = GI.line(b.dataset.v); toast('Escolha a conversa'); break;
   case 'vRetry': case 'vDrop': { const f = VFAIL.get(id), el = document.getElementById(id); VFAIL.delete(id); if (el) el.remove(); if (f && a === 'vRetry') sendMsg('', f.file); break; }
   case 'mMenu': if (e.target.closest('a')) break; sheet(`<h3>Mensagem</h3><button class="rad red" data-a="mDel" data-id="${id}">${ic('trash')}Apagar para todos</button><button class="rad" data-a="closeSheet">${ic('x')}Cancelar</button>`); break;
   case 'mDel': act(async () => { await api('DELETE', '/messages/' + id); close(); const el = document.querySelector(`[data-m="${id}"]`); if (el) el.remove(); toast('Mensagem apagada'); }, b); break;
-  case 'ty': nv.type = b.dataset.k; nv.file = null; nv.preview = ''; rNovo(); break;
+  case 'ty': nv.type = b.dataset.k; nv.file = null; nv.preview = nv.lost = ''; rNovo(); break;
   case 'addopt': nv.opts.push(''); rNovo(); break;
   case 'qzK': nv.qz.kind = b.dataset.k; rNovo(); break;
   case 'qzH': nv.qz.hours = +b.dataset.h; document.querySelectorAll('[data-a="qzH"]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); break;
@@ -1984,8 +2011,8 @@ document.addEventListener('change', e => {
   if (t.id === 'puSw') { t.disabled = true; (t.checked ? pushOn() : pushOff()).catch(fail).finally(pushPaint); return; }
   if (t.id === 'onSw') act(async () => { try { ME = await api('PATCH', '/me', { show_online: t.checked }); } catch (er) { if (ME) t.checked = ME.show_online; throw er; } toast(ME.show_online ? 'Seu status online está visível' : 'Seu status online agora está oculto'); });
   const big = f => f && f.size > CFG.maxFileMb * 1048576 ? (toast(`Arquivo grande demais. O limite é ${CFG.maxFileMb} MB.`), true) : false;
-  if (t.id === 'nvImg' && t.files[0] && !big(t.files[0])) { nv.file = t.files[0]; nv.preview = URL.createObjectURL(nv.file); rNovo(); }
-  if (t.id === 'nvFile' && t.files[0] && !big(t.files[0])) { nv.file = t.files[0]; rNovo(); }
+  if (t.id === 'nvImg' && t.files[0] && !big(t.files[0])) { nv.lost = ''; nv.file = t.files[0]; nv.preview = URL.createObjectURL(nv.file); rNovo(); }
+  if (t.id === 'nvFile' && t.files[0] && !big(t.files[0])) { nv.lost = ''; nv.file = t.files[0]; rNovo(); }
   if ((t.id === 'cf' || t.id === 'cim') && t.files[0]) { if (!cv) toast('Espere a conversa carregar e escolha de novo.'); else if (!big(t.files[0])) sendMsg('', t.files[0]); t.value = ''; }
   if (t.id === 'avIn' && t.files[0]) { const fd = new FormData(); fd.append('file', t.files[0]); act(async () => { ME = await api('POST', '/me/avatar', fd); paintMe(); $('#pfC').dataset.u = ''; rProf(); toast('Foto atualizada'); }); }
   if (t.id === 'lim') act(async () => { await api('POST', '/admin/settings', { report_threshold: +t.value }); toast('Limite salvo'); });
@@ -2011,6 +2038,8 @@ document.addEventListener('input', e => {
   if ('money' in t.dataset) { const v = t.value.replace(/[^\d.,]/g, ''); if (v !== t.value) t.value = v; }
   if (t.id === 'anPr') { an.price = t.value; const f = $('#anFee'); if (f) f.textContent = feeH(); }
 });
+// Rascunho da publicação: qualquer mudança na tela já fica guardada (registrado por último, depois de nv ser atualizado).
+['input', 'change', 'click'].forEach(k => document.addEventListener(k, e => { if (e.target.closest && e.target.closest('.nv')) saveNovo(); }));
 // Ao sair do campo, "25" vira "25,00".
 document.addEventListener('focusout', e => { const t = e.target; if (t.dataset && 'money' in t.dataset) { const c = cents(t.value); if (c != null) t.value = reais(c); } });
 $('#cbar').addEventListener('submit', e => { e.preventDefault(); const i = $('#cin'), v = i.value.trim(); if (!v || !cv) return; i.value = ''; i.focus(); sendMsg(v); });

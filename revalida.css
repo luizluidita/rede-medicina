@@ -33,3 +33,4 @@
 .rv-m .on{background:var(--lil);border-color:var(--pur)}.rv-m .ok{background:var(--okb);color:var(--ok)}.rv-m .no{background:var(--nob);color:var(--no)}.rv-m .nul{text-decoration:line-through;color:var(--mut)}
 .rv-m .cur{outline:2px solid var(--ink);outline-offset:1px}
 .rv-r{justify-items:center;text-align:center}.rv-r h3{font-size:36px}
+.rv-tk{justify-self:center}.rv-tn{font-size:12px;color:var(--mut)}

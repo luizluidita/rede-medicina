@@ -23,6 +23,7 @@ function jogo() {
   const fn = n => cut(`create or replace function public.${n}(`, 'end $$;');
   return ['-- Jogo de quiz: tudo o que ele muda no banco. Gerado por supabase/gera-jogo.js a partir do schema.sql: não edite à mão.\n-- Pode rodar de novo sem perder dados. Não traz perguntas (elas ficam só no banco).\n',
     cut('-- Jogo de quiz: rodada sozinho', '-- ---------- fim do jogo de quiz ----------'),
+    cut('-- Quem acompanha uma publicação', 'revoke all on public.follows from anon, authenticated;'), // o _post consulta esta tabela
     ...['_post', 'create_post', 'vote', '_notice', 'ping'].map(fn),
     cut('do $$\ndeclare f record;', 'end $$;')].join('\n\n') + '\n';
 }

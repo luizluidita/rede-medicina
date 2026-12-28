@@ -45,15 +45,16 @@ async function rpc(fn, args) {
 // conteúdo usa o mesmo código, e o banco não grava duas vezes o que já tinha salvo antes de a internet cair.
 const FAILED = new Map(); // conteúdo que falhou -> { key, at }
 const sigOf = b => JSON.stringify(b instanceof FormData ? [...b].map(([k, v]) => [k, v instanceof File ? [v.name, v.size, v.type] : v]) : b);
-async function sendOnce(kind, id, body, args, old) {
-  const sig = kind + ':' + id + ':' + sigOf(body), f = FAILED.get(sig), key = f && Date.now() - f.at < 600000 ? f.key : rid();
+async function once(sig, send) {
+  const f = FAILED.get(sig), key = f && Date.now() - f.at < 600000 ? f.key : rid();
   FAILED.delete(sig); // enquanto envia, outro igual é um envio novo
-  try {
-    const p = await args();
-    try { return await rpc('send_once', { p_key: key, p_kind: kind, p }); }
-    catch (e) { if (!/ainda não foi ativada/.test(e.message)) throw e; return await old(p); } // banco antigo
-  } catch (e) { FAILED.set(sig, { key, at: Date.now() }); throw e; }
+  try { return await send(key); } catch (e) { FAILED.set(sig, { key, at: Date.now() }); throw e; }
 }
+const sendOnce = (kind, id, body, args, old) => once(kind + ':' + id + ':' + sigOf(body), async key => {
+  const p = await args();
+  try { return await rpc('send_once', { p_key: key, p_kind: kind, p }); }
+  catch (e) { if (!/ainda não foi ativada/.test(e.message)) throw e; return await old(p); } // banco antigo
+});
 // A pessoa mexeu no texto que tinha voltado para o campo (ou saiu da conta): o próximo envio é outro.
 window.M_FORGET = kind => { for (const k of [...FAILED.keys()]) if (!kind || k.startsWith(kind + ':')) FAILED.delete(k); };
 
@@ -325,10 +326,14 @@ const routes = [
   ['GET', /^\/reval\/(\d+)$/, ([, id]) => rpc('reval_get', { p_run: +id })],
   ['POST', /^\/reval\/(\d+)\/answer$/, ([, id], b) => rpc('reval_answer', { p_run: +id, p_n: b.n, p_opt: b.opt })],
   ['POST', /^\/reval\/(\d+)\/finish$/, ([, id]) => rpc('reval_finish', { p_run: +id })],
+  ['GET', /^\/reval\/(\d+)\/talk\/(\d+)$/, ([, id, n]) => rpc('reval_comments', { p_run: +id, p_n: +n })],
+  ['POST', /^\/reval\/(\d+)\/talk\/(\d+)$/, ([, id, n], b) => once(`reval:${id}:${n}:${b.text}`, key => rpc('reval_comment', { p_run: +id, p_n: +n, p_text: b.text, p_key: key }))],
+  ['DELETE', /^\/reval\/talk\/(\d+)$/, ([, id]) => rpc('reval_comment_delete', { p_id: +id })],
   ['DELETE', /^\/posts\/(\d+)$/, ([, id]) => rpc('delete_post', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/react$/, async ([, id], b) => fixPost(await rpc('react', { p_id: +id, p_value: b.value }))],
   ['POST', /^\/posts\/(\d+)\/vote$/, async ([, id], b) => fixPost(await rpc('vote', { p_id: +id, p_option: b.option_id }))],
   ['POST', /^\/posts\/(\d+)\/save$/, async ([, id]) => fixPost(await rpc('toggle_save', { p_id: +id }))],
+  ['POST', /^\/posts\/(\d+)\/follow$/, async ([, id], b) => fixPost(await rpc('set_follow', { p_id: +id, p_on: !!b.on }))],
   ['POST', /^\/posts\/(\d+)\/comments-open$/, async ([, id], b) => fixPost(await rpc('set_comments_open', { p_id: +id, p_open: !!b.open }))],
   ['GET', /^\/posts\/(\d+)\/comments$/, ([, id]) => rpc('list_comments', { p_id: +id })],
   ['POST', /^\/posts\/(\d+)\/comments$/, ([, id], b) => sendOnce('comment', id, b, () => ({ id: +id, text: b.text }), p => rpc('add_comment', { p_id: p.id, p_text: p.text }))],

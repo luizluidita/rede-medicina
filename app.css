@@ -493,6 +493,7 @@ button.rad{border:0;width:100%;text-align:left;color:inherit;font-size:15px}
 .ob-b .btn{flex:1 0 auto}
 .obn{display:flex;gap:8px;align-items:center;background:var(--lil);color:var(--mut);border-radius:14px;padding:10px 12px;font-size:13px;margin:0 12px 8px}
 .nv .obn{margin:0}
+#nvRt{flex:1;font-size:14px}
 .cmf.busy{opacity:.55;pointer-events:none}
 
 /* loja */

@@ -323,4 +323,6 @@ const DEFS = defs();
 const svg = (inner, box = '0 0 100 100', at = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" ${at}>${DEFS}${inner}</svg>`;
 return { THEMES, ASK, STICKERS, PHOTOS, PATIENTS, patient, HOSP, hospital, BUILDS, stage, WILD, DEFS, WAS, REST, geo, behind, face, boneca, costas, fit, HAT, WEAR, svg };
 })();
+// Conta do dono do app (só o resumo do código dela): vem com as figurinhas, fotos, ajudas e roupas da Boneca. Não abre fases.
+{ const sum = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of t) { a = Math.imul(a ^ c.charCodeAt(0), 2654435761); b = Math.imul(b ^ c.charCodeAt(0), 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return 4294967296 * (2097151 & b) + (a >>> 0); }; GIRO_DADOS.owner = u => !!u && sum(String(u.id)) === 6127659579987551; }
 if (typeof module !== 'undefined') module.exports = GIRO_DADOS;

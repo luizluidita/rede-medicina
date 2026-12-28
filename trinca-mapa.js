@@ -94,7 +94,7 @@ function organ(w, k, dark) {
 const star5 = (x, X, Y, r, c) => { x.beginPath(); for (let i = 0; i < 10; i++) { const a = -1.571 + i * .6283, q = i % 2 ? r * .47 : r; x.lineTo(X + Math.cos(a) * q, Y + Math.sin(a) * q); } x.closePath(); x.lineJoin = 'round'; x.lineWidth = r * .55; x.strokeStyle = '#5a2b00'; x.stroke(); x.fillStyle = c; x.fill(); };
 const side = n => (path(at(n)) > 0 ? -1 : 1); // o órgão fica do lado oposto da curva
 function node(n) {
-  const u = at(n), p = P(u, path(u)), k = p.s, st = K.stars(n), now = n === mine(), shut = n > mine(), pop = arrive[n] ? clamp((tm - arrive[n]) / .5, 0, 1) : 1, b = 1 + (now && !calm() ? .05 * Math.sin(tm * 4.2) : 0) + (pop < 1 ? .45 * Math.sin(pop * Math.PI) : 0), rx = 33 * k * b, ry = rx * TILT * k, h = 10 * k; if (p.y < -40 || p.y > vh + 60) return;
+  const u = at(n), p = P(u, path(u)), k = p.s, st = K.stars(n), now = n === mine(), shut = n > K.top(), pop = arrive[n] ? clamp((tm - arrive[n]) / .5, 0, 1) : 1, b = 1 + (now && !calm() ? .05 * Math.sin(tm * 4.2) : 0) + (pop < 1 ? .45 * Math.sin(pop * Math.PI) : 0), rx = 33 * k * b, ry = rx * TILT * k, h = 10 * k; if (p.y < -40 || p.y > vh + 60) return;
   const [c1, c2, c3] = shut ? ['#7d7396', '#4d4467', '#241b3a'] : now ? ['#ff9fd0', '#ee1d86', '#7c0a4a'] : ['#fff0a6', '#ffb71b', '#96560a'], el = (y, a, r, f) => { O.fillStyle = f; O.beginPath(); O.ellipse(p.x, y, a, r, 0, 0, 7); O.fill(); };
   if (now && !calm()) { const q = tm * .7 % 1; O.globalAlpha = (1 - q) * .8; O.strokeStyle = '#ffd3ea'; O.lineWidth = 4 * k; O.beginPath(); O.ellipse(p.x, p.y, rx * (1 + q * .9), ry * (1 + q * .9), 0, 0, 7); O.stroke(); O.globalAlpha = 1; }
   el(p.y + h + 5 * k, rx * 1.16, ry * 1.12, 'rgba(12,2,24,.42)'); el(p.y + h, rx, ry, c3); O.fillStyle = c3; O.fillRect(p.x - rx, p.y, rx * 2, h); const g = O.createLinearGradient(0, p.y - ry, 0, p.y + ry); g.addColorStop(0, c1); g.addColorStop(1, c2); el(p.y, rx, ry, g); O.strokeStyle = 'rgba(255,255,255,.75)'; O.lineWidth = 2.2 * k; O.beginPath(); O.ellipse(p.x, p.y, rx * .84, ry * .82, 0, 0, 7); O.stroke();
@@ -104,7 +104,7 @@ function node(n) {
   if (st) for (let i = 0; i < 3; i++) { const z = 7.6 * k * (i === 1 ? 1.15 : 1) * (pop < 1 ? pop * 1.5 : 1); star5(O, p.x + (i - 1) * 19 * k, p.y + ry + h + (i === 1 ? 9 : 5) * k, z, i < st ? '#ffd735' : '#6d5a86'); }
 }
 function mark(n) {
-  const w = world(n), k = spot(n), u = at(n) + 34, sd = side(n), p = P(u, path(u) + sd * 134), s = p.s, shut = n > mine(), i = organ(w, k, shut), pop = arrive[n] ? clamp((tm - arrive[n]) / .7, 0, 1) : 1; if (p.y < -30 || p.y > vh + 150 * s) return;
+  const w = world(n), k = spot(n), u = at(n) + 34, sd = side(n), p = P(u, path(u) + sd * 134), s = p.s, shut = n > K.top(), i = organ(w, k, shut), pop = arrive[n] ? clamp((tm - arrive[n]) / .7, 0, 1) : 1; if (p.y < -30 || p.y > vh + 150 * s) return;
   let a = 1, b = 1, lift = 0; if (!calm() && !shut) { const t = tm + n * .7; if (w === 0 && k === 3) { const q = tm % .8 / .8; a = b = 1 + .09 * Math.exp(-(((q - .08) / .06) ** 2)) + .05 * Math.exp(-(((q - .42) / .06) ** 2)); } else if (w === 0 && k === 2) { a = 1 + .045 * Math.sin(t * 1.5); b = 1 + .025 * Math.sin(t * 1.5); } else if (w === 1) { a = 1 + .025 * Math.sin(t * 2.4); b = 1 - .025 * Math.sin(t * 2.4); } else lift = 3 + 3 * Math.sin(t * 1.8); }
   if (pop < 1) { const q = 1 + .35 * Math.sin(pop * 9.4) * (1 - pop); a *= q; b *= 2 - q; }
   const z = 146 * s; O.fillStyle = 'rgba(10,2,22,.40)'; O.beginPath(); O.ellipse(p.x + 5 * s, p.y, z * .40 * (1 - lift * .012), z * .12, 0, 0, 7); O.fill();
@@ -176,7 +176,7 @@ function frame(now) {
   if ((trip || sp) && !free && !(drag && drag.mv)) { cam += (pos - cam) * Math.min(1, dt * 7); vel = 0; } else if (goal != null && !(drag && drag.mv)) { cam += (goal - cam) * Math.min(1, dt * 6); if (Math.abs(goal - cam) < 1) { cam = goal; goal = null; } } else if (!drag && Math.abs(vel) > 4) { cam += vel * dt; vel *= Math.exp(-dt * 3.2); }
   cam = clamp(cam, at(lap * TURN + 1) - 40, top()); ground(); over(); dog(dt, sp); K.seen(clamp(Math.round((cam - 130) / GAP) + 1, lap * TURN + 1, (lap + 1) * TURN), Math.abs(cam - pos) > 320 || P(pos, 0).y * Z > (W > H * 1.2 ? H : H - foot) + 12); if (!calm() || act || need) { need = false; raf = requestAnimationFrame(frame); }
 }
-const top = () => Math.min(at(mine()) + 620, Math.max(at((lap + 1) * TURN) + 130, pos)); // dá para espiar um pouco à frente
+const top = () => Math.min(at(K.top()) + 620, Math.max(at((lap + 1) * TURN) + 130, pos)); // dá para espiar um pouco à frente
 
 // ---------- Toque ----------
 let drag = null, vel = 0; const E = K.root;

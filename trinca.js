@@ -642,7 +642,7 @@ addEventListener('pointerdown', e => { const n = performance.now(); ghost = n - 
 addEventListener('keydown', e => { if (e.key !== 'Escape' || K.cur() !== 'trinca') return; const b = [...document.querySelectorAll('#tvV [data-tv="fecha"],#tvV .btn.w[data-tv="menu"]')].pop(); if (b) b.click(); });
 // Fase vencida: cada jogada que sobrou vira uma peça de choque, estoura tudo, e a peça mais juntada conta uma curiosidade
 async function won() {
-  const me = run, o = tally.indexOf(Math.max(...tally)), n = left; clean++; bump('won'); bump('clean', clean); const st0 = S.star[n0] || 0, st1 = starsOf(n, aid); S.star[n0] = Math.max(st0, st1); fresh_ = n0 > S.far; if (fresh_) S.far = n0; S.at = n0 + 1; $('#tvMap').hidden = true; // na festa não há o que abrir no mapa
+  const me = run, o = tally.indexOf(Math.max(...tally)), n = left; clean++; bump('won'); bump('clean', clean); const st0 = S.star[n0] || 0, st1 = starsOf(n, aid); S.star[n0] = Math.max(st0, st1); fresh_ = owner() ? n0 === S.far + 1 : n0 > S.far; if (fresh_) S.far = n0; S.at = n0 + 1; $('#tvMap').hidden = true; // na festa não há o que abrir no mapa
   const f = fact(cw, o, S.seen), k = key(f.w, f.o, f.n), neu = !S.seen[k], pts0 = pts; if (!illOf(n0)) { S.seen[k] = (S.seen[k] || 0) + 1; if (neu) bump('card'); } pts += n * 50; S.best = Math.max(S.best, pts); award(); keep(1); pts = pts0; // guarda tudo antes da animação: se o app fechar, nada se perde
   if (n || g.some(q => q.s)) {
     shout('Plantão extra!', true); await wait(520); if (me !== run) return; const r0 = $('#tvW').getBoundingClientRect(), l0 = $('#tvL').getBoundingClientRect();
@@ -669,7 +669,7 @@ function speech(els) {
 }
 const words = s => s.split(' ').map(w => `<span>${w}</span>`).join(' ');
 function party(f, neu, st) {
-  const c = WORLDS[f.w].clues[f.o][f.n], ill = illOf(n0), go_ = n0 % TURN === 0 && owed() ? 'Ir até a chegada' : `Próxima fase: ${place_(n0 + 1)}`;
+  const c = WORLDS[f.w].clues[f.o][f.n], ill = illOf(n0), go_ = n0 % TURN === 0 && (owed() || owner()) ? 'Ir até a chegada' : `Próxima fase: ${place_(n0 + 1)}`;
   if (ill) { feast(ill.won || 'Curou!', `<small>${WORLDS[themeOf(n0)].places[(n0 - 1) % LEG]}, ${ill.kind}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(ill.name)}</h2><p>${words(ill.fact)}</p>`, `<svg x="-41" y="-42" width="84" height="84" viewBox="${ill.g * 300} 0 300 300"><image href="trinca-germes.webp" width="${ILLS.length * 300}" height="300"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_); return; }
   feast(`Fase ${n0}!`, `<small>${neu ? 'Carta nova: ' : ''}${NAME(f.o, f.w)}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(c[2])}</h2><p>${words(c[3])}</p>`,
     `<svg x="-46" y="-46" width="92" height="92" viewBox="${f.o * 96} ${f.w * 96} 96 96"><image href="${SHEET}" width="576" height="576"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_);
@@ -750,7 +750,7 @@ function menu() {
   newDay(); save(); const ms = missions(S.day);
   show(`<h2>Plantão de Três</h2><div class="tv-sc"><span><b>${num(S.best)}</b><small>recorde</small></span><span><b>${S.far}</b><small>${S.far === 1 ? 'fase vencida' : 'fases vencidas'}</small></span></div>
     <h3>Missões de hoje</h3><ul class="tv-ms">${ms.map((m, i) => `<li class="${S.mi[i] >= m[2] ? 'ok' : ''}"><span>${m[1]}</span><b>${S.mi[i] >= m[2] ? ic('check', 20) + '<span class="sr">feita</span>' : S.mi[i] + '/' + m[2]}</b><i style="width:${S.mi[i] / m[2] * 100}%"></i></li>`).join('')}</ul><small class="tv-sj">Cada missão dá uma peça de choque.</small>
-    <button class="btn gh" data-tv="help">Peças que ajudam</button><button class="btn gh" data-tv="roupas">Roupas da Boneca: ${S.pz} de ${WEAR.length}</button><div class="tv-2"><button class="btn gh" data-tv="medals">Medalhas<small>${nMed()} de ${MEDALS.length * 3}</small></button><button class="btn gh" data-tv="cards">Cartas<small>${found()} de ${NCL}</small></button></div>${canVib() ? `<button class="btn gh" data-tv="vibra" role="switch" aria-checked="${vibOn()}">Vibração: ${vibOn() ? 'ligada' : 'desligada'}</button>` : ''}<button class="btn w" data-tv="fecha">Voltar ao mapa</button>`);
+    ${owner() ? `<h3>Ir para a volta</h3><div class="tv-vo">${WEAR.map((_, i) => `<button class="btn gh" data-tv="volta" data-w="${i}" aria-label="Volta ${i + 1}" ${i === lapOf(at_()) ? 'aria-current="true"' : ''}>${i + 1}</button>`).join('')}</div>` : ''}<button class="btn gh" data-tv="help">Peças que ajudam</button><button class="btn gh" data-tv="roupas">Roupas da Boneca: ${nWear()} de ${WEAR.length}</button><div class="tv-2"><button class="btn gh" data-tv="medals">Medalhas<small>${nMed()} de ${MEDALS.length * 3}</small></button><button class="btn gh" data-tv="cards">Cartas<small>${found()} de ${NCL}</small></button></div>${canVib() ? `<button class="btn gh" data-tv="vibra" role="switch" aria-checked="${vibOn()}">Vibração: ${vibOn() ? 'ligada' : 'desligada'}</button>` : ''}<button class="btn w" data-tv="fecha">Voltar ao mapa</button>`);
 }
 // Desenho de uma peça com o seu enfeite, para a tela de ajuda
 function badge(t, w, s, o) {
@@ -787,6 +787,7 @@ document.addEventListener('click', e => {
   case 'play': { const n = at_(); goto_ = 0; if (S.game && S.game.n0 === n) resume(); else start(n); break; } // andando, vale a fase que o cartão mostra
   case 'mapa': toMap(); break;
   case 'fecha': hide(); break;
+  case 'volta': S.at = w * TURN + 1; goto_ = 0; save(); beep('swap'); mapa(); break;
   case 'antes': case 'depois': tap(at_() + (b.dataset.tv === 'depois' ? 1 : -1)); break;
   case 'aqui': M.look(S.at); break;
   case 'som': somNext(); break;
@@ -823,28 +824,31 @@ let M = null, goto_ = 0;
 // Volta das doenças (2ª, 4ª...): cada lugar tem uma doença, e o causador vai embora quando a fase é vencida
 const illOf = n => (lapOf(n) % 2 ? ILLS[(n - 1) % TURN] : null), place_ = n => (illOf(n) || {}).name || WORLDS[themeOf(n)].places[(n - 1) % LEG], star3 = n => [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < n ? 'on' : ''}" aria-hidden="true"><path d="M12 2.500l2.900 6.200 6.800.800-5 4.600 1.300 6.700L12 17.500l-6 3.300 1.300-6.700-5-4.600 6.800-.800Z"/></svg>`).join('');
 const goalOf = n => { const p = phase(n), f = fatN(n, themeOf(n)); return p.m === 'junte' ? `Junte ${p.need} peças` : p.m === 'pedido' ? `Junte ${p.need} de cada peça do pedido` : p.m === 'limpe' ? (f ? `Quebre ${p.need} placas de gordura` : `Solte ${p.need} peças presas`) : `Salve ${p.need} pacientes`; };
-function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), name: place_, ill: illOf, themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', got: n => (S.pz || 0) >= n / TURN, far: () => S.far, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen, wear, gift: (x, X, Y, z) => { const q = IMG.naturalWidth / 6; if (q) x.drawImage(IMG, q, q * 5, q, q, X, Y, z, z); } })); }
+function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), name: place_, ill: illOf, themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', got: n => (S.pz || 0) >= n / TURN, far: front, top: reach, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen, wear, gift: (x, X, Y, z) => { const q = IMG.naturalWidth / 6; if (q) x.drawImage(IMG, q, q * 5, q, q, X, Y, z, z); } })); }
 function field() { tellOff(); vw++; if ($('#tvK').contains(document.activeElement)) B.focus({ preventScroll: true }); $('#tvK').hidden = true; $('#s-trinca').classList.remove('mapa'); $('#tvMap').hidden = false; $('#tvMn').hidden = true; theMap().match(n0); amb(cw); }
 const at_ = () => goto_ || S.at;
 // ---------- Prêmio de cada volta no mapa: uma roupa nova para a Boneca ----------
-const WEAR = GIRO_DADOS.WEAR, laps = () => Math.min(WEAR.length, Math.floor(S.far / TURN)), owed = () => S.pz < laps();
+const WEAR = GIRO_DADOS.WEAR, laps = () => Math.min(WEAR.length, Math.floor(S.far / TURN)), owed = () => S.pz < laps(), nWear = () => (owner() ? WEAR.length : S.pz);
+// Conta do dono do app: todas as roupas e todas as fases abertas. Estrelas, prêmios e fases vencidas continuam sendo só o que ele jogou
+let ownU, ownV = false; const owner = () => { const u = (K.me() || {}).id; if (u !== ownU) { ownU = u; ownV = GIRO_DADOS.owner(K.me()); } return ownV; }, reach = () => Math.max(S.far, owner() ? TURN * WEAR.length : 0) + 1;
+const front = () => { if (!owner()) return S.far; let n = lapOf(at_()) * TURN + 1; const e = n + TURN; while (n < e && S.star[n]) n++; return n - 1; }; // até onde o caminho já foi vencido, na volta que está na tela
 // O que ela está usando
-function wear(o = S.wr) { const w = {}; for (const k of ['cp', 'ht', 'ct']) { const q = WEAR[o[k]]; if (!q || q[1] !== k || o === S.wr && o[k] >= S.pz) continue; if (k === 'cp') w.cape = q[2]; else if (k === 'ht') w.h = w.hb = q[2]; else w.ct = q[2]; } return w; }
-function prize() {
-  const i = S.pz, [t, k] = WEAR[i], v = i + 1; S.pz = v; S.wr = { ...S.wr, [k]: i }; S.at = Math.max(S.at, v * TURN + 1); save(); if (M) M.redress();
+function wear(o = S.wr) { const w = {}; for (const k of ['cp', 'ht', 'ct']) { const q = WEAR[o[k]]; if (!q || q[1] !== k || o === S.wr && o[k] >= nWear()) continue; if (k === 'cp') w.cape = q[2]; else if (k === 'ht') w.h = w.hb = q[2]; else w.ct = q[2]; } return w; }
+function prize(v = S.pz + 1) {
+  const i = v - 1, [t, k] = WEAR[i]; if (owed()) S.pz++; S.wr = { ...S.wr, [k]: i }; S.at = Math.max(S.at, v * TURN + 1); save(); if (M) M.redress();
   feast(`Volta ${v}!`, `<small>Prêmio da volta ${v}</small><h2>${words(t)}</h2><p>${words(`Você venceu ${v * TURN} fases! Agora eu tenho ${/^(Asas)/.test(t) ? 'asas novas' : k === 'ct' ? 'um jaleco novo' : k === 'ht' ? 'uma coroa' : 'uma capa'}.${v < WEAR.length ? ' A próxima volta é mais difícil e tem outro prêmio!' : ' Você ganhou todos os prêmios!'}`)}</p>`, '', '#ffb400', 'segue', 'Continuar');
 }
 // Guarda-roupa: toque para vestir ou tirar; os que faltam aparecem apagados
 function closet() {
-  const li = WEAR.map(([t, k], i) => { const has = i < S.pz, w = has && S.wr[k] === i; return `<button class="${has ? '' : 'no'}${w ? ' on' : ''}" ${has ? `data-tv="veste" data-w="${i}" aria-pressed="${w}"` : 'disabled'}>${window.BONECA.dance('ok', '', false, wear({ [k]: i }))}<b>${t}</b><small>${w ? 'Usando' : has ? 'Tocar para vestir' : `Vença a fase ${(i + 1) * TURN}`}</small></button>`; }).join('');
-  show(`<h2>Roupas da Boneca</h2><p>Uma roupa nova a cada ${TURN} fases.</p><div class="tv-rp">${li}</div><button class="btn w" data-tv="fecha">Voltar ao mapa</button>`);
+  const li = WEAR.map(([t, k], i) => { const has = i < nWear(), w = has && S.wr[k] === i; return `<button class="${has ? '' : 'no'}${w ? ' on' : ''}" ${has ? `data-tv="veste" data-w="${i}" aria-pressed="${w}"` : 'disabled'}>${window.BONECA.dance('ok', '', false, wear({ [k]: i }))}<b>${t}</b><small>${w ? 'Usando' : has ? 'Tocar para vestir' : `Vença a fase ${(i + 1) * TURN}`}</small></button>`; }).join('');
+  show(`<h2>Roupas da Boneca</h2><p>${owner() ? 'Todas liberadas para você.' : `Uma roupa nova a cada ${TURN} fases.`}</p><div class="tv-rp">${li}</div><button class="btn w" data-tv="fecha">Voltar ao mapa</button>`);
 }
 // Cartão de baixo: a fase onde a Boneca está
 function card() {
   const n = at_(), k = $('#tvK'), w = themeOf(n), a = (n - 1) - (n - 1) % LEG + 1, tot_ = [0, 1, 2, 3, 4, 5].reduce((t, i) => t + (S.star[a + i] || 0), 0), cont = S.game && S.game.n0 === n, todo = TURN - S.far % TURN, was = k.contains(document.activeElement) && document.activeElement.dataset.tv;
-  k.innerHTML = `<div class="tv-kt"><b>${WORLDS[w].name}</b><span aria-label="${tot_} de 18 estrelas">${star3(3).split('</svg>')[0]}</svg>${tot_}/18</span></div><button class="btn sm tv-aq" data-tv="aqui" hidden>Voltar para a Boneca</button>${S.far < TURN * WEAR.length ? `<button class="tv-pz" data-tv="roupas" aria-label="Prêmio: ${todo === 1 ? 'falta 1 fase' : `faltam ${todo} fases`}. Ver os prêmios">${pic(1, 5)}<span>${S.far >= TURN ? `Volta ${Math.floor(S.far / TURN) + 1}: ` : ''}${todo === 1 ? 'falta 1 fase' : `faltam ${todo} fases`}</span><i><u style="width:${(TURN - todo) / TURN * 100}%"></u></i></button>` : ''}
+  k.innerHTML = `<div class="tv-kt"><b>${WORLDS[w].name}</b><span aria-label="${tot_} de 18 estrelas">${star3(3).split('</svg>')[0]}</svg>${tot_}/18</span></div><button class="btn sm tv-aq" data-tv="aqui" hidden>Voltar para a Boneca</button>${owner() ? `<button class="tv-pz" data-tv="roupas">${pic(1, 5)}<span>Roupas da Boneca</span></button>` : S.far < TURN * WEAR.length ? `<button class="tv-pz" data-tv="roupas" aria-label="Prêmio: ${todo === 1 ? 'falta 1 fase' : `faltam ${todo} fases`}. Ver os prêmios">${pic(1, 5)}<span>${S.far >= TURN ? `Volta ${Math.floor(S.far / TURN) + 1}: ` : ''}${todo === 1 ? 'falta 1 fase' : `faltam ${todo} fases`}</span><i><u style="width:${(TURN - todo) / TURN * 100}%"></u></i></button>` : ''}
     <div class="tv-kb"><div class="tv-kn"><b><small>${n}</small>${place_(n)}</b><span>${S.star[n] ? `<i class="tv-s3" role="img" aria-label="${S.star[n]} de 3 estrelas">${star3(S.star[n])}</i>` : ''}${goalOf(n)}</span></div><button class="btn" data-tv="play">${cont ? 'Continuar' : 'Jogar'}</button>
-    <button class="sr" data-tv="antes" ${n < 2 ? 'disabled' : ''}>Voltar uma fase</button><button class="sr" data-tv="depois" ${n > S.far ? 'disabled' : ''}>Avançar uma fase</button></div>`; k.hidden = false; if (was) { const b = k.querySelector(`[data-tv="${was}"]`); (b && !b.disabled && !b.hidden ? b : k.querySelector('[data-tv="play"]')).focus({ preventScroll: true }); } return k.querySelector('.tv-kb').offsetHeight + 12;
+    <button class="sr" data-tv="antes" ${n < 2 ? 'disabled' : ''}>Voltar uma fase</button><button class="sr" data-tv="depois" ${n >= reach() ? 'disabled' : ''}>Avançar uma fase</button></div>`; k.hidden = false; if (was) { const b = k.querySelector(`[data-tv="${was}"]`); (b && !b.disabled && !b.hidden ? b : k.querySelector('[data-tv="play"]')).focus({ preventScroll: true }); } return k.querySelector('.tv-kb').offsetHeight + 12;
 }
 const PIN = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6.500V20l6-2.500 6 2.500 6-2.500V4l-6 2.500L9 4ZM9 4v13.500M15 6.500V20"/></svg>';
 let seenW = -1; // nome do tema e botão de voltar, conforme a parte do mapa que está na tela
@@ -854,13 +858,13 @@ function mapa(from) {
   vw++; run++; on = false; busy = true; untip(); hide(); g = null; goto_ = 0; ending = false; $('#s-trinca').classList.add('mapa'); $('#tvMap').hidden = true; $('#tvMn').hidden = false; if (from) S.at = from; const m = theMap(), h = card(); seenW = -1; m.open(S.at, h); amb(themeOf(S.at)); FX.clearRect(0, 0, 9999, 9999);
   if (!from && owed()) { prize(); return; }
   if (!from) { if (S.far && S.at % TURN && (S.walk || 0) < 3) setTimeout(() => { if (!on && !m.moving() && $('#tvV').hidden && K.cur() === 'trinca') tellUp('Toque no mapa para ela andar'); }, 900); m.say('hello'); setTimeout(() => { if (!on && !m.moving()) m.say('ok'); }, 2600); return; }
-  const me = run, was = fresh_; fresh_ = false; m.say('yay'); m.pop(from); beep('star', 1); if (from % TURN === 0 && owed()) { arrival(from); return; } setTimeout(() => { if (me !== run) return; if (K.cur() !== 'trinca') { S.at = from + 1; save(); return; } if (was) { m.pop(from + 1); beep('clue'); } if (!goto_) go(from + 1); }, was ? 1150 : 700);
+  const me = run, was = fresh_; fresh_ = false; m.say('yay'); m.pop(from); beep('star', 1); if (from % TURN === 0 && (owed() || owner())) { arrival(from); return; } setTimeout(() => { if (me !== run) return; if (K.cur() !== 'trinca') { S.at = from + 1; save(); return; } if (was) { m.pop(from + 1); beep('clue'); } if (!goto_) go(from + 1); }, was ? 1150 : 700);
 }
-function toMap() { if (S.game) S.at = S.game.n0; else if (n0) S.at = Math.min(n0, S.far + 1); save(); mapa(); }
+function toMap() { if (S.game) S.at = S.game.n0; else if (n0) S.at = Math.min(n0, reach()); save(); mapa(); }
 // Última fase da volta: ela caminha até o portal e ganha o prêmio; a volta seguinte começa num mapa novo
 let ending = false;
 async function arrival(n) {
-  const m = theMap(), me = run; ending = true; $('#tvK').hidden = $('#tvMn').hidden = true; await wait(1300); if (me !== run || !await m.walk(n + .82) || me !== run) return; m.say('win'); m.pop(n + .82); beep('win1'); buz('ganhou'); await wait(1500); if (me !== run || K.cur() !== 'trinca') return; prize();
+  const m = theMap(), me = run; ending = true; $('#tvK').hidden = $('#tvMn').hidden = true; await wait(1300); if (me !== run || !await m.walk(n + .82) || me !== run) return; m.say('win'); m.pop(n + .82); beep('win1'); buz('ganhou'); await wait(1500); if (me !== run || K.cur() !== 'trinca') return; prize(owner() ? Math.min(n / TURN, WEAR.length) : undefined);
 }
 // A Boneca caminha até a fase n
 async function go(n) {
@@ -868,7 +872,7 @@ async function go(n) {
 }
 // Toque no mapa: n = parada tocada (ou nenhuma); d = lado do toque, à frente (1) ou atrás (-1) da Boneca
 function tap(n, d = 0) {
-  if (on || ending || ghost || !$('#tvV').hidden) return; const me = at_(), top = S.far + 1; if (n == null) n = M.next(d, goto_); if (n < 1) { if (me > 1) n = 1; else { beep('back'); return; } }
+  if (on || ending || ghost || !$('#tvV').hidden) return; const me = at_(), top = reach(); if (n == null) n = M.next(d, goto_); if (n < 1) { if (me > 1) n = 1; else { beep('back'); return; } }
   if (n > top) { if (me < top) n = top; else { beep('back'); shake(40); M.say('ok'); nudge(); tellUp(`Vença a fase ${top} para seguir`); return; } }
   if (n === me) { if (M.moving()) return; M.say('yay'); beep('auau'); nudge(); M.look(n); return; } S.walk = (S.walk || 0) + 1; tellOff(); go(n);
 }

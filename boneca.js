@@ -22,7 +22,7 @@ const talk = a => { const [rx, ry, hr, br] = HANDS[Math.floor(a / 1.25) % HANDS.
 const done = a => { const c = a % 6; return { ...(c > .5 && c < 2.6 ? swing(a) : { hr: Math.sin(a * 1.5) * 4 }), lx: 50, ly: 206 + Math.sin(a * 2.4) * 6, tw: 1.3, wag: 10 }; };
 const ACT = {
   // Andando: um passo de cada pé (ft), braços trocados e corpo balançando
-  walk: a => { const w = Math.sin(a * 11); return { y: -Math.abs(w) * 9, ft: w, br: w * 4, hr: -w * 5, lx: 82 + w * 8, ly: 246 - w * 22, rx: 218 + w * 8, ry: 246 + w * 22, tw: 1.6, wag: 17 }; },
+  walk: a => { const w = Math.sin(a * 11); return { y: -Math.abs(w) * 9, ft: w, br: w * 4, hr: -w * 5, lx: 86 + w * 9, ly: 260 - w * 16, rx: 214 + w * 9, ry: 260 + w * 16, tw: 1.6, wag: 17 }; },
   win, talk, done, yay: a => (a < 1.96 ? hop(a) : done(a)),
   ok: a => { const c = a % 9; return c > 4 && c < 6 ? { hr: 13, hx: 4, el: 12, er: 16, tw: 1.2, wag: 9 } : c > 7.2 ? swing(a) : {}; },
   hello: a => (a % 5 < 2.4 ? swing(a) : {}), joy: hop, star: hop,
@@ -31,7 +31,7 @@ const ACT = {
   spin: a => { const w = Math.sin(a * 13); return { y: -Math.abs(w) * 7, hy: 4, hr: 4 + w * 2, br: w * 2, lx: 72 + w * 10, ly: 226 - w * 22, rx: 228 + w * 10, ry: 226 + w * 22, tw: 1.6, wag: 17 }; },
   party: a => { const w = Math.sin(a * 7.6), l = w > 0; return { y: -Math.abs(Math.cos(a * 7.6)) * 12, br: w * 7, hr: -w * 9, hx: w * 5, lx: l ? 44 : 62, ly: l ? 164 : 236, rx: l ? 238 : 256, ry: l ? 236 : 164, tw: 1.8, wag: 18 }; }
 };
-const STIFF = { hr: [120, 13], hy: [190, 15], hx: [120, 14], br: [130, 13], sq: [330, 15], el: [130, 8], er: [110, 7.5], lx: [150, 15], ly: [150, 15], rx: [150, 15], ry: [150, 15], gx: [200, 24], gy: [200, 24], tw: [60, 14], mo: [1500, 62], mw: [1100, 56] }, HOME = { hr: 0, hy: 0, hx: 0, br: 0, sq: 1, el: 0, er: 0, lx: 96, ly: 270, rx: 204, ry: 270, tw: 1 };
+const STIFF = { hr: [120, 13], hy: [190, 15], hx: [120, 14], br: [130, 13], sq: [330, 15], el: [130, 8], er: [110, 7.5], lx: [150, 15], ly: [150, 15], rx: [150, 15], ry: [150, 15], gx: [200, 24], gy: [200, 24], tw: [60, 14], mo: [1500, 62], mw: [1100, 56] }, HOME = { hr: 0, hy: 0, hx: 0, br: 0, sq: 1, el: 0, er: 0, lx: 94, ly: 273, rx: 206, ry: 273, tw: 1 };
 // bk = de costas
 const dance = (m, item = '', bk) => `<svg class="gi-dc" data-m="${m}" viewBox="-10 -16 324 357" aria-hidden="true">${bk ? DATA.costas(MOOD[m]) : DATA.boneca({ ...MOOD[m], shadow: true, mid: item && `<g class="bo-it">${item}</g>` })}</svg>`;
 function doll(svg) {

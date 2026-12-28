@@ -713,13 +713,13 @@ document.addEventListener('click', e => {
   case 'back': back(); break;
   case 'over': over(); break;
   case 'again': start(n0); break;
-  case 'play': if (S.game && S.game.n0 === S.at) resume(); else start(S.at); break;
+  case 'play': { const n = at_(); goto_ = 0; if (S.game && S.game.n0 === n) resume(); else start(n); break; } // andando, vale a fase que o cartão mostra
   case 'mapa': toMap(); break;
   case 'fecha': hide(); break;
   case 'antes': case 'depois': tap(at_() + (b.dataset.tv === 'depois' ? 1 : -1)); break;
   case 'aqui': M.look(S.at); break;
   case 'som': somNext(); break;
-  case 'menu': menu(); break;
+  case 'menu': tellOff(); menu(); break;
   case 'cards': cards(); break;
   case 'medals': medals(); break;
   case 'help': help(); break;
@@ -751,35 +751,37 @@ let M = null, goto_ = 0;
 const place_ = n => WORLDS[themeOf(n)].places[(n - 1) % LEG], star3 = n => [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < n ? 'on' : ''}" aria-hidden="true"><path d="M12 2.500l2.900 6.200 6.800.800-5 4.600 1.300 6.700L12 17.500l-6 3.300 1.300-6.700-5-4.600 6.800-.800Z"/></svg>`).join('');
 const goalOf = n => { const p = phase(n), f = fatN(n, themeOf(n)); return p.m === 'junte' ? `Junte ${p.need} peças` : p.m === 'pedido' ? `Junte ${p.need} de cada peça do pedido` : p.m === 'limpe' ? (f ? `Quebre ${p.need} placas de gordura` : `Solte ${p.need} peças presas`) : `Salve ${p.need} pacientes`; };
 function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', far: () => S.far, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen })); }
-function field() { $('#tvK').hidden = true; $('#s-trinca').classList.remove('mapa'); $('#tvMap').hidden = false; theMap().match(n0); amb(cw); }
+function field() { tellOff(); $('#tvK').hidden = true; $('#s-trinca').classList.remove('mapa'); $('#tvMap').hidden = false; $('#tvMn').hidden = true; theMap().match(n0); amb(cw); }
 const at_ = () => goto_ || S.at;
 // Cartão de baixo: a fase onde a Boneca está
 function card() {
   const n = at_(), k = $('#tvK'), w = themeOf(n), a = (n - 1) - (n - 1) % LEG + 1, tot_ = [0, 1, 2, 3, 4, 5].reduce((t, i) => t + (S.star[a + i] || 0), 0), cont = S.game && S.game.n0 === n;
   k.innerHTML = `<div class="tv-kt"><b>${WORLDS[w].name}</b><span aria-label="${tot_} de 18 estrelas">${star3(3).split('</svg>')[0]}</svg>${tot_}/18</span></div><button class="btn sm tv-aq" data-tv="aqui" hidden>Voltar para a Boneca</button>
-    <div class="tv-kb"><div class="tv-kn"><small>Fase ${n}</small><b>${place_(n)}</b><span>${goalOf(n)}</span>${S.star[n] ? `<i class="tv-s3" role="img" aria-label="${S.star[n]} de 3 estrelas">${star3(S.star[n])}</i>` : ''}</div>
-    <div class="tv-kc"><button class="tv-go" data-tv="antes" aria-label="Voltar uma fase" ${n < 2 ? 'disabled' : ''}>${ar(-1)}</button><button class="btn" data-tv="play">${cont ? 'Continuar' : S.star[n] ? 'Jogar de novo' : 'Jogar'}</button><button class="tv-go" data-tv="depois" aria-label="Avançar uma fase" ${n > S.far ? 'disabled' : ''}>${ar(1)}</button></div>
-    <button class="btn gh sm" data-tv="menu">Missões, medalhas e cartas</button></div>`; k.hidden = false; return k.querySelector('.tv-kb').offsetHeight;
+    <div class="tv-kb"><div class="tv-kn"><b><small>${n}</small>${place_(n)}</b><span>${S.star[n] ? `<i class="tv-s3" role="img" aria-label="${S.star[n]} de 3 estrelas">${star3(S.star[n])}</i>` : ''}${goalOf(n)}</span></div><button class="btn" data-tv="play">${cont ? 'Continuar' : 'Jogar'}</button>
+    <button class="sr" data-tv="antes" ${n < 2 ? 'disabled' : ''}>Voltar uma fase</button><button class="sr" data-tv="depois" ${n > S.far ? 'disabled' : ''}>Avançar uma fase</button></div>`; k.hidden = false; return k.querySelector('.tv-kb').offsetHeight + 12;
 }
-const ar = d => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d < 0 ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'}"/></svg>`;
 const PIN = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6.500V20l6-2.500 6 2.500 6-2.500V4l-6 2.500L9 4ZM9 4v13.500M15 6.500V20"/></svg>';
 let seenW = -1; // nome do tema e botão de voltar, conforme a parte do mapa que está na tela
 function seen(n, away) { const b = $('#tvK .tv-aq'); if (b && b.hidden === away) b.hidden = !away; const w = themeOf(n); if (w !== seenW) { seenW = w; amb(w); } }
 // Mostra o mapa. from = fase que a pessoa acabou de vencer: abre a próxima e a Boneca vai andando até ela
 function mapa(from) {
-  run++; on = false; busy = true; untip(); hide(); g = null; goto_ = 0; $('#s-trinca').classList.add('mapa'); $('#tvMap').hidden = true; if (from) S.at = from; const m = theMap(), h = card(); seenW = -1; m.open(S.at, h); amb(themeOf(S.at)); FX.clearRect(0, 0, 9999, 9999);
-  if (!from) { m.say('hello'); setTimeout(() => { if (!on && !m.moving()) m.say('ok'); }, 2600); return; }
-  const me = run, was = fresh_; fresh_ = false; m.say('yay'); m.pop(from); beep('star', 1); setTimeout(() => { if (me !== run) return; if (was) { m.pop(from + 1); beep('clue'); } go(from + 1); }, was ? 1150 : 700);
+  run++; on = false; busy = true; untip(); hide(); g = null; goto_ = 0; $('#s-trinca').classList.add('mapa'); $('#tvMap').hidden = true; $('#tvMn').hidden = false; if (from) S.at = from; const m = theMap(), h = card(); seenW = -1; m.open(S.at, h); amb(themeOf(S.at)); FX.clearRect(0, 0, 9999, 9999);
+  if (!from) { if (S.far && (S.walk || 0) < 3) setTimeout(() => { if (!on && !m.moving() && $('#tvV').hidden && K.cur() === 'trinca') tellUp('Toque no mapa para ela andar'); }, 900); m.say('hello'); setTimeout(() => { if (!on && !m.moving()) m.say('ok'); }, 2600); return; }
+  const me = run, was = fresh_; fresh_ = false; m.say('yay'); m.pop(from); beep('star', 1); setTimeout(() => { if (me !== run) return; if (was) { m.pop(from + 1); beep('clue'); } if (!goto_) go(from + 1); }, was ? 1150 : 700);
 }
 function toMap() { if (S.game) S.at = S.game.n0; else if (n0) S.at = Math.min(n0, S.far + 1); save(); mapa(); }
 // A Boneca caminha até a fase n
 async function go(n) {
-  const m = theMap(), far = Math.abs(n - S.at); goto_ = n; m.foot(card()); beep('swap'); if (!await m.walk(n) || on) return; S.at = n; goto_ = 0; save(); m.say(S.star[n] ? 'hello' : 'joy'); if (!S.star[n]) { beep('star', 2); shake(20); } else if (far) beep('win1'); setTimeout(() => { if (!on && !m.moving()) m.say('ok'); }, 2200);
+  const m = theMap(), me = run; goto_ = n; m.foot(card()); beep('swap'); if (!await m.walk(n) || on || me !== run) return; S.at = n; goto_ = 0; save(); m.say(S.star[n] ? 'hello' : 'joy'); if (!S.star[n]) { beep('star', 2); shake(20); } else beep('win1'); setTimeout(() => { if (!on && !m.moving()) m.say('ok'); }, 2200);
 }
-function tap(n) {
-  if (on || !$('#tvV').hidden) return; if (n < 1) return; if (n > S.far + 1) { beep('back'); shake(40); tellUp(`Vença a fase ${S.far + 1} para abrir`); return; }
-  if (n === at_()) { M.say('yay'); beep('auau'); const b = $('#tvK [data-tv="play"]'); b.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'none' }], { duration: 320 }); M.look(n); return; } go(n);
+// Toque no mapa: n = parada tocada (ou nenhuma); d = lado do toque, à frente (1) ou atrás (-1) da Boneca
+function tap(n, d = 0) {
+  if (on || !$('#tvV').hidden) return; const me = at_(), top = S.far + 1; if (n == null) n = M.next(d, goto_); if (n < 1) { if (me > 1) n = 1; else { beep('back'); return; } }
+  if (n > top) { if (me < top) n = top; else { beep('back'); shake(40); M.say('ok'); nudge(); tellUp(`Vença a fase ${top} para seguir`); return; } }
+  if (n === me) { if (M.moving()) return; M.say('yay'); beep('auau'); nudge(); M.look(n); return; } S.walk = (S.walk || 0) + 1; tellOff(); go(n);
 }
+const nudge = () => $('#tvK [data-tv="play"]').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 340 });
+const tellOff = () => { const o = $('#tvU'); if (o) o.classList.remove('on'); };
 let upT; function tellUp(t) { const o = $('#tvU') || $('#tvH').appendChild(Object.assign(document.createElement('div'), { id: 'tvU' })); o.setAttribute('role', 'status'); o.textContent = t; o.classList.add('on'); clearTimeout(upT); upT = setTimeout(() => o.classList.remove('on'), 2300); }
 
 // ---------- Botão de som: tudo ligado > sem música > tudo desligado ----------
@@ -790,18 +792,19 @@ function somNext() {
   const s = somShow(); try { localStorage.setItem('m_som', s === 1 ? '0' : '1'); localStorage.setItem('m_mus', s === 2 ? '0' : '1'); } catch { /* sem armazenamento */ } dispatchEvent(new Event('m-som')); somShow(); tellUp(s === 2 ? 'Música desligada. Toque de novo para desligar tudo' : s === 1 ? 'Todos os sons desligados' : 'Música e sons ligados'); amb(ambW); if (s !== 1) beep('swap');
 }
 // Música e som ambiente do tema (trinca-som0 a 3.mp3): entra e sai aos poucos, e repete sem emenda
-let ambW = -1, amN = null; const amB = {}, PRE = .25, BARS = [25.6, 20, 32 * 60 / 88, 24]; // PRE = sobra no começo do arquivo; BARS = duração de cada volta
+let ambW = -1, amN = null; const amB = {}, PRE = .25, BARS = [32, 64 * 60 / 108, 64 * 60 / 132, 30]; // PRE = sobra no começo do arquivo; BARS = duração de cada volta
 function amb(w) {
   if (w >= 0) ambW = w; const want_ = ambW >= 0 && somOn() && musOn() && K.cur() === 'trinca' && !document.hidden; if (amN && (!want_ || amN.w !== ambW)) { const q = amN; amN = null; try { q.g.gain.cancelScheduledValues(AC.currentTime); q.g.gain.setTargetAtTime(0, AC.currentTime, .35); q.s.stop(AC.currentTime + 1.8); } catch { /* já parou */ } }
   if (!want_) return; if (amN) { amN.g.gain.setTargetAtTime(on ? .30 : .55, AC.currentTime, .5); return; } if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   try { if (!AC) audio(new (window.AudioContext || window.webkitAudioContext)()); if (AC.state === 'suspended') AC.resume(); } catch { return; }
-  const k = ambW; if (!amB[k]) { amB[k] = (window.TV_SOM ? window.TV_SOM(k) : fetch(`trinca-som${k}.mp3`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })).then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no))); amB[k].catch(() => { setTimeout(() => { delete amB[k]; }, 5000); }); }
+  const k = ambW; if (!amB[k]) { for (const o in amB) delete amB[o]; // guarda uma música por vez, para poupar memória
+    amB[k] = (window.TV_SOM ? window.TV_SOM(k) : fetch(`trinca-som${k}.mp3`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })).then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no))); amB[k].catch(() => { setTimeout(() => { delete amB[k]; }, 5000); }); }
   amB[k].then(b => { if (amN || ambW !== k || !somOn() || !musOn() || K.cur() !== 'trinca' || document.hidden) return; const s = AC.createBufferSource(), v = AC.createGain(); s.buffer = b; s.loop = true; s.loopStart = PRE; s.loopEnd = PRE + BARS[k]; v.gain.value = 0; v.gain.setTargetAtTime(on ? .30 : .55, AC.currentTime, .7); s.connect(v).connect(AC.destination); s.start(0, PRE); amN = { w: k, s, g: v }; }).catch(() => { /* sem música */ });
 }
 document.addEventListener('visibilitychange', () => { if (B) amb(-1); }); addEventListener('pointerup', () => { if (B && K.cur() === 'trinca' && !amN) setTimeout(() => amb(-1), 30); });
 
 function home() {
-  if (!B) build(); if (!S) load(); somShow(); $('#tvMap').innerHTML = PIN;
+  if (!B) build(); if (!S) load(); somShow(); $('#tvMap').innerHTML = PIN; $('#tvMn').innerHTML = ic('trophy', 22);
   if (F && F.off) { F.off = false; requestAnimationFrame(festa); }
   if (on) { fit(); wake(); theMap().match(n0); amb(cw); if (!busy) tips(); } else if (!M || $('#tvK').hidden || !$('#s-trinca').classList.contains('mapa')) { if ($('#tvV').hidden || !n0) { newDay(); save(); mapa(); } } else { M.open(S.at, card()); amb(themeOf(S.at)); }
 }

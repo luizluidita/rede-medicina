@@ -13,12 +13,13 @@ const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = w;
 // ---------- Tela ----------
 K.root.innerHTML = '<canvas class="tm-g" aria-hidden="true"></canvas><canvas class="tm-o" aria-hidden="true"></canvas><div class="tm-b" aria-hidden="true"></div>';
 let GC = $('.tm-g'), gl = null, prog, U_ = {}, tex = {}, flat = null; const OC = $('.tm-o'), O = OC.getContext('2d'), DOG = $('.tm-b');
-let W = 0, H = 0, Z = 1, vh = 0, mid = 0, foot = 0, dpr = 1, y0 = 0; // Z = zoom da tela; vh = altura em passos; y0 e mid = onde a Boneca fica na tela
+let W = 0, H = 0, Z = 1, vh = 0, mid = 0, foot = 0, dpr = 1, y0 = 0, base = 0, slip = 0, free = false; // free = a pessoa arrastou o mapa no meio da caminhada; slip = ajuste de altura que ainda falta deslizar
+// Z = zoom da tela; vh = altura em passos; y0 e mid = onde a Boneca fica na tela
 let on = false, mode = 'mapa', raf = 0, last = 0, tm = 0, pos = 130, cam = 130, goal = null, trip = null, parts = [], arrive = {}, still = 0, need = true;
 const mine = () => K.far() + 1; // fase da vez
 function size() {
   const w = K.root.clientWidth, h = K.root.clientHeight; if (!w || !h) return; const d = Math.min(2, devicePixelRatio || 1); if (w !== W || h !== H || d !== dpr) { W = w; H = h; dpr = d; for (const c of [GC, OC]) { c.width = Math.round(w * d); c.height = Math.round(h * d); } }
-  const wide = W > H * 1.2; Z = wide ? clamp(H / 560, .55, 1.35) : clamp(W / 390, .8, 1.35); vh = H / Z; mid = (wide && mode !== 'jogo' ? .27 : .5) * W / Z; y0 = mode === 'jogo' ? vh * .60 : wide ? vh * .84 : (H - foot) / Z * .80; need = true; // deitado, o cartão fica do lado direito
+  const wide = W > H * 1.2; Z = wide ? clamp(H / 560, .55, 1.35) : clamp(W / 390, .8, 1.35); vh = H / Z; mid = (wide && mode !== 'jogo' ? .27 : .5) * W / Z; base = mode === 'jogo' ? vh * .60 : wide ? vh * .84 : (H - foot) / Z * .70; y0 = base + slip; need = true; // deitado, o cartão fica do lado direito
 }
 const s_ = u => F / Math.max(260, F + u - cam), camX = () => path(cam) * .55, yOf = s => y0 - HT + HT * s;
 const P = (u, x) => { const s = s_(u); return { s, x: mid + (x - camX()) * s, y: yOf(s) }; };
@@ -110,7 +111,8 @@ function mark(n) {
 function title(r) { const u = r * LEN + 52, p = P(u, path(u)), s = p.s; if (p.y > vh + 40) return; O.save(); O.translate(p.x, p.y); O.scale(s, s * s * TILT); O.font = `700 46px ${K.font()}`; O.textAlign = 'center'; O.textBaseline = 'middle'; O.lineJoin = 'round'; O.lineWidth = 11; O.strokeStyle = 'rgba(30,6,44,.72)'; const t = K.themes[r % 4]; O.strokeText(t, 0, 0); O.fillStyle = '#fff'; O.fillText(t, 0, 0); O.restore(); }
 function over() {
   O.setTransform(dpr * Z, 0, 0, dpr * Z, 0, 0); O.clearRect(0, 0, W / Z, vh); const lo = Math.max(1, Math.floor((uAt(vh + 150) - 130) / GAP) + 1), hi = Math.floor((uAt(0) - 130) / GAP) + 1;
-  for (let n = hi; n >= lo; n--) { const u = at(n), a = mode === 'jogo' ? 1 : clamp((yOf(s_(u)) - 84) / 60, 0, 1); if (!a) continue; O.globalAlpha = a; mark(n); if (mode === 'jogo') continue; if (spot(n) === 0) { node(n); title(Math.floor((n - 1) / LEG)); } else node(n); } O.globalAlpha = 1;
+  for (let n = hi; n >= lo; n--) { const u = at(n), a = mode === 'jogo' ? 1 : clamp((yOf(s_(u)) - 66 / Z) / 60, 0, 1); if (!a) continue; O.globalAlpha = a; mark(n); if (mode === 'jogo') continue; node(n); }
+  if (mode !== 'jogo') for (let n = hi; n >= lo; n--) if (spot(n) === 0) { O.globalAlpha = clamp((yOf(s_(at(n) - 78)) - 66 / Z) / 60, 0, 1); title(Math.floor((n - 1) / LEG)); } O.globalAlpha = 1; // por cima dos órgãos, para ler inteiro
   parts = parts.filter(p => tm < p.t0 + p.d); for (const p of parts) { const q = (tm - p.t0) / p.d; if (q < 0) continue; const g = P(p.u, p.x), s = g.s, X = g.x + p.vx * q * s, Y = g.y - (p.h + p.vy * q - p.g * q * q) * s; O.globalAlpha = p.k === 'ring' ? 1 - q : Math.min(1, (1 - q) * 2); if (p.k === 'star') star5(O, X, Y, p.r * s, p.c); else if (p.k === 'ring') { O.strokeStyle = p.c; O.lineWidth = 7 * s * (1 - q); O.beginPath(); O.ellipse(X, Y, p.r * s * q, p.r * s * s * TILT * q, 0, 0, 7); O.stroke(); } else { O.fillStyle = p.c; O.beginPath(); O.arc(X, Y, p.r * s * (p.k === 'dust' ? .5 + q : 1), 0, 7); O.fill(); } } O.globalAlpha = 1;
 }
 const spark = (o, d = 0) => { if (!calm()) parts.push({ t0: tm + d, u: pos, x: path(pos), vx: 0, vy: 0, g: 0, h: 0, r: 5, d: .5, c: '#fff', k: 'dot', ...o }); };
@@ -121,24 +123,27 @@ function burst(n, u = at(n), x = path(u), h = 10) { for (let i = 0; i < 26; i++)
 let dolls = null, back = false, turn = 0, lean = 0;
 function dress() { if (dolls) return; DOG.innerHTML = D.dance('hello') + D.dance('walk', '', true); dolls = [...DOG.children].map(e => D.doll(e)); dolls[1].svg.style.display = 'none'; }
 const say = m => { dress(); dolls[0].go(m); };
-function face(b) { if (b !== back && turn <= 0) turn = 1; }
+let side_ = false; // para que lado ela deve ficar
+function face(b) { side_ = b; if (b !== back && turn <= 0) turn = 1; }
 function dog(dt, sp) {
-  dress(); if (turn > 0) { const q = turn; turn = Math.max(0, turn - dt * (calm() ? 99 : 5.5)); if (q > .5 && turn <= .5) { back = !back; dolls[0].svg.style.display = back ? 'none' : ''; dolls[1].svg.style.display = back ? '' : 'none'; } }
-  const p = P(pos, path(pos)), s = p.s * Z, d = dolls[back ? 1 : 0], sl = (path(pos + 6) - path(pos - 6)) / 12, to = sp ? clamp(sl * (back ? 13 : -13), -9, 9) : 0; lean += (to - lean) * Math.min(1, dt * 8); d.step(sp ? dt * clamp(sp / 235, .6, 1.9) : dt);
+  dress(); if (turn > 0) { const q = turn; turn = Math.max(0, turn - dt * (calm() ? 99 : 5.5)); if (q > .5 && turn <= .5 && back !== side_) { back = side_; dolls[0].svg.style.display = back ? 'none' : ''; dolls[1].svg.style.display = back ? '' : 'none'; } }
+  else if (back !== side_) turn = 1; const p = P(pos, path(pos)), s = p.s * Z, d = dolls[back ? 1 : 0], sl = (path(pos + 6) - path(pos - 6)) / 12, to = sp ? clamp(sl * (back ? 13 : -13), -9, 9) : 0; lean += (to - lean) * Math.min(1, dt * 8); d.step(sp ? dt * clamp(sp / 235, .6, 1.9) : dt);
   const f = Math.max(.06, Math.abs(1 - 2 * turn)); DOG.style.transform = `translate(${(p.x * Z).toFixed(1)}px,${((p.y - 3 * p.s) * Z).toFixed(1)}px) scale(${(s * f).toFixed(4)},${s.toFixed(4)}) rotate(${lean.toFixed(1)}deg)`; DOG.style.visibility = p.y < -10 || p.s < .5 ? 'hidden' : '';
 }
 
 // ---------- Caminhada ----------
-// Vai da parada atual até a fase n, para a frente ou para trás. Devolve true se chegou (false = outra caminhada tomou o lugar)
+// Vai da parada atual até a fase n, para a frente ou para trás. Um toque no meio do caminho só muda o destino, sem parar.
+// Devolve true se chegou (false = outro toque tomou o lugar)
+let v = 0;
 function walk(n) {
-  if (trip) trip.ok(false); const to = at(n), a = pos, len = Math.abs(to - a); goal = null; if (len < 1) { trip = null; return Promise.resolve(true); } if (calm()) { pos = cam = to; need = true; wake(); return Promise.resolve(true); }
-  face(to > a); if (to < a) say('walk'); else dolls && dolls[1].go('walk'); const d = clamp(len / 235 + .35, 1.1, 4.4); return new Promise(ok => { trip = { a, to, t: 0, d, ok, st: 0, w: .22 }; wake(); });
+  const old = trip, to = at(n); trip = null; if (old) old.ok(false); goal = null; free = !!(drag && drag.mv); if (Math.abs(to - pos) < 1 && Math.abs(v) < 5) { face(false); if (!free) goal = to; wake(); return Promise.resolve(true); } if (calm()) { pos = cam = to; v = 0; need = true; wake(); return Promise.resolve(true); }
+  const b = to > pos; if (b !== back || !old) { face(b); if (b) dolls && dolls[1].go('walk'); else say('walk'); } return new Promise(ok => { trip = { to, ok }; wake(); });
 }
+let foot_ = 0, trail = 0;
 function stride(dt) {
-  if (!trip) return 0; const q = trip; if (q.w > 0) { q.w -= dt; return 0; } q.t = Math.min(1, q.t + dt / q.d); const e = q.t < .12 ? q.t * q.t / .24 : q.t > .88 ? .88 - (1 - q.t) ** 2 / .24 : q.t - .06, k = e / .88, was = pos; // sai e chega devagar
-  pos = q.a + (q.to - q.a) * (q.t >= 1 ? 1 : k); const sp = Math.abs(pos - was) / Math.max(dt, .001);
-  const f = Math.floor(Math.abs(pos - q.a) / 34); if (f !== q.st) { q.st = f; K.step(world(Math.max(1, Math.round((pos - 130) / GAP) + 1)), f); for (let i = 0; i < 3; i++) spark({ x: path(pos) + (f % 2 ? 13 : -13), vx: (Math.random() - .5) * 34, vy: 10 + Math.random() * 14, g: 8, r: 4 + Math.random() * 3, k: 'dust', d: .45, c: TINT[Math.floor(Math.max(0, pos) / LEN) % 4] }); }
-  if (q.t >= 1) { trip = null; if (back) face(false); q.ok(true); } return sp;
+  if (!trip) return 0; const q = trip, d = q.to - pos, l = Math.abs(d), dir = Math.sign(d), max = 235 + Math.max(0, l - 300) * .55, want = turn > .5 ? 0 : dir * Math.min(max, Math.sqrt(2 * 520 * l) + 12); v += clamp(want - v, -1100 * dt, 1100 * dt); const was = pos; pos += v * dt;
+  trail += Math.abs(pos - was); if (trail > 67) { trail -= 67; foot_++; K.step(world(Math.max(1, Math.round((pos - 130) / GAP) + 1)), foot_); for (let i = 0; i < 3; i++) spark({ x: path(pos) + (foot_ % 2 ? 13 : -13), vx: (Math.random() - .5) * 34, vy: 10 + Math.random() * 14, g: 8, r: 4 + Math.random() * 3, k: 'dust', d: .45, c: TINT[Math.floor(Math.max(0, pos) / LEN) % 4] }); }
+  if ((q.to - pos) * dir <= .6 && dir * v > 0) { pos = q.to; const sp = Math.abs(v); v = 0; trip = null; if (back) face(false); if (!free) goal = q.to; spark({ k: 'ring', r: 70, d: .4, c: '#fff' }); q.ok(true); return sp * .5; } return Math.abs(v);
 }
 
 // ---------- Relógio ----------
@@ -146,26 +151,31 @@ const wake = () => { if (!raf && on) { last = 0; raf = requestAnimationFrame(fra
 function frame(now) {
   raf = 0; if (!on || !K.cur()) return; if (!W || K.root.clientHeight !== H || K.root.clientWidth !== W) size(); if (!W) return;
   if (mode === 'jogo') { if (need || cam !== goal) { const dt = last ? Math.min(.04, (now - last) / 1000) : .016; last = now; tm += dt; cam += (goal - cam) * Math.min(1, dt * 5); if (Math.abs(goal - cam) < .5 || calm()) cam = goal; need = false; ground(); over(); if (cam !== goal) raf = requestAnimationFrame(frame); } return; } // na partida o fundo fica parado, para poupar a bateria
-  const act = trip || drag || Math.abs(vel) > 4 || goal != null || parts.length || turn > 0; if (!act && last && now - last < 30) { raf = requestAnimationFrame(frame); return; } // parado, desenha pela metade
-  const dt = last ? Math.min(.05, (now - last) / 1000) : .016; last = now; tm += dt; const sp = stride(dt);
-  if (trip || sp) { cam += (pos - cam) * Math.min(1, dt * 7); vel = 0; } else if (goal != null) { cam += (goal - cam) * Math.min(1, dt * 6); if (Math.abs(goal - cam) < 1) { cam = goal; goal = null; } } else if (!drag && Math.abs(vel) > 4) { cam += vel * dt; vel *= Math.exp(-dt * 3.2); }
-  cam = clamp(cam, 90, top()); ground(); over(); dog(dt, sp); K.seen(Math.max(1, Math.round((cam - 130) / GAP) + 1), Math.abs(cam - pos) > 320); if (!calm() || act || need) { need = false; raf = requestAnimationFrame(frame); }
+  const act = trip || drag || Math.abs(vel) > 4 || goal != null || parts.length || turn > 0 || slip; if (!act && last && now - last < 30) { raf = requestAnimationFrame(frame); return; } // parado, desenha pela metade
+  const dt = last ? Math.min(.05, (now - last) / 1000) : .016; last = now; tm += dt; const sp = stride(dt); if (slip) { slip *= Math.exp(-dt * 9); if (Math.abs(slip) < .4) slip = 0; y0 = base + slip; need = true; }
+  if ((trip || sp) && !free && !(drag && drag.mv)) { cam += (pos - cam) * Math.min(1, dt * 7); vel = 0; } else if (goal != null && !(drag && drag.mv)) { cam += (goal - cam) * Math.min(1, dt * 6); if (Math.abs(goal - cam) < 1) { cam = goal; goal = null; } } else if (!drag && Math.abs(vel) > 4) { cam += vel * dt; vel *= Math.exp(-dt * 3.2); }
+  cam = clamp(cam, 90, top()); ground(); over(); dog(dt, sp); K.seen(Math.max(1, Math.round((cam - 130) / GAP) + 1), Math.abs(cam - pos) > 320 || P(pos, 0).y * Z > (W > H * 1.2 ? H : H - foot) + 12); if (!calm() || act || need) { need = false; raf = requestAnimationFrame(frame); }
 }
 const top = () => at(mine()) + 620; // dá para espiar um pouco à frente
 
 // ---------- Toque ----------
 let drag = null, vel = 0; const E = K.root;
 E.addEventListener('pointerdown', e => { if (mode !== 'mapa') return; drag = { y: e.clientY, x: e.clientX, cam, t: performance.now(), ly: e.clientY, mv: false }; vel = 0; goal = null; wake(); });
-addEventListener('pointermove', e => { if (!drag) return; const dy = e.clientY - drag.y; if (!drag.mv && Math.hypot(dy, e.clientX - drag.x) < 8) return; drag.mv = true; if (trip) return; const n = performance.now(), k = 1.25 / Z; vel = vel * .6 + (e.clientY - drag.ly) * k / Math.max(.008, (n - drag.t) / 1000) * .4; drag.t = n; drag.ly = e.clientY; cam = drag.cam + dy * k; wake(); });
+addEventListener('pointermove', e => { if (!drag) return; if (!drag.mv) { if (Math.hypot(e.clientY - drag.y, e.clientX - drag.x) < 8) return; drag.mv = true; drag.cam = cam; drag.y = drag.ly = e.clientY; if (trip) free = true; } const dy = e.clientY - drag.y; const n = performance.now(), k = 1.25 / Z; vel = vel * .6 + (e.clientY - drag.ly) * k / Math.max(.008, (n - drag.t) / 1000) * .4; drag.t = n; drag.ly = e.clientY; cam = drag.cam + dy * k; wake(); });
 addEventListener('pointerup', e => {
-  if (!drag) return; const d = drag; drag = null; if (d.mv) { if (performance.now() - d.t > 90) vel = 0; vel = clamp(vel, -2600, 2600); return; } const r = E.getBoundingClientRect(), x = (e.clientX - r.left) / Z, y = (e.clientY - r.top) / Z; let b = null, bd = 1e9;
-  for (let n = Math.max(1, Math.floor((cam - 130) / GAP) - 1); n < (cam - 130) / GAP + 6; n++) { const u = at(n), a = P(u, path(u)), m = P(u + 34, path(u + 34) + side(n) * 134); for (const [q, z] of [[Math.hypot(x - a.x, (y - a.y) * 1.1), Math.max(30, 44 * a.s)], [Math.hypot(x - m.x, y - m.y + 66 * m.s), 66 * m.s]]) if (q < z && q / z < bd) { bd = q / z; b = n; } } if (b) K.tap(b);
+  if (!drag) return; const d = drag; drag = null; if (d.mv) { if (performance.now() - d.t > 90) vel = 0; vel = clamp(vel, -2600, 2600); return; } const r = E.getBoundingClientRect(), x = (e.clientX - r.left) / Z, y = (e.clientY - r.top) / Z, me = P(pos, path(pos)), u = uAt(y); let b = null, bd = 1e9;
+  spark({ u, x: camX() + (x - mid) / s_(u), k: 'ring', r: 46, d: .45, c: '#fff' }); if (!trip && Math.abs(x - me.x) < 46 * me.s && y > me.y - 118 * me.s && y < me.y + 34 * me.s) { K.tap(api.at()); return; }
+  for (let n = Math.max(1, Math.floor((cam - 130) / GAP) - 1); n < (cam - 130) / GAP + 6; n++) { const u = at(n), a = P(u, path(u)), m = P(u + 34, path(u + 34) + side(n) * 134); for (const [q, z] of [[Math.hypot(x - a.x, (y - a.y) * 1.1), Math.max(30, 44 * a.s)], [Math.hypot(x - m.x, y - m.y + 66 * m.s), 66 * m.s]].slice(0, !trip && n === api.at() ? 1 : 2)) if (q < z && q / z < bd) { bd = q / z; b = n; } } // o órgão de onde ela está fica à frente dela: tocar nele avança
+  K.tap(b, y < me.y ? 1 : -1); // fora de uma parada: à frente dela avança uma fase, atrás volta uma
 });
 addEventListener('pointercancel', () => { drag = null; }); new ResizeObserver(() => { size(); wake(); }).observe(E);
 
-return { LEG, world, spot, walk, burst, say, wake,
-  open(n, h) { on = true; mode = 'mapa'; foot = h; E.dataset.m = 'mapa'; if (trip) trip.ok(false); trip = null; vel = 0; goal = null; pos = cam = at(n); size(); dress(); if (back) { back = false; dolls[0].svg.style.display = ''; dolls[1].svg.style.display = 'none'; } turn = 0; load(`trinca-marcos${world(n + 1)}.webp`); wake(); },
+const api = { LEG, world, spot, walk, burst, say, wake,
+  open(n, h) { on = true; mode = 'mapa'; foot = h; E.dataset.m = 'mapa'; if (trip) trip.ok(false); trip = null; vel = v = 0; goal = null; pos = cam = at(n); side_ = free = false; slip = 0; size(); dress(); if (back) { back = false; dolls[0].svg.style.display = ''; dolls[1].svg.style.display = 'none'; } turn = 0; load(`trinca-marcos${world(n + 1)}.webp`); wake(); },
   // Fundo da partida: o mesmo lugar do mapa, visto de perto
-  match(n) { if (trip) trip.ok(false); trip = null; mode = 'jogo'; on = true; E.dataset.m = 'jogo'; goal = at(n) - 20; if (Math.abs(cam - goal) > 900) cam = goal - 260; size(); wake(); },
-  pop(n) { arrive[n] = tm; burst(n); }, look(n) { goal = at(n); wake(); }, foot(h) { if (h !== foot) { foot = h; size(); wake(); } }, stop() { on = false; drag = null; }, moving: () => !!trip, at: () => Math.round((pos - 130) / GAP) + 1, st: () => ({ pos, cam, back, gl: !!gl }) };
+  match(n) { if (trip) trip.ok(false); trip = null; v = slip = 0; mode = 'jogo'; on = true; E.dataset.m = 'jogo'; goal = at(n) - 20; if (Math.abs(cam - goal) > 900) cam = goal - 260; size(); wake(); },
+  pop(n) { arrive[n] = tm; burst(n); }, look(n) { free = false; goal = at(n); wake(); }, foot(h) { if (h !== foot) { const o = y0; foot = h; slip = 0; size(); slip = calm() ? 0 : o - base; y0 = base + slip; wake(); } }, stop() { on = false; drag = null; }, moving: () => !!trip,
+  // Parada seguinte para o lado d; andando, conta do destino (mesmo lado) ou de onde ela está (meia-volta)
+  next(d, to) { const q = (pos - 130) / GAP + 1, r = Math.round(q), same = to && Math.sign(to - q) === d; return same ? to + d : Math.abs(q - r) < .04 ? r + d : d > 0 ? Math.ceil(q) : Math.floor(q); }, at: () => Math.round((pos - 130) / GAP) + 1, st: () => ({ pos, cam, back, v, gl: !!gl, at: P(pos, path(pos)), Z }) };
+return api;
 };

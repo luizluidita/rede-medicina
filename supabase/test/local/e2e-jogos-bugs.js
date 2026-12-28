@@ -4,7 +4,7 @@
 const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { chromium } = require('playwright');
 const URL = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[2] || '/tmp/shots-jogos-bugs', errors = [];
 const HOOK = {
-  trinca: ['return { entry, home, stop,', 'window.TV = { st: () => ({ busy, left, n0, pts, got, best: S.best, game: S.game, t: g && g.map(q => [q.p ? 0 : q.t, q.s, q.l || 0, q.p ? 1 : 0, q.b || 0].join()), size }), set: o => { if (o.pts) pts = o.pts; if (o.left != null) left = o.left; hud(); }, jump: n => { S.far = Math.max(S.far, n - 1); start(n); }, move: () => { const m = moves(g)[0]; play(m[0], m[1]); }, ask, won }; return { entry, home, stop,'],
+  trinca: ['return { entry, home, stop,', 'window.TV = { st: () => ({ busy, left, n0, pts, got, best: S.best, game: S.game, t: g && g.map(q => [q.p ? 0 : q.t, q.s, q.l || 0, q.p ? 1 : 0, q.b || 0].join()), size }), set: o => { if (o.pts) pts = o.pts; if (o.left != null) left = o.left; hud(); }, jump: n => { S.far = Math.max(S.far, n - 1); start(n); }, move: () => { for (const q of g) { q.s = 0; q.b = 0; } const m = moves(g)[0]; play(m[0], m[1]); }, ask, won }; return { entry, home, stop,'],
   giro: ['return { entry, home, stop, chat,', "window.GI = { S: () => S, st: () => ({ state, Tl, got, reels: reels.map(r => r.p) }), win: () => { got = L.need; won(); }, pick: () => { let d; do d = deal(L, target, 'luck'); while (d.mv !== 1); cs = d.cs; mv = 1; reels = cs.map(rest); used = [false, false, false]; T0 = Tl = 9000; sec = 9; state = 'pick'; hud(); run(); }, late: () => { Tl = 300; } }; return { entry, home, stop, chat,"]
 };
 async function enter(b, email) {

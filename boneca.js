@@ -20,11 +20,9 @@ const win = a => {
 const HANDS = [[250, 204, 5, 0], [238, 156, -6, -4], [184, 262, 4, 2], [256, 186, 8, 3], [214, 232, -5, 0], [244, 150, 6, -3]];
 const talk = a => { const [rx, ry, hr, br] = HANDS[Math.floor(a / 1.25) % HANDS.length], up = Math.floor(a / 1.25) % 3 === 1, w = Math.sin(a * 8.4); return { rx: rx + w * 5, ry: ry - Math.abs(w) * 9, lx: 46 + w * 2, ly: (up ? 172 : 214) + Math.sin(a * 3.1) * 5, hr: hr + Math.sin(a * 4.2) * 2, hx: br, br: br * .8 + Math.sin(a * 2.1) * 1.4, el: up ? 9 : 0, er: up ? -9 : 0, tw: 1.3, wag: 11 }; };
 const done = a => { const c = a % 6; return { ...(c > .5 && c < 2.6 ? swing(a) : { hr: Math.sin(a * 1.5) * 4 }), lx: 50, ly: 206 + Math.sin(a * 2.4) * 6, tw: 1.3, wag: 10 }; };
-const VAR = { A: [{}, w => ({ lx: 103 + w * 9, ly: 262 - w * 13, rx: 197 + w * 9, ry: 262 + w * 13 })], B: [{ lx: 131, ly: 264, rx: 169, ry: 264, ln: 74 }, w => ({ lx: 103 + w * 9, ly: 262 - w * 13, rx: 197 + w * 9, ry: 262 + w * 13 })], C: [{ lx: 99, ly: 258, rx: 201, ry: 258, ln: 104 }, w => ({ lx: 106 + w * 12, ly: 252 - w * 14, rx: 194 + w * 12, ry: 252 + w * 14, ln: 84 })] };
-const PASSO = w => VAR[window.BO_VAR || 'A'][1](w);
 const ACT = {
   // Andando: um passo de cada pé (ft), braços trocados e corpo balançando
-  walk: a => { const w = Math.sin(a * 11); return { y: -Math.abs(w) * 9, ft: w, br: w * 4, hr: -w * 5, ...PASSO(w), tw: 1.6, wag: 17 }; },
+  walk: a => { const w = Math.sin(a * 11); return { y: -Math.abs(w) * 9, ft: w, br: w * 4, hr: -w * 5, lx: 103 + w * 9, ly: 262 - w * 13, rx: 197 + w * 9, ry: 262 + w * 13, tw: 1.6, wag: 17 }; },
   win, talk, done, yay: a => (a < 1.96 ? hop(a) : done(a)),
   ok: a => { const c = a % 9; return c > 4 && c < 6 ? { hr: 13, hx: 4, el: 12, er: 16, tw: 1.2, wag: 9 } : c > 7.2 ? swing(a) : {}; },
   hello: a => (a % 5 < 2.4 ? swing(a) : {}), joy: hop, star: hop,
@@ -43,7 +41,7 @@ function doll(svg, w = {}) {
   let m = svg.dataset.m, t0 = 0, now = Math.random() * 3, nb = now + 1.5, look = 0, tail = 0, py = 0, y = 0, fl = 0, ft = 0, m1, m2, bl, ld, gl, tr;
   const refs = () => { bl = all('bl'); ld = all('ld'); gl = all('gl'); tr = one('tr'); m1 = one('m1'); m2 = one('m2'); }; refs(); t0 = now;
   function tick(dt) {
-    now += dt; const a = now - t0, T = { ...HOME, ...VAR[window.BO_VAR || 'A'][0], hr: Math.sin(now * .9) * 2.2, hx: Math.sin(now * .9) * 1.5, y: 0, wag: 7, ...ACT[m](a) }; y = T.y; fl = T.fl || 0; ft = T.ft || 0; if (T.sq !== 1) P.sq.x += (T.sq - P.sq.x) * Math.min(1, dt * 26);
+    now += dt; const a = now - t0, T = { ...HOME, hr: Math.sin(now * .9) * 2.2, hx: Math.sin(now * .9) * 1.5, y: 0, wag: 7, ...ACT[m](a) }; y = T.y; fl = T.fl || 0; ft = T.ft || 0; if (T.sq !== 1) P.sq.x += (T.sq - P.sq.x) * Math.min(1, dt * 26);
     for (const k in HOME) P[k].t = T[k];
     if (now > look) { look = now + 1.2 + Math.random() * 1.6; const f = Math.random() < .45; P.gx.t = f ? 0 : (Math.random() - .5) * 9; P.gy.t = f ? 0 : (Math.random() - .5) * 5; } if (m === 'spin') { P.gx.t = 5; P.gy.t = 9; }
     const kick = clamp((y - py) / Math.max(dt, .001) * 1.1 + P.hy.v * 2.2, -900, 900) * .85; py = y; P.el.v += (kick - P.hr.v * 5) * dt * 2.2; P.er.v += (-kick - P.hr.v * 5) * dt * 2.2;

@@ -35,6 +35,12 @@ function stage(n, smart) {
   }
   return 0;
 }
+test('resposta certa resolve metade do que falta, e vence quando falta 1', () => {
+  const c = s => ({ got: 0, saved: 0, tally: Array(6).fill(0), want: [0, 1], ...s }), J = { m: 'junte', need: 100 }, P = { m: 'pedido', need: 15 };
+  assert.strictEqual(T.cure([], J, c({ got: 41 })).got, 71); assert.strictEqual(T.cure([], J, c({ got: 99 })).got, 100); assert.deepStrictEqual(T.cure([], P, c({ tally: [4, 20, 1, 0, 0, 0] })).tally, [10, 20, 1, 0, 0, 0]);
+  for (const n of [3, 7, 15, 4, 12]) { const L = T.phase(n), g = T.deal(n, T.themeOf(n)), at = T.cure(g, L, c()).at; assert.strictEqual(new Set(at).size, Math.ceil(L.need / 2)); assert.ok(at.every(i => (L.m === 'limpe' ? g[i].x === 2 || g[i].l : g[i].p))); }
+  for (const w of [0, 1, 2, 3]) for (let n = 4; n < 41; n += 4) assert.ok(!T.exits(T.deal(n, w)).length, 'nenhum paciente começa já na saída');
+});
 test('dificuldade: começo fácil, depois aperta, e jogar bem ajuda', () => {
   const pc = (n, s) => { let v = 0; for (let i = 0; i < 40; i++) v += stage(n, s); return v / 40; }, a = [1, 2, 3, 4, 7, 10, 13, 16].map(n => [n, pc(n, 0), pc(n, 1)]);
   console.log('fase, chance ao acaso, chance do esperto: ' + a.map(x => x.join(' ')).join(' | ')); assert.ok(a[0][1] > .9 && a[1][2] > .8 && a[2][2] > .8); assert.ok(a.reduce((t, x) => t + x[2] - x[1], 0) > .8); assert.ok(a[7][2] < .9);

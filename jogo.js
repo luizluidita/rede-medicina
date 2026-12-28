@@ -6,7 +6,7 @@ window.M_JOGO = K => {
 const { $, esc, fmt, ic, av, api, go, back, sheet, close, toast, fail, skel, empty, errH } = K;
 const num = n => String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const first = n => { const l = String(n || '').trim().split(/\s+/); return /^(dra?|profa?)\.?$/i.test(l[0]) && l[1] ? l[0] + ' ' + l[1] : l[0]; };
-const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const MQ = matchMedia('(prefers-reduced-motion:reduce)'), calm = () => MQ.matches;
 const nb = s => esc(s).replace(/-(?=\p{L}{1,2}(?!\p{L}))/gu, '\u2060-\u2060'); // "anti-D" não quebra no hífen
 const wait = ms => new Promise(r => setTimeout(r, ms));
 

@@ -104,3 +104,9 @@
 /* Letra do jogo: trocar aqui e no link em giro.js */
 #s-giro,#giE{--gf:Fredoka,Inter,system-ui,sans-serif}
 #s-giro h2,#s-giro h3,#s-giro .btn,#giE h2,#giE h3,.gi-sy,.gi-go,.gi-hp,.gi-hud>small,.gi-br b,.gi-cd b{font-family:var(--gf);letter-spacing:.005em}.gi-tm b,.gi-tm button{font-family:var(--gf)}#s-giro h2,.gi-sy,.gi-go,#s-giro .btn{font-weight:600}
+/* Celular deitado: placar, curiosidade e botões à esquerda, tambores à direita */
+@media(orientation:landscape) and (max-height:500px){
+  body[data-v=giro] .app{max-width:820px}#s-giro .top{position:absolute;left:0;top:0;width:44%;z-index:2}
+  #giH{display:grid;grid-template:auto minmax(0,1fr) auto/44% minmax(0,1fr);column-gap:12px}#giH>.gi-hud{grid-area:1/1;margin-top:56px}#giH>.gi-cd{grid-area:2/1;height:auto;min-height:0;margin:0;overflow:auto}.gi-db{top:auto;bottom:7px}#giH>.gi-ct{grid-area:3/1}#giH>.gi-mc{grid-area:1/2/4/3;height:100%}
+  .gi-ct{height:72px;gap:6px;grid-template-columns:auto 74px minmax(0,1fr);grid-template-rows:72px}.gi-pt small{display:none}.gi-go{width:66px;height:66px}#s-giro #giT{font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis}.gi-top{height:72px;overflow:hidden}
+}

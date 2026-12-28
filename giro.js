@@ -311,14 +311,14 @@ async function spin() {
   Tl = T0 + (mv > 1 ? 4000 : 0); sec = Math.ceil(Tl / 1000); state = 'pick'; hud(); mood('wow'); say(`Deu sorte! Empurre ${mv > 1 ? '2 colunas' : '1 coluna'}`, 'ask'); beep('peg'); if (first1 && !taught) { taught = true; hint(); } run();
 }
 function clock(dt) {
-  if (document.hidden || drag || !$('#giV').hidden) return; Tl -= dt; const s = Math.max(0, Math.ceil(Tl / 1000)); $('#giRg').style.strokeDashoffset = 100 - clamp(Tl / (T0 + (mv > 1 ? 4000 : 0)), 0, 1) * 100;
+  if (document.hidden || !$('#giV').hidden) return; Tl -= dt; const s = Math.max(0, Math.ceil(Tl / 1000)); $('#giRg').style.strokeDashoffset = 100 - clamp(Tl / (T0 + (mv > 1 ? 4000 : 0)), 0, 1) * 100;
   if (s !== sec) { sec = s; $('#giGt').textContent = s; $('#s-giro').classList.toggle('gi-hot', s < 4); if (s < 4 && s) { beep('hurry'); shake(15); } } if (Tl <= 0) miss('O tempo acabou!');
 }
 // Mostra o encaixe com a seta piscando
 function hint() { const s = solve(cs, 3, target).filter(x => x.n <= mv && x.d.every((d, i) => !d || !used[i]))[0]; if (!s) return; const c = s.d.findIndex(Boolean); document.querySelectorAll('.gi-ar button').forEach(b => b.classList.toggle('tip', +b.dataset.c === c && b.dataset.gi === (s.d[c] < 0 ? 'up' : 'down'))); }
 const unhint = () => document.querySelectorAll('.gi-ar .tip').forEach(b => b.classList.remove('tip'));
 async function push(c, d, from) {
-  if (state !== 'pick' || used[c]) return; const me = run_, r = reels[c], p0 = r.p; state = 'push'; used[c] = true; unhint(); hud(); beep('push'); shake(10); tilt(d * -3, (c - 1) * 3, 300); const nu = d > 0 ? r.arr[6] : r.arr[0];
+  if (state !== 'pick' || used[c]) return; free(); const me = run_, r = reels[c], p0 = r.p; state = 'push'; used[c] = true; unhint(); hud(); beep('push'); shake(10); tilt(d * -3, (c - 1) * 3, 300); const nu = d > 0 ? r.arr[6] : r.arr[0];
   await anim(from == null ? 260 : 170, u => { r.p = p0 + (3 + d - p0) * (calm() ? u : back(u)); }); if (me !== run_) return;
   cs[c] = nudge(cs[c], d, nu); reels[c] = rest(cs[c]); mv--; label(); if (lines(cs, target).length) { hit(); return; }
   if (mv > 0 && solve(cs, 3).some(x => x.n <= mv && x.d.every((q, i) => !q || !used[i]))) { state = 'pick'; hud(); say('Falta mais uma!', 'ask'); if (tipped) hint(); run(); return; }
@@ -380,7 +380,7 @@ async function answer(b) {
   await wait(ok ? 1300 : 1700); if (me !== run_) return; after();
 }
 async function miss(t) {
-  const me = run_; state = 'show'; combo = 0; unhint(); $('#s-giro').classList.remove('gi-hot'); if (!used.some(Boolean)) hint(); beep('miss'); shake(120); mood('sad'); say(t, 'no'); hud(); tilt(0, 9, 360); run(); await wait(1100); if (me !== run_) return; after();
+  free(); const me = run_; state = 'show'; combo = 0; unhint(); $('#s-giro').classList.remove('gi-hot'); if (!used.some(Boolean)) hint(); beep('miss'); shake(120); mood('sad'); say(t, 'no'); hud(); tilt(0, 9, 360); run(); await wait(1100); if (me !== run_) return; after();
 }
 // Girou e não juntou: perde o giro e a sequência, sem demora para poder girar de novo
 async function blank() {
@@ -403,6 +403,7 @@ async function feast() {
 
 // ---------- Arrastar a coluna com o dedo ----------
 let drag = null;
+const free = () => { if (drag) reels[drag.c].p = 3; drag = null; dirty = true; }; // solta a coluna que estava no dedo
 function grab(e) { if (state !== 'pick') return; const c = clamp(Math.floor((e.clientX - R0.getBoundingClientRect().left) / R0.getBoundingClientRect().width * 3), 0, 2); if (used[c]) return; drag = { c, y: e.clientY, id: e.pointerId }; try { R0.setPointerCapture(e.pointerId); } catch { /* ponteiro já solto */ } }
 addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.id) return; const q = clamp((e.clientY - drag.y) / CH, -1, 1); reels[drag.c].p = 3 + q; dirty = true; run(); });
 const drop = e => { if (!drag || e.pointerId !== drag.id) return; const { c } = drag, q = reels[c].p - 3; drag = null; if (Math.abs(q) > .32) push(c, Math.sign(q), true); else anim(120, u => { reels[c].p = 3 + q * (1 - u); }); };
@@ -413,9 +414,9 @@ function show(h, k = '') { const v = $('#giV'); v.className = 'gi-ov ' + k; v.in
 function hide() { const v = $('#giV'); if (v) { v.hidden = true; v.innerHTML = ''; $('#giFb').hidden = false; } inMap = false; }
 let prize = [];
 // Botões para seguir jogando depois de vencer
-const goOn = () => { const n = L.n < TOTAL ? L.n + 1 : 0; return `<button class="btn w" data-gi="${n ? 'next' : 'map'}">${n ? `Fase ${phase(n).st + 1}: ${THEMES[phase(n).th].name}` : 'Ver as fases'}</button>${n ? '<button class="btn gh w" data-gi="map">Ver as fases</button>' : ''}`; };
+const goOn = () => { if (!L || !done(L.n)) return '<button class="btn w" data-gi="map">Ver as fases</button>'; const n = L.n < TOTAL ? L.n + 1 : 0; return `<button class="btn w" data-gi="${n ? 'next' : 'map'}">${n ? `Fase ${phase(n).st + 1}: ${THEMES[phase(n).th].name}` : 'Ver as fases'}</button>${n ? '<button class="btn gh w" data-gi="map">Ver as fases</button>' : ''}`; };
 function won() {
-  const n = L.n, s = Math.min(stars(left), tries ? 2 : 3), last = L.st === STEPS - 1, new_ = !done(n); state = 'off'; inMap = false; hud(); S.st[n] = Math.max(S.st[n] || 0, s); extra = 0; prize = [];
+  const n = L.n, s = Math.min(stars(left), tries ? 2 : 3), last = L.st === STEPS - 1, new_ = !done(n); state = 'off'; inMap = false; hud(); S.st[n] = Math.max(S.st[n] || 0, s); extra = 0; prize = []; if (wheelOk()) S.can = today();
   if (last && new_) { const f = STICKERS.find(x => x.own === L.th); if (f && !own(f.name)) { S.fig.push(f.name); prize.push(f); } if ([...Array(TOTAL)].every((_, i) => done(i + 1))) { const z = STICKERS.find(x => x.own === 'fim'); if (!own(z.name)) { S.fig.push(z.name); prize.push(z); } } }
   save(); beep('win'); rain(); shake([30, 50, 30, 50, 90]); mood('star', 3);
   show(`<div class="gi-3s" role="img" aria-label="${s} de 3 estrelas">${[0, 1, 2].map(i => `<i style="animation-delay:${.15 + i * .22}s">${star(i < s)}</i>`).join('')}</div><div class="gi-dw">${dance('star')}</div><h2>${last ? `${TH().name} completo!` : 'Fase vencida!'}</h2><p>${last ? 'Você fechou as 5 fases deste tema.' : left > 0 ? `Sobraram ${left} ${left === 1 ? 'giro' : 'giros'}.` : 'Foi no último giro!'}</p>
@@ -447,10 +448,12 @@ async function wheel() {
 let pegN = 0;
 function turn(a) { wh.a = a; wh.el.style.transform = `rotate(${a}rad)`; const p = Math.floor(a / (Math.PI / PZ.length) + .5); if (p !== pegN) { pegN = p; beep('peg'); const n = $('#giPn'); if (n && !calm()) n.animate([{ transform: 'rotate(-22deg)' }, { transform: 'none' }], { duration: 130 }); } }
 async function roll(dir = 1) {
-  if (!wh || wh.done) return; wh.done = true; S.day = today(); save(); const me = run_, i = rnd(PZ.length), A = Math.PI * 2 / PZ.length, from = wh.a, goal = -i * A + (Math.random() - .5) * A * .7, T = Math.PI * 2; let to = goal + Math.ceil((from - goal) / T) * T + T * 5; if (dir < 0) to = goal - Math.ceil((goal - from) / T) * T - T * 5;
+  if (!wh || wh.done) return; wh.done = true; const i = rnd(PZ.length); S.day = today(); S.due = PZ[i][0]; save(); const me = run_, A = Math.PI * 2 / PZ.length, from = wh.a, goal = -i * A + (Math.random() - .5) * A * .7, T = Math.PI * 2; let to = goal + Math.ceil((from - goal) / T) * T + T * 5; if (dir < 0) to = goal - Math.ceil((goal - from) / T) * T - T * 5;
   $('#giRl').disabled = true; $('#giWs').textContent = 'Rodando...'; await anim(calm() ? 700 : 4300, u => { if (wh.el.isConnected) turn(from + (to - from) * (1 - (1 - u) ** 3.2)); }); if (me !== run_) return; await wait(350); if (me === run_) award(PZ[i][0]);
 }
+// S.due = prêmio sorteado e ainda não mostrado: quem sai com a roleta girando recebe ao voltar
 function award(k) {
+  S.due = '';
   const pool = STICKERS.filter(f => f.own === undefined && !own(f.name)), ph = PHOTOS.filter(p => !own(p[0], S.ph)); if (k === 'fig' && !pool.length || k === 'photo' && !ph.length) k = 'tips';
   let h; if (k === 'fig') { const f = pool[rnd(pool.length)]; S.fig.push(f.name); h = `<div class="gi-pz">${figH(f)}</div><h2>Figurinha nova!</h2><p>Use nas suas conversas: toque na carinha, ao lado da mensagem.</p>`; }
   else if (k === 'photo') { const p = ph[rnd(ph.length)]; S.ph.push(p[0]); h = `<h2>Foto rara!</h2>${photo(p)}`; }
@@ -463,10 +466,10 @@ const photo = p => `<figure class="gi-ft"><img src="${PH(p[0])}" alt="${esc(p[1]
 function map() {
   // Com uma fase em andamento, esta tela só pausa: "Continuar a fase" volta para o mesmo giro
   const live = state !== 'off'; if (!live) { run_++; popW = fest = drops = ask_ = null; small(); $('#s-giro').classList.remove('fest', 'gi-hot'); }
-  inMap = true; $('#giT').textContent = 'Giro Vital'; const n = live ? L.n : next(), all = [...Array(TOTAL)].every((_, i) => done(i + 1)); scene(phase(n).th);
+  inMap = true; $('#giT').textContent = 'Giro Vital'; if (!live && S.due) { scene(phase(next()).th); award(S.due); return; } const n = live ? L.n : next(), all = [...Array(TOTAL)].every((_, i) => done(i + 1)); scene(phase(n).th);
   show(`<div class="gi-hi">${dance('hello')}<div><h2>Giro Vital</h2><p>${S.hits ? `${num(S.hits)} ${S.hits === 1 ? 'acerto' : 'acertos'} até agora` : 'Gire, junte 3 iguais e descubra uma curiosidade.'}</p></div></div>
     <button class="btn w" data-gi="play" data-n="${n}">${live ? `Continuar a fase ${L.st + 1}` : all ? 'Jogar a última fase' : n > 1 ? `Continuar: ${THEMES[phase(n).th].name}, fase ${phase(n).st + 1}` : 'Jogar'}</button>
-    <div class="gi-2"><button class="btn gh" data-gi="figs">Figurinhas<small>${S.fig.length} de ${STICKERS.length}</small></button><button class="btn gh" data-gi="facts" data-t="0">Curiosidades<small>${found()} de ${NF}</small></button></div>
+    ${!live && wheelOk() && S.can === today() ? '<button class="btn gh w" data-gi="wheel">Girar a roleta do dia</button>' : ''}<div class="gi-2"><button class="btn gh" data-gi="figs">Figurinhas<small>${S.fig.length} de ${STICKERS.length}</small></button><button class="btn gh" data-gi="facts" data-t="0">Curiosidades<small>${found()} de ${NF}</small></button></div>
     ${THEMES.map((t, i) => { const a = i * STEPS + 1, on = open(a); return `<section class="gi-tm ${on ? '' : 'lk'}" style="--g1:${t.bg[0]};--g2:${t.bg[1]};--g3:${t.bg[2]}"><div class="gi-ti"><span aria-hidden="true">${[0, 5, 2].map(o => pic(i, o)).join('')}</span><b>${t.name}</b>${on ? '' : ic('lock', 18)}</div><div class="gi-nd">${[0, 1, 2, 3, 4].map(k => { const m = a + k; return `<button data-gi="play" data-n="${m}" ${open(m) ? '' : 'disabled'} class="${m === n && !all ? 'now' : ''}" aria-label="${t.name}, fase ${k + 1}${done(m) ? `, ${S.st[m]} de 3 estrelas` : open(m) ? '' : ', fechada'}"><b>${k + 1}</b><i>${done(m) ? [0, 1, 2].map(q => star(q < S.st[m])).join('') : ''}</i></button>`; }).join('')}</div></section>`; }).join('')}`, 'map');
 }
 function figs() {
@@ -544,7 +547,7 @@ function home(at) {
   if (at !== 'fase' && K.leave) { map(); if (at === 'figs') figs(); } else if (state === 'off' && ($('#giV').hidden || inMap)) { if (K.leave) K.leave(); else map(); } else if (inMap) keep();
   fit(); run(); alive();
 }
-function stop() { if (drag) reels[drag.c].p = 3; drag = null; }
+function stop() { free(); }
 window.M_GIRO_ON = () => K.cur() === 'giro' && state !== 'off'; // não atualizar o app no meio da fase
 // Figurinha no chat: a mensagem vai como texto ("Figurinha: Oi!"), e o app troca pelo desenho
 const PRE = 'Figurinha: ', byText = t => (t && t.startsWith(PRE) ? STICKERS.find(f => f.name === (DATA.WAS[t.slice(PRE.length).trim()] || t.slice(PRE.length).trim())) : null);

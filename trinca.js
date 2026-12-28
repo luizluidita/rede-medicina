@@ -16,7 +16,7 @@ const mk = k => ({ t: rnd(k), s: 0, id: ++uid });
 const MODES = ['junte', 'pedido', 'limpe', 'resgate'];
 const phase = n => {
   const m = MODES[(n - 1) % 4], v = Math.floor((n - 1) / 4); // v = quantas voltas pelos quatro modos
-  return { m, k: n < 4 ? 5 : 6, moves: m === 'resgate' ? 22 : 14, need: m === 'junte' ? (n < 4 ? 45 : Math.min(48 + n * 8, 180)) : m === 'pedido' ? Math.min(12 + v * 4, 40) : m === 'limpe' ? Math.min(7 + v * 2, 12) : Math.min(2 + v, 5) };
+  return { m, k: n < 4 ? 5 : 6, moves: m === 'resgate' ? 22 : 14, need: m === 'junte' ? (n < 4 ? 45 : Math.min(48 + n * 8, 180)) : m === 'pedido' ? Math.min(12 + v * 2, 20) : m === 'limpe' ? Math.min(7 + v * 2, 12) : Math.min(2 + v, 5) };
 };
 // Tabuleiros: . = fora, X = casa. Cada coluna é um trecho contínuo, para as peças caírem sem pular buracos
 const MAPS = {

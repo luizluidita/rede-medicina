@@ -11,8 +11,9 @@ test('temas: seis peças, com textos completos, curtos e sem repetir', () => {
     X.clues.forEach((a, o) => a.forEach(c => assert.ok(!c[1].toLowerCase().includes(X.pieces[o].slice(2)), 'a pergunta entrega o nome: ' + c[1])));
   }
 });
-test('o tema muda a cada fase, e a carta nova vem antes da repetida', () => {
-  assert.deepStrictEqual([1, 2, 3, 4, 5].map(n => T.themeOf(2, n)), [2, 3, 0, 1, 2]);
+test('mapa: seis fases seguidas por tema, cada uma num lugar do corpo; estrelas; e a carta nova vem antes da repetida', () => {
+  assert.deepStrictEqual([1, 6, 7, 12, 13, 19, 24, 25].map(T.themeOf), [0, 0, 1, 1, 2, 3, 3, 0]); assert.strictEqual(new Set(T.WORLDS.flatMap(w => w.places)).size, 4 * T.LEG);
+  assert.deepStrictEqual([[0, 0], [3, 0], [4, 0], [9, 1]].map(a => T.starsOf(...a)), [2, 2, 3, 1]);
   const seen = {}; for (let i = 0; i < 8; i++) { const f = T.fact(0, 0, seen); assert.ok(!seen[T.key(0, 0, f.n)]); seen[T.key(0, 0, f.n)] = 1; }
 });
 // Joga uma fase: "esperto" escolhe, entre as jogadas possíveis, a que mais ajuda no objetivo. Devolve se venceu

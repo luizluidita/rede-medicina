@@ -4,7 +4,7 @@
 const assert = require('node:assert'), fs = require('node:fs'), path = require('node:path'), { chromium } = require('playwright');
 const URL = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[2] || '/tmp/shots-jogos-bugs', errors = [];
 const HOOK = {
-  trinca: ['return { entry, home, stop,', 'window.TV = { st: () => ({ busy, left, n0, pts, got, best: S.best, game: S.game, t: g && g.map(q => [q.p ? 0 : q.t, q.s, q.l || 0, q.p ? 1 : 0, q.b || 0].join()), size }), set: o => { if (o.pts) pts = o.pts; if (o.left != null) left = o.left; hud(); }, jump: n => { n0 = n - 1; nextPhase(); }, move: () => { const m = moves(g)[0]; play(m[0], m[1]); }, ask, won }; return { entry, home, stop,'],
+  trinca: ['return { entry, home, stop,', 'window.TV = { st: () => ({ busy, left, n0, pts, got, best: S.best, game: S.game, t: g && g.map(q => [q.p ? 0 : q.t, q.s, q.l || 0, q.p ? 1 : 0, q.b || 0].join()), size }), set: o => { if (o.pts) pts = o.pts; if (o.left != null) left = o.left; hud(); }, jump: n => { S.far = Math.max(S.far, n - 1); start(n); }, move: () => { const m = moves(g)[0]; play(m[0], m[1]); }, ask, won }; return { entry, home, stop,'],
   giro: ['return { entry, home, stop, chat,', "window.GI = { S: () => S, st: () => ({ state, Tl, got, reels: reels.map(r => r.p) }), win: () => { got = L.need; won(); }, pick: () => { let d; do d = deal(L, target, 'luck'); while (d.mv !== 1); cs = d.cs; mv = 1; reels = cs.map(rest); used = [false, false, false]; T0 = Tl = 9000; sec = 9; state = 'pick'; hud(); run(); }, late: () => { Tl = 300; } }; return { entry, home, stop, chat,"]
 };
 async function enter(b, email) {
@@ -17,21 +17,21 @@ const inside = (p, list) => p.evaluate(l => l.map(s => { const r = document.quer
 const LAND = [[694, 320], [800, 360], [640, 300]];
 async function trinca(b) {
   const p = await enter(b, 'ana@exemplo.com'), st = () => p.evaluate(() => TV.st()), free = () => p.waitForFunction(() => !TV.st().busy, null, { timeout: 30000 });
-  const reopen = async () => { await p.reload(); await p.waitForSelector('#tvV [data-tv="cont"]'); };
-  await p.goto(URL + '#trinca'); await tap(p, '[data-tv="again"]'); await free(); await p.evaluate(() => TV.move()); await p.waitForTimeout(300); await free(); await p.evaluate(() => TV.set({ pts: 12450 })); await p.evaluate(() => TV.move()); await p.waitForTimeout(300); await free();
-  const a = await st(); await reopen(); await p.waitForTimeout(400); await shot(p, 'plantao-1-continuar'); await tap(p, '[data-tv="cont"]'); await free(); const z = await st(); for (const k of ['left', 'pts', 'got', 'n0', 't']) assert.deepEqual(z[k], a[k], 'continua igual: ' + k); await shot(p, 'plantao-2-voltou');
+  const reopen = async () => { await p.reload(); await p.waitForSelector('#s-trinca.mapa [data-tv="play"]'); };
+  await p.goto(URL + '#trinca'); await tap(p, '[data-tv="play"]'); await free(); await p.evaluate(() => TV.move()); await p.waitForTimeout(300); await free(); await p.evaluate(() => TV.set({ pts: 12450 })); await p.evaluate(() => TV.move()); await p.waitForTimeout(300); await free();
+  const a = await st(); await reopen(); await p.waitForTimeout(400); await shot(p, 'plantao-1-continuar'); assert.equal(await p.textContent('[data-tv="play"]'), 'Continuar'); await tap(p, '[data-tv="play"]'); await free(); const z = await st(); for (const k of ['left', 'pts', 'got', 'n0', 't']) assert.deepEqual(z[k], a[k], 'continua igual: ' + k); await shot(p, 'plantao-2-voltou');
   await p.evaluate(() => TV.move()); await p.waitForTimeout(300); await free(); // continua jogável
   for (const [w, h] of LAND) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(500); const r = await inside(p, ['#tvM', '#tvY', '#tvB']); assert.ok(r.every(x => x[3]) && r[2][1] >= 7 * 30 && r[2][2] >= 8 * 30, `deitado ${w}x${h}: ` + JSON.stringify(r)); if (h === 320) await shot(p, 'plantao-3-deitado'); }
   await p.setViewportSize({ width: 360, height: 694 }); await p.waitForTimeout(400); assert.ok((await st()).size > 40, 'voltou em pé');
   // Fechou na pergunta: volta para a pergunta, com as pistas separadas
   await p.route(/__rpc\/trinca_ask/, r => r.fulfill({ json: { data: { text: 'Pista um\nPista dois\nPista três', subject: 'Teste', options: ['A', 'B', 'C', 'D'] }, error: null } }));
   await p.evaluate(() => { TV.set({ left: 1 }); TV.move(); }); await p.waitForSelector('.tv-op', { timeout: 30000 }).catch(async () => { throw new Error('sem pergunta: ' + await p.textContent('#tvV')); }); assert.equal(await p.locator('.tv-pi li').count(), 3); assert.match(await p.textContent('#tvQ'), /Quem sou eu\?/); await p.waitForTimeout(400); await shot(p, 'plantao-4-pistas');
-  await reopen(); await tap(p, '[data-tv="cont"]'); await p.waitForSelector('.tv-op', { timeout: 15000 });
+  await reopen(); await tap(p, '[data-tv="play"]'); await p.waitForSelector('.tv-op', { timeout: 15000 });
   // Errou: acabou, não dá para continuar, e o recorde fica mesmo fechando o app antes do resultado
-  await p.route(/__rpc\/trinca_answer/, r => r.fulfill({ json: { data: { opt: 0, right: 1, ok: false, explain: '' }, error: null } })); const pts = (await st()).pts; await tap(p, '.tv-op'); await p.waitForSelector('[data-tv="over"]'); await p.reload(); await p.waitForSelector('#tvV [data-tv="again"]'); assert.equal(await p.locator('[data-tv="cont"]').count(), 0); assert.equal((await st()).best, pts);
+  await p.route(/__rpc\/trinca_answer/, r => r.fulfill({ json: { data: { opt: 0, right: 1, ok: false, explain: '' }, error: null } })); const pts = (await st()).pts; await tap(p, '.tv-op'); await p.waitForSelector('[data-tv="over"]'); await reopen(); assert.notEqual(await p.textContent('[data-tv="play"]'), 'Continuar'); assert.equal((await st()).best, pts);
   // Todos os objetivos voltam iguais; começar outra não perde o recorde
-  await tap(p, '[data-tv="again"]'); await free(); for (const n of [2, 4, 5, 7, 9]) { await p.evaluate(k => TV.jump(k), n); await free(); const q = await st(); await reopen(); await tap(p, '[data-tv="cont"]'); await free(); assert.deepEqual((await st()).t, q.t, 'fase ' + n); await p.evaluate(() => TV.move()); await p.waitForTimeout(300); await free(); }
-  await p.evaluate(() => { TV.set({ pts: 99990 }); TV.won(); }); await p.waitForTimeout(100); await reopen(); await tap(p, '[data-tv="cont"]'); await free(); assert.equal((await st()).n0, 10, 'fase vencida continua na próxima'); await reopen(); await tap(p, '[data-tv="again"]'); await free(); assert.ok((await st()).best >= 99990); assert.equal((await st()).pts, 0);
+  await tap(p, '[data-tv="play"]'); await free(); for (const n of [2, 4, 5, 7, 9]) { await p.evaluate(k => TV.jump(k), n); await free(); const q = await st(); await reopen(); await tap(p, '[data-tv="play"]'); await free(); assert.deepEqual((await st()).t, q.t, 'fase ' + n); await p.evaluate(() => TV.move()); await p.waitForTimeout(300); await free(); }
+  await p.evaluate(() => { TV.set({ pts: 99990 }); TV.won(); }); await p.waitForTimeout(100); await reopen(); await tap(p, '[data-tv="play"]'); await free(); assert.equal((await st()).n0, 10, 'fase vencida continua na próxima'); assert.ok((await st()).pts >= 99990, 'os pontos seguem somando'); await p.evaluate(() => TV.jump(3)); await free(); assert.ok((await st()).best >= 99990); assert.equal((await st()).pts, 0);
 }
 async function giro(b) {
   const p = await enter(b, 'bruno@exemplo.com'), st = () => p.evaluate(() => GI.st()), S = () => p.evaluate(() => GI.S()), has = s => p.locator('#giV ' + s).count();

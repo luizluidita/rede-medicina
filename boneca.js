@@ -4,7 +4,7 @@ window.BONECA = (() => {
 const DATA = GIRO_DADOS, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 // Cada jeito: rosto e uma função do tempo que diz para onde o corpo vai. Molas levam até lá, por isso orelhas e braços atrasam um pouco.
 const MOOD = { ok: { o: 'ok' }, hello: { o: 'open' }, joy: { e: 'joy', o: 'open' }, star: { e: 'star', o: 'open' }, sad: { e: 'sad', o: 'sad' }, wow: { e: 'wow', o: 'oh' }, party: { o: 'open', h: DATA.HAT.shades }, spin: { o: 'open' },
-  win: { e: 'star', o: 'open' }, talk: { o: 'talk' }, done: { o: 'talk' }, yay: { e: 'joy', o: 'open' } };
+  win: { e: 'star', o: 'open' }, talk: { o: 'talk' }, done: { o: 'talk' }, walk: { e: 'joy', o: 'open' }, yay: { e: 'joy', o: 'open' } };
 const jump = c => (c < .2 ? [0, 1 - .16 * Math.sin(c / .2 * Math.PI / 2)] : c < .72 ? [-150 * (c - .2) / .52 * (1 - (c - .2) / .52), 1 + .1 * Math.abs(1 - 2 * (c - .2) / .52)] : c < .82 ? [0, .82] : [0, 1]); // [altura, esticar]
 const swing = a => { const w = Math.sin(a * 11); return { hr: -7 + w * 1.6, rx: 262 + w * 15, ry: 158 - Math.abs(w) * 4, br: -3, el: -5, er: 5, tw: 1.5, wag: 13 }; };
 const hop = a => { const c = a % .98, [y, sq] = jump(c), up = c > .14 && c < .78, n = Math.floor(a / .98) % 2; return { y, sq, lx: up ? 38 : 84, ly: up ? 170 : 256, rx: up ? 262 : 216, ry: up ? 170 : 256, hr: up ? (n ? 7 : -7) : 0, hy: c > .7 && c < .84 ? 9 : 0, tw: 1.8, wag: 19 }; };
@@ -21,6 +21,8 @@ const HANDS = [[250, 204, 5, 0], [238, 156, -6, -4], [184, 262, 4, 2], [256, 186
 const talk = a => { const [rx, ry, hr, br] = HANDS[Math.floor(a / 1.25) % HANDS.length], up = Math.floor(a / 1.25) % 3 === 1, w = Math.sin(a * 8.4); return { rx: rx + w * 5, ry: ry - Math.abs(w) * 9, lx: 46 + w * 2, ly: (up ? 172 : 214) + Math.sin(a * 3.1) * 5, hr: hr + Math.sin(a * 4.2) * 2, hx: br, br: br * .8 + Math.sin(a * 2.1) * 1.4, el: up ? 9 : 0, er: up ? -9 : 0, tw: 1.3, wag: 11 }; };
 const done = a => { const c = a % 6; return { ...(c > .5 && c < 2.6 ? swing(a) : { hr: Math.sin(a * 1.5) * 4 }), lx: 50, ly: 206 + Math.sin(a * 2.4) * 6, tw: 1.3, wag: 10 }; };
 const ACT = {
+  // Andando: um passo de cada pé (ft), braços trocados e corpo balançando
+  walk: a => { const w = Math.sin(a * 11); return { y: -Math.abs(w) * 9, ft: w, br: w * 4, hr: -w * 5, lx: 82 + w * 8, ly: 246 - w * 22, rx: 218 + w * 8, ry: 246 + w * 22, tw: 1.6, wag: 17 }; },
   win, talk, done, yay: a => (a < 1.96 ? hop(a) : done(a)),
   ok: a => { const c = a % 9; return c > 4 && c < 6 ? { hr: 13, hx: 4, el: 12, er: 16, tw: 1.2, wag: 9 } : c > 7.2 ? swing(a) : {}; },
   hello: a => (a % 5 < 2.4 ? swing(a) : {}), joy: hop, star: hop,
@@ -30,14 +32,15 @@ const ACT = {
   party: a => { const w = Math.sin(a * 7.6), l = w > 0; return { y: -Math.abs(Math.cos(a * 7.6)) * 12, br: w * 7, hr: -w * 9, hx: w * 5, lx: l ? 44 : 62, ly: l ? 164 : 236, rx: l ? 238 : 256, ry: l ? 236 : 164, tw: 1.8, wag: 18 }; }
 };
 const STIFF = { hr: [120, 13], hy: [190, 15], hx: [120, 14], br: [130, 13], sq: [330, 15], el: [130, 8], er: [110, 7.5], lx: [150, 15], ly: [150, 15], rx: [150, 15], ry: [150, 15], gx: [200, 24], gy: [200, 24], tw: [60, 14], mo: [1500, 62], mw: [1100, 56] }, HOME = { hr: 0, hy: 0, hx: 0, br: 0, sq: 1, el: 0, er: 0, lx: 96, ly: 270, rx: 204, ry: 270, tw: 1 };
-const dance = (m, item = '') => `<svg class="gi-dc" data-m="${m}" viewBox="-10 -16 324 357" aria-hidden="true">${DATA.boneca({ ...MOOD[m], shadow: true, mid: item && `<g class="bo-it">${item}</g>` })}</svg>`;
+// bk = de costas
+const dance = (m, item = '', bk) => `<svg class="gi-dc" data-m="${m}" viewBox="-10 -16 324 357" aria-hidden="true">${bk ? DATA.costas(MOOD[m]) : DATA.boneca({ ...MOOD[m], shadow: true, mid: item && `<g class="bo-it">${item}</g>` })}</svg>`;
 function doll(svg) {
-  const all = c => [...svg.querySelectorAll('.bo-' + c)], one = c => all(c)[0], P = {}, F = { rt: all('rt'), hd: all('hd'), el: all('el'), er: all('er'), pl: all('pl'), pr: all('pr') }, Q = { al: all('al'), ar: all('ar'), tl: all('tl'), tt: all('tt') }, sh = one('sh'), fc = one('fc'), it = one('it');
+  const all = c => [...svg.querySelectorAll('.bo-' + c)], one = c => all(c)[0], P = {}, F = { rt: all('rt'), hd: all('hd'), el: all('el'), er: all('er'), pl: all('pl'), pr: all('pr') }, Q = { al: all('al'), ar: all('ar'), tl: all('tl'), tt: all('tt') }, sh = one('sh'), f1 = one('fl'), f2 = one('fr'), fc = one('fc'), it = one('it');
   for (const k in STIFF) P[k] = { x: HOME[k] || 0, v: 0, t: HOME[k] || 0 }; P.mw.x = P.mw.t = 17;
-  let m = svg.dataset.m, t0 = 0, now = Math.random() * 3, nb = now + 1.5, look = 0, tail = 0, py = 0, y = 0, fl = 0, m1, m2, bl, ld, gl, tr;
+  let m = svg.dataset.m, t0 = 0, now = Math.random() * 3, nb = now + 1.5, look = 0, tail = 0, py = 0, y = 0, fl = 0, ft = 0, m1, m2, bl, ld, gl, tr;
   const refs = () => { bl = all('bl'); ld = all('ld'); gl = all('gl'); tr = one('tr'); m1 = one('m1'); m2 = one('m2'); }; refs(); t0 = now;
   function tick(dt) {
-    now += dt; const a = now - t0, T = { ...HOME, hr: Math.sin(now * .9) * 2.2, hx: Math.sin(now * .9) * 1.5, y: 0, wag: 7, ...ACT[m](a) }; y = T.y; fl = T.fl || 0; if (T.sq !== 1) P.sq.x += (T.sq - P.sq.x) * Math.min(1, dt * 26);
+    now += dt; const a = now - t0, T = { ...HOME, hr: Math.sin(now * .9) * 2.2, hx: Math.sin(now * .9) * 1.5, y: 0, wag: 7, ...ACT[m](a) }; y = T.y; fl = T.fl || 0; ft = T.ft || 0; if (T.sq !== 1) P.sq.x += (T.sq - P.sq.x) * Math.min(1, dt * 26);
     for (const k in HOME) P[k].t = T[k];
     if (now > look) { look = now + 1.2 + Math.random() * 1.6; const f = Math.random() < .45; P.gx.t = f ? 0 : (Math.random() - .5) * 9; P.gy.t = f ? 0 : (Math.random() - .5) * 5; } if (m === 'spin') { P.gx.t = 5; P.gy.t = 9; }
     const kick = clamp((y - py) / Math.max(dt, .001) * 1.1 + P.hy.v * 2.2, -900, 900) * .85; py = y; P.el.v += (kick - P.hr.v * 5) * dt * 2.2; P.er.v += (-kick - P.hr.v * 5) * dt * 2.2;
@@ -49,6 +52,7 @@ function doll(svg) {
     const br = Math.sin(now * 2.5), w = Math.sin(tail) * P.tw.x, w2 = Math.sin(tail - .8) * 24 * P.tw.x, up = clamp(P.tw.x, 0, 1), p = { y, sy: P.sq.x * (1 + br * .009), sx: 1 + (1 - P.sq.x) * .55 - br * .004, tx: 246 + w * 10, ty: 306 - 34 * up, ex: 250 + w2, ey: 304 - 74 * up };
     for (const k in HOME) p[k] = P[k].x; p.hy -= br * 1.6; const G = DATA.geo(p);
     for (const k in F) for (const e of F[k]) e.setAttribute('transform', k === 'rt' && fl ? `translate(0 ${y.toFixed(1)}) rotate(${fl.toFixed(1)} 150 214) translate(0 ${(-y).toFixed(1)}) ${G[k]}` : G[k]); for (const k in Q) for (const e of Q[k]) e.setAttribute('d', G[k]);
+    f1.setAttribute('transform', `translate(0 ${(-Math.max(0, ft) * 20).toFixed(1)})`); f2.setAttribute('transform', `translate(0 ${(-Math.max(0, -ft) * 20).toFixed(1)})`);
     sh.setAttribute('rx', Math.max(20, 66 + Math.min(0, y) * .22)); sh.setAttribute('opacity', y > 8 ? 0 : Math.max(.05, .22 + y * .0014));
     let b = 1; if (now > nb) { const q = (now - nb) / .17; b = q < 1 ? Math.abs(1 - 2 * q) : 1; if (q >= 1) nb = now + (Math.random() < .2 ? .12 : 1.8 + Math.random() * 2.6); } const off = b < .2;
     for (const e of bl) { e.setAttribute('transform', `translate(0 140) scale(1 ${Math.max(.06, b).toFixed(2)}) translate(0 -140)`); e.style.opacity = off ? 0 : 1; } for (const e of ld) e.style.display = off ? '' : 'none';

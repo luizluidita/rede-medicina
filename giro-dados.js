@@ -57,7 +57,16 @@ const line2 = (c, d, a, b, col) => `<path class="${c}" d="${d}" fill="none" stro
 // back = atrás dela · mid = na frente do corpo e atrás das patas · x = na frente de tudo
 function boneca({ back = '', cape = '', mid = '', x = '', shadow = false, ...f } = {}, pose = {}) {
   const G = geo({ ...REST, ...pose });
-  return `${back}${shadow ? '<ellipse class="bo-sh" cx="150" cy="326" rx="66" ry="9" fill="#3a1140" opacity=".22"/>' : ''}<g class="bo-rt" transform="${G.rt}">${cape}${line2('bo-tl', G.tl, 27, 17, '#f2ae66')}<path class="bo-tt" d="${G.tt}" fill="none" stroke="${BC}" stroke-width="13" stroke-linecap="round"/>${FOOT + mir(FOOT)}${COAT}${line2('bo-al', G.al, 36, 26, '#fff')}${line2('bo-ar', G.ar, 36, 26, '#fff')}${head(f, G)}${mid}<g class="bo-pl" transform="${G.pl}">${PAW}</g><g class="bo-pr" transform="${G.pr}">${PAW}</g></g>${x}`;
+  return `${back}${shadow ? '<ellipse class="bo-sh" cx="150" cy="326" rx="66" ry="9" fill="#3a1140" opacity=".22"/>' : ''}<g class="bo-rt" transform="${G.rt}">${cape}${line2('bo-tl', G.tl, 27, 17, '#f2ae66')}<path class="bo-tt" d="${G.tt}" fill="none" stroke="${BC}" stroke-width="13" stroke-linecap="round"/><g class="bo-fl">${FOOT}</g><g class="bo-fr">${mir(FOOT)}</g>${COAT}${line2('bo-al', G.al, 36, 26, '#fff')}${line2('bo-ar', G.ar, 36, 26, '#fff')}${head(f, G)}${mid}<g class="bo-pl" transform="${G.pl}">${PAW}</g><g class="bo-pr" transform="${G.pr}">${PAW}</g></g>${x}`;
+}
+// De costas, para quando ela caminha para longe: mesma pose, sem rosto, com o rabo na frente
+const EARB = `<path d="M64 122C30 100-2 50 2 14 4-4 20-6 36 2 74 20 108 46 122 68Z" fill="#e79d55" ${BL}/><path d="M60 100C36 78 16 46 16 20" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".35"/>`;
+function costas(f = {}, pose = {}) {
+  const G = geo({ ...REST, ...pose });
+  return `<ellipse class="bo-sh" cx="150" cy="326" rx="66" ry="9" fill="#3a1140" opacity=".22"/><g class="bo-rt" transform="${G.rt}"><g class="bo-fl">${FOOT}</g><g class="bo-fr">${mir(FOOT)}</g>${line2('bo-al', G.al, 36, 26, '#fff')}${line2('bo-ar', G.ar, 36, 26, '#fff')}<g class="bo-pl" transform="${G.pl}">${PAW}</g><g class="bo-pr" transform="${G.pr}">${PAW}</g><path d="${BODYP}" fill="url(#gb-c)" ${BL}/><path d="M150 216V262M150 280V306" stroke="#b9c2e2" stroke-width="4" stroke-linecap="round"/><path d="M118 268Q150 278 182 268V282Q150 292 118 282Z" fill="#eef1fd" stroke="${BK}" stroke-width="3.500" stroke-linejoin="round"/><circle cx="130" cy="277" r="3" fill="#c3cbea"/><circle cx="170" cy="277" r="3" fill="#c3cbea"/>
+    <g class="bo-hd" transform="${G.hd}"><g class="bo-el" transform="${G.el}">${EARB}</g><g class="bo-er" transform="${G.er}">${mir(EARB)}</g><path d="${HEADP}" fill="url(#gb-f)" ${BL}/><path d="M84 82C92 68 106 60 120 57" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".55"/><path d="M112 192Q132 200 150 200T188 192M128 176L136 184M150 172V182M172 176L164 184" fill="none" stroke="#c9803c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>${mir(bow)}<g class="bo-fc" style="display:none">${face(f)}</g></g>
+    <path d="M108 206Q150 228 192 206" fill="none" stroke="${BK}" stroke-width="13" stroke-linecap="round"/><path d="M108 206Q150 228 192 206" fill="none" stroke="#7b3ff2" stroke-width="6.500" stroke-linecap="round"/>
+    <g transform="translate(-44 -14)">${line2('bo-tl', G.tl, 27, 17, '#f2ae66')}<path class="bo-tt" d="${G.tt}" fill="none" stroke="${BC}" stroke-width="13" stroke-linecap="round"/></g></g>`;
 }
 // ---------- Figurinhas ----------
 const fit = (s, a, dy = 0) => `<g transform="translate(100 ${188 + dy}) scale(${s}) translate(-150 -324)">${a}</g>`, at = (x, y, s, a, r = 0) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})">${a}</g>`;
@@ -225,6 +234,6 @@ const ASK = [
 ];
 const DEFS = defs();
 const svg = (inner, box = '0 0 100 100', at = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" ${at}>${DEFS}${inner}</svg>`;
-return { THEMES, ASK, STICKERS, PHOTOS, WILD, DEFS, WAS, REST, geo, face, boneca, fit, HAT, svg };
+return { THEMES, ASK, STICKERS, PHOTOS, WILD, DEFS, WAS, REST, geo, face, boneca, costas, fit, HAT, svg };
 })();
 if (typeof module !== 'undefined') module.exports = GIRO_DADOS;

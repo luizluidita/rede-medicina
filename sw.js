@@ -1,6 +1,6 @@
 // Service worker: deixa o app instalável e abre rápido. Nunca guarda dados da API.
-const CACHE = 'm-v33';
-const ASSETS = ['./', 'index.html', 'app.css', 'jogo.css', 'trinca.css', 'giro.css', 'caso.css', 'revalida.css', 'tema.js', 'app.js', 'jogo.js', 'trinca-dados.js', 'trinca.js', 'giro-dados.js', 'boneca.js', 'giro.js', 'caso.js', 'revalida.js', 'backend.js', 'config.js', 'vendor-supabase.js', 'trinca-pecas.webp', 'trinca-cena0.webp', 'trinca-cena1.webp', 'trinca-cena2.webp', 'trinca-cena3.webp', 'icon.svg', 'manifest.webmanifest'];
+const CACHE = 'm-v34';
+const ASSETS = ['./', 'index.html', 'app.css', 'jogo.css', 'trinca.css', 'giro.css', 'caso.css', 'revalida.css', 'tema.js', 'app.js', 'jogo.js', 'trinca-dados.js', 'giro-dados.js', 'boneca.js', 'trinca-mapa.js', 'trinca.js', 'giro.js', 'caso.js', 'revalida.js', 'backend.js', 'config.js', 'vendor-supabase.js', 'trinca-pecas.webp', 'icon.svg', 'manifest.webmanifest'];
 // Arquivos do app: sempre confere com o servidor. Sem isso o navegador reaproveita por até 10 minutos a cópia antiga (padrão do GitHub Pages).
 const CORE = /\.(html|js|css|webmanifest)$/;
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll([...ASSETS, 'atualizar.js'].map(a => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting())); });

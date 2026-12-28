@@ -1,0 +1,181 @@
+'use strict';
+// Mapa das fases do Plantão de Três: a Boneca caminha por dentro do corpo, uma parte do corpo por fase, seis fases por tema.
+// O chão (trinca-chao0 a 3.webp) é uma foto de tecido vista em perspectiva de verdade, por WebGL; sem WebGL, sai em faixas no canvas comum.
+// Por cima dele, outro canvas desenha as paradas, os órgãos (trinca-marcos0 a 3.webp) e as faíscas, menores conforme a distância. A Boneca é a de boneca.js.
+// Medidas em "passos": 1 passo = 1 px na parada onde a Boneca está, numa tela de 390 px. u = distância andada; x = lado.
+window.TRINCA_MAPA = K => {
+const LEG = 6, GAP = 260, LEN = LEG * GAP, OV = 160, WID = 780, F = 1294, HT = 1100, TILT = HT / F; // OV e WID: iguais aos de arte/plantao/chao.py
+const { D, names } = K, calm = D.calm, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), $ = s => K.root.querySelector(s);
+const at = n => (n - 1) * GAP + 130, path = u => 78 * Math.sin(u * 2 * Math.PI / 780) + 24 * Math.sin(u * 2 * Math.PI / 520 + 1), world = n => Math.floor((n - 1) / LEG) % 4, spot = n => (n - 1) % LEG;
+const FOG = [[.17, .03, .08], [.26, .08, .13], [.06, .04, .17], [.20, .02, .07]], TINT = ['#ff8f9c', '#ffb4a6', '#a9c8ff', '#ff6b78'], css = c => `rgb(${c.map(v => Math.round(v * 255)).join()})`;
+const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+// ---------- Tela ----------
+K.root.innerHTML = '<canvas class="tm-g" aria-hidden="true"></canvas><canvas class="tm-o" aria-hidden="true"></canvas><div class="tm-b" aria-hidden="true"></div>';
+let GC = $('.tm-g'), gl = null, prog, U_ = {}, tex = {}, flat = null; const OC = $('.tm-o'), O = OC.getContext('2d'), DOG = $('.tm-b');
+let W = 0, H = 0, Z = 1, vh = 0, mid = 0, foot = 0, dpr = 1, y0 = 0, base = 0, slip = 0, free = false; // free = a pessoa arrastou o mapa no meio da caminhada; slip = ajuste de altura que ainda falta deslizar
+// Z = zoom da tela; vh = altura em passos; y0 e mid = onde a Boneca fica na tela
+let on = false, mode = 'mapa', raf = 0, last = 0, tm = 0, pos = 130, cam = 130, goal = null, trip = null, parts = [], arrive = {}, still = 0, need = true;
+const mine = () => K.far() + 1; // fase da vez
+function size() {
+  const w = K.root.clientWidth, h = K.root.clientHeight; if (!w || !h) return; const d = Math.min(2, devicePixelRatio || 1); if (w !== W || h !== H || d !== dpr) { W = w; H = h; dpr = d; for (const c of [GC, OC]) { c.width = Math.round(w * d); c.height = Math.round(h * d); } }
+  const wide = W > H * 1.2; Z = wide ? clamp(H / 560, .55, 1.35) : clamp(W / 390, .8, 1.35); vh = H / Z; mid = (wide && mode !== 'jogo' ? .27 : .5) * W / Z; base = mode === 'jogo' ? vh * .60 : wide ? vh * .84 : (H - foot) / Z * .70; y0 = base + slip; need = true; // deitado, o cartão fica do lado direito
+}
+const s_ = u => F / Math.max(260, F + u - cam), camX = () => path(cam) * .55, yOf = s => y0 - HT + HT * s;
+const P = (u, x) => { const s = s_(u); return { s, x: mid + (x - camX()) * s, y: yOf(s) }; };
+const uAt = y => { const s = Math.max(.2, (y - y0 + HT) / HT); return F / s - F + cam; };
+
+// ---------- Chão ----------
+const VS = '#version 300 es\nin vec2 a;out vec2 p;void main(){p=a*.5+.5;gl_Position=vec4(a,0.,1.);}';
+const FS = `#version 300 es
+precision highp float;in vec2 p;out vec4 o;uniform vec2 R;uniform float cam,cx,mx,y0,t,dim;uniform ivec2 w;uniform vec3 fa,fb;uniform sampler2D A,B;
+const float L=${LEN}.,V=${OV}.,W=${WID}.,F=${F}.,H=${HT}.;
+float path(float u){return 78.*sin(u*6.2831853/780.)+24.*sin(u*6.2831853/520.+1.);}
+vec2 uv(float x,float u){return vec2(x/W+.5,(L-u)/(L+V));}
+vec4 tx(int k,float x,float u){vec2 q=uv(x,u);return k==0?texture(A,q):texture(B,q);}
+vec4 ground(int k,int th,float x,float u){
+  float a=x-path(u),e=abs(a);
+  if(th==1){float r=1.+.085*sin(u*.034-t*2.6)*(1.-smoothstep(56.,96.,e));x=path(u)+a/r;}
+  vec4 c=tx(k,x,u);
+  if(th==3&&e<62.){float m=1.-smoothstep(46.,56.,e),sp=95.,p1=fract(t*.45),p2=fract(t*.45+.5);
+    float u1=clamp(u-(p1-.5)*sp,-150.,1480.),u2=clamp(u-(p2-.5)*sp,-150.,1480.);
+    vec4 f=mix(tx(k,path(u1)+a,u1),tx(k,path(u2)+a,u2),abs(p1-.5)*2.);c.rgb=mix(c.rgb,f.rgb,m);}
+  if(th==1)c.rgb*=mix(vec3(1.06,1.04,1.02),vec3(.74,.62,.64),smoothstep(50.,66.,abs(x-path(u))));
+  if(th==0){float w1=pow(max(0.,sin(u*.0135-t*3.93)),10.);c.rgb*=1.+.55*w1*(1.-smoothstep(38.,56.,e));}
+  if(th==2){float w1=pow(max(0.,sin(u*.006-t*.9+x*.004)),24.);c.rgb*=1.+.5*w1;}
+  return c;}
+void main(){
+  float y=R.y*(1.-p.y),s=max((y-y0+H)/H,.12),d=F/s,u=cam+d-F,x=(p.x*R.x-mx)/s+cx; vec3 c;
+  float al=smoothstep(L-3.,L-150.,u);c=mix(ground(1,w.y,x,u-L).rgb,ground(0,w.x,x,min(u,L)).rgb,al);
+  vec3 fg=mix(fb,fa,al);float r=length(vec2(x-path(cam),(u-cam)*.8));
+  c*=mix(.66,1.12,exp(-r*r/150000.));float fog=smoothstep(480.,1130.,u-cam);c=mix(c,fg,fog*.92);
+  float ed=smoothstep(.62,1.,abs(p.x-.5)*2.);c*=1.-.42*ed;c*=1.-.25*smoothstep(.75,1.,1.-p.y);c=mix(c,fg*.8,dim);o=vec4(c,1.);}`;
+function setup() {
+  gl = GC.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' }); if (!gl) return false;
+  const sh = (t, s) => { const q = gl.createShader(t); gl.shaderSource(q, s); gl.compileShader(q); return q; }; prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; return false; } gl.useProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); const a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  for (const k of ['R', 'cam', 'cx', 'mx', 'y0', 't', 'dim', 'w', 'fa', 'fb', 'A', 'B']) U_[k] = gl.getUniformLocation(prog, k); return true;
+}
+// Sem WebGL (ou se o aparelho desistir dele no meio): outro canvas, com o chão em faixas
+function plain() { gl = null; tex = {}; const c = cvs(GC.width, GC.height); c.className = 'tm-g'; GC.replaceWith(c); GC = c; flat = c.getContext('2d'); need = true; }
+if (!setup()) plain(); else GC.addEventListener('webglcontextlost', () => { plain(); wake(); });
+const IMG = {}, load = src => IMG[src] || (IMG[src] = (() => { const i = new Image(); i.onload = () => { need = true; wake(); }; i.onerror = () => { setTimeout(() => { delete IMG[src]; wake(); }, 4000); }; i.src = src; return i; })());
+const ready = i => i.complete && i.naturalWidth > 0;
+function texture(w) {
+  if (tex[w]) return tex[w]; const i = load(`trinca-chao${w}.webp`); if (!ready(i)) { if (!tex.none) { tex.none = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex.none); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([70, 24, 44, 255])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); } return tex.none; }
+  const max = gl.getParameter(gl.MAX_TEXTURE_SIZE); let src = i; if (i.naturalHeight > max) { src = cvs(Math.round(i.naturalWidth * max / i.naturalHeight), max); src.getContext('2d').drawImage(i, 0, 0, src.width, max); }
+  const t = tex[w] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const e = gl.getExtension('EXT_texture_filter_anisotropic'); if (e) gl.texParameterf(gl.TEXTURE_2D, e.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(e.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); return t;
+}
+function ground() { try { paint(); } catch (e) { if (!gl) throw e; plain(); paint(); } }
+function paint() {
+  const low = uAt(vh), r = Math.max(0, Math.floor(low / LEN)), a = r % 4, b = (r + 1) % 4, base = r * LEN;
+  if (gl) {
+    gl.viewport(0, 0, GC.width, GC.height); gl.activeTexture(gl.TEXTURE0); const ta = texture(a); gl.bindTexture(gl.TEXTURE_2D, ta); gl.activeTexture(gl.TEXTURE1); const tb = uAt(0) > base + LEN - OV ? texture(b) : tex[b] || ta; gl.bindTexture(gl.TEXTURE_2D, tb); gl.uniform1i(U_.A, 0); gl.uniform1i(U_.B, 1);
+    gl.uniform2f(U_.R, W / Z, vh); gl.uniform1f(U_.cam, cam - base); gl.uniform1f(U_.cx, camX()); gl.uniform1f(U_.mx, mid); gl.uniform1f(U_.y0, y0); gl.uniform1f(U_.t, calm() ? 0 : tm % 4000); gl.uniform1f(U_.dim, mode === 'jogo' ? .30 : 0); gl.uniform2i(U_.w, a, b); gl.uniform3fv(U_.fa, FOG[a]); gl.uniform3fv(U_.fb, FOG[b]); gl.drawArrays(gl.TRIANGLES, 0, 3); return;
+  }
+  const x = flat, k = dpr * Z; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = css(FOG[a]); x.fillRect(0, 0, GC.width, GC.height); x.setTransform(k, 0, 0, k, 0, 0); const st = 2 / Z;
+  for (const [i, bs] of [[load(`trinca-chao${b}.webp`), base + LEN], [load(`trinca-chao${a}.webp`), base]]) { if (!ready(i)) continue; const q = i.naturalHeight / (LEN + OV); for (let y = 0; y < vh; y += st) { const s = (y - y0 + HT) / HT, u1 = uAt(y) - bs, u2 = uAt(y + st) - bs; if (s < .1 || u1 > LEN || u2 < -OV) continue; x.drawImage(i, 0, (LEN - u1) * q, i.naturalWidth, Math.max(.5, (u1 - u2) * q), mid + (-WID / 2 - camX()) * s, y, WID * s, st + .4); } }
+  const g = x.createLinearGradient(0, 0, 0, vh); g.addColorStop(0, css(FOG[a])); g.addColorStop(.35, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W / Z, vh); if (mode === 'jogo') { x.fillStyle = 'rgba(20,4,30,.3)'; x.fillRect(0, 0, W / Z, vh); }
+}
+
+// ---------- Paradas e órgãos ----------
+const cut = {}; // órgão pronto; dark = a versão apagada, das fases que ainda não abriram
+function organ(w, k, dark) {
+  const id = w + '.' + k + (dark ? 'd' : ''); if (cut[id]) return cut[id]; const i = load(`trinca-marcos${w}.webp`); if (!ready(i)) return null; const z = i.naturalWidth / 3, c = cvs(z, z), x = c.getContext('2d'); x.drawImage(i, k % 3 * z, Math.floor(k / 3) * z, z, z, 0, 0, z, z);
+  if (dark) { x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(26,12,48,.74)'; x.fillRect(0, 0, z, z); } return (cut[id] = c);
+}
+const star5 = (x, X, Y, r, c) => { x.beginPath(); for (let i = 0; i < 10; i++) { const a = -1.571 + i * .6283, q = i % 2 ? r * .47 : r; x.lineTo(X + Math.cos(a) * q, Y + Math.sin(a) * q); } x.closePath(); x.lineJoin = 'round'; x.lineWidth = r * .55; x.strokeStyle = '#5a2b00'; x.stroke(); x.fillStyle = c; x.fill(); };
+const side = n => (path(at(n)) > 0 ? -1 : 1); // o órgão fica do lado oposto da curva
+function node(n) {
+  const u = at(n), p = P(u, path(u)), k = p.s, st = K.stars(n), now = n === mine(), shut = n > mine(), pop = arrive[n] ? clamp((tm - arrive[n]) / .5, 0, 1) : 1, b = 1 + (now && !calm() ? .05 * Math.sin(tm * 4.2) : 0) + (pop < 1 ? .45 * Math.sin(pop * Math.PI) : 0), rx = 33 * k * b, ry = rx * TILT * k, h = 10 * k; if (p.y < -40 || p.y > vh + 60) return;
+  const [c1, c2, c3] = shut ? ['#7d7396', '#4d4467', '#241b3a'] : now ? ['#ff9fd0', '#ee1d86', '#7c0a4a'] : ['#fff0a6', '#ffb71b', '#96560a'], el = (y, a, r, f) => { O.fillStyle = f; O.beginPath(); O.ellipse(p.x, y, a, r, 0, 0, 7); O.fill(); };
+  if (now && !calm()) { const q = tm * .7 % 1; O.globalAlpha = (1 - q) * .8; O.strokeStyle = '#ffd3ea'; O.lineWidth = 4 * k; O.beginPath(); O.ellipse(p.x, p.y, rx * (1 + q * .9), ry * (1 + q * .9), 0, 0, 7); O.stroke(); O.globalAlpha = 1; }
+  el(p.y + h + 5 * k, rx * 1.16, ry * 1.12, 'rgba(12,2,24,.42)'); el(p.y + h, rx, ry, c3); O.fillStyle = c3; O.fillRect(p.x - rx, p.y, rx * 2, h); const g = O.createLinearGradient(0, p.y - ry, 0, p.y + ry); g.addColorStop(0, c1); g.addColorStop(1, c2); el(p.y, rx, ry, g); O.strokeStyle = 'rgba(255,255,255,.75)'; O.lineWidth = 2.2 * k; O.beginPath(); O.ellipse(p.x, p.y, rx * .84, ry * .82, 0, 0, 7); O.stroke();
+  O.save(); O.translate(p.x, p.y); O.scale(1, .5 + TILT * k * .5);
+  if (shut) { O.strokeStyle = '#d9d2ea'; O.fillStyle = '#d9d2ea'; O.lineWidth = 3.4 * k; O.beginPath(); O.arc(0, -4 * k, 6 * k, Math.PI, 0); O.stroke(); O.beginPath(); O.roundRect(-9 * k, -4 * k, 18 * k, 14 * k, 3 * k); O.fill(); }
+  else { O.font = `700 ${27 * k}px ${K.font()}`; O.textAlign = 'center'; O.textBaseline = 'middle'; O.fillStyle = now ? '#fff' : '#6b3500'; O.fillText(n, 0, 1.5 * k); } O.restore();
+  if (st) for (let i = 0; i < 3; i++) { const z = 7.6 * k * (i === 1 ? 1.15 : 1) * (pop < 1 ? pop * 1.5 : 1); star5(O, p.x + (i - 1) * 19 * k, p.y + ry + h + (i === 1 ? 9 : 5) * k, z, i < st ? '#ffd735' : '#6d5a86'); }
+}
+function mark(n) {
+  const w = world(n), k = spot(n), u = at(n) + 34, sd = side(n), p = P(u, path(u) + sd * 134), s = p.s, shut = n > mine(), i = organ(w, k, shut), pop = arrive[n] ? clamp((tm - arrive[n]) / .7, 0, 1) : 1; if (p.y < -30 || p.y > vh + 150 * s) return;
+  let a = 1, b = 1, lift = 0; if (!calm() && !shut) { const t = tm + n * .7; if (w === 0 && k === 3) { const q = tm % .8 / .8; a = b = 1 + .09 * Math.exp(-(((q - .08) / .06) ** 2)) + .05 * Math.exp(-(((q - .42) / .06) ** 2)); } else if (w === 0 && k === 2) { a = 1 + .045 * Math.sin(t * 1.5); b = 1 + .025 * Math.sin(t * 1.5); } else if (w === 1) { a = 1 + .025 * Math.sin(t * 2.4); b = 1 - .025 * Math.sin(t * 2.4); } else lift = 3 + 3 * Math.sin(t * 1.8); }
+  if (pop < 1) { const q = 1 + .35 * Math.sin(pop * 9.4) * (1 - pop); a *= q; b *= 2 - q; }
+  const z = 146 * s; O.fillStyle = 'rgba(10,2,22,.40)'; O.beginPath(); O.ellipse(p.x + 5 * s, p.y, z * .40 * (1 - lift * .012), z * .12, 0, 0, 7); O.fill();
+  if (!shut) { const g = O.createRadialGradient(p.x, p.y - z * .5, 0, p.x, p.y - z * .5, z * .72); g.addColorStop(0, 'rgba(255,240,220,.34)'); g.addColorStop(1, 'rgba(255,240,220,0)'); O.fillStyle = g; O.fillRect(p.x - z, p.y - z * 1.3, z * 2, z * 1.6); }
+  if (i) O.drawImage(i, p.x - z * a / 2, p.y - z * b * .97 - lift * s, z * a, z * b);
+  if (mode === 'jogo') return; const t = names[w][k], fs = Math.max(11.5, 15 * s); O.font = `600 ${fs}px ${K.font()}`; O.textAlign = 'center'; O.textBaseline = 'middle'; const tw = O.measureText(t).width + fs * 1.3, X = clamp(p.x, tw / 2 + 5, W / Z - tw / 2 - 5), Y = p.y + 12 * s; O.fillStyle = shut ? 'rgba(40,26,66,.88)' : 'rgba(255,255,255,.95)'; O.beginPath(); O.roundRect(X - tw / 2, Y - fs * .8, tw, fs * 1.6, fs * .8); O.fill(); O.fillStyle = shut ? '#cfc6e4' : '#3a1446'; O.fillText(t, X, Y + fs * .06);
+}
+// Nome do tema pintado no chão, na entrada de cada região
+function title(r) { const u = r * LEN + 52, p = P(u, path(u)), s = p.s; if (p.y > vh + 40) return; O.save(); O.translate(p.x, p.y); O.scale(s, s * s * TILT); O.font = `700 46px ${K.font()}`; O.textAlign = 'center'; O.textBaseline = 'middle'; O.lineJoin = 'round'; O.lineWidth = 11; O.strokeStyle = 'rgba(30,6,44,.72)'; const t = K.themes[r % 4]; O.strokeText(t, 0, 0); O.fillStyle = '#fff'; O.fillText(t, 0, 0); O.restore(); }
+function over() {
+  O.setTransform(dpr * Z, 0, 0, dpr * Z, 0, 0); O.clearRect(0, 0, W / Z, vh); const lo = Math.max(1, Math.floor((uAt(vh + 150) - 130) / GAP) + 1), hi = Math.floor((uAt(0) - 130) / GAP) + 1;
+  for (let n = hi; n >= lo; n--) { const u = at(n), a = mode === 'jogo' ? 1 : clamp((yOf(s_(u)) - 66 / Z) / 60, 0, 1); if (!a) continue; O.globalAlpha = a; mark(n); if (mode === 'jogo') continue; node(n); }
+  if (mode !== 'jogo') for (let n = hi; n >= lo; n--) if (spot(n) === 0) { O.globalAlpha = clamp((yOf(s_(at(n) - 78)) - 66 / Z) / 60, 0, 1); title(Math.floor((n - 1) / LEG)); } O.globalAlpha = 1; // por cima dos órgãos, para ler inteiro
+  parts = parts.filter(p => tm < p.t0 + p.d); for (const p of parts) { const q = (tm - p.t0) / p.d; if (q < 0) continue; const g = P(p.u, p.x), s = g.s, X = g.x + p.vx * q * s, Y = g.y - (p.h + p.vy * q - p.g * q * q) * s; O.globalAlpha = p.k === 'ring' ? 1 - q : Math.min(1, (1 - q) * 2); if (p.k === 'star') star5(O, X, Y, p.r * s, p.c); else if (p.k === 'ring') { O.strokeStyle = p.c; O.lineWidth = 7 * s * (1 - q); O.beginPath(); O.ellipse(X, Y, p.r * s * q, p.r * s * s * TILT * q, 0, 0, 7); O.stroke(); } else { O.fillStyle = p.c; O.beginPath(); O.arc(X, Y, p.r * s * (p.k === 'dust' ? .5 + q : 1), 0, 7); O.fill(); } } O.globalAlpha = 1;
+}
+const spark = (o, d = 0) => { if (!calm()) parts.push({ t0: tm + d, u: pos, x: path(pos), vx: 0, vy: 0, g: 0, h: 0, r: 5, d: .5, c: '#fff', k: 'dot', ...o }); };
+function burst(n, u = at(n), x = path(u), h = 10) { for (let i = 0; i < 26; i++) { const a = Math.random() * 6.3, v = 50 + Math.random() * 110; spark({ u, x, h, k: i % 3 ? 'dot' : 'star', vx: Math.cos(a) * v, vy: 90 + Math.random() * 150, g: 190, r: 4 + Math.random() * 5, d: .8 + Math.random() * .5, c: ['#ffd735', '#fff', TINT[world(n)], '#ff5fa9'][i % 4] }); } spark({ u, x, k: 'ring', r: 120, d: .6, c: '#fff' }); }
+
+// ---------- Boneca ----------
+// Duas: de frente, quando para ou volta, e de costas, quando avança. Ao virar, a troca acontece no meio do giro
+let dolls = null, back = false, turn = 0, lean = 0;
+function dress() { if (dolls) return; DOG.innerHTML = D.dance('hello') + D.dance('walk', '', true); dolls = [...DOG.children].map(e => D.doll(e)); dolls[1].svg.style.display = 'none'; }
+const say = m => { dress(); dolls[0].go(m); };
+let side_ = false; // para que lado ela deve ficar
+function face(b) { side_ = b; if (b !== back && turn <= 0) turn = 1; }
+function dog(dt, sp) {
+  dress(); if (turn > 0) { const q = turn; turn = Math.max(0, turn - dt * (calm() ? 99 : 5.5)); if (q > .5 && turn <= .5 && back !== side_) { back = side_; dolls[0].svg.style.display = back ? 'none' : ''; dolls[1].svg.style.display = back ? '' : 'none'; } }
+  else if (back !== side_) turn = 1; const p = P(pos, path(pos)), s = p.s * Z, d = dolls[back ? 1 : 0], sl = (path(pos + 6) - path(pos - 6)) / 12, to = sp ? clamp(sl * (back ? 13 : -13), -9, 9) : 0; lean += (to - lean) * Math.min(1, dt * 8); d.step(sp ? dt * clamp(sp / 235, .6, 1.9) : dt);
+  const f = Math.max(.06, Math.abs(1 - 2 * turn)); DOG.style.transform = `translate(${(p.x * Z).toFixed(1)}px,${((p.y - 3 * p.s) * Z).toFixed(1)}px) scale(${(s * f).toFixed(4)},${s.toFixed(4)}) rotate(${lean.toFixed(1)}deg)`; DOG.style.visibility = p.y < -10 || p.s < .5 ? 'hidden' : '';
+}
+
+// ---------- Caminhada ----------
+// Vai da parada atual até a fase n, para a frente ou para trás. Um toque no meio do caminho só muda o destino, sem parar.
+// Devolve true se chegou (false = outro toque tomou o lugar)
+let v = 0;
+function walk(n) {
+  const old = trip, to = at(n); trip = null; if (old) old.ok(false); goal = null; free = !!(drag && drag.mv); if (Math.abs(to - pos) < 1 && Math.abs(v) < 5) { face(false); if (!free) goal = to; wake(); return Promise.resolve(true); } if (calm()) { pos = cam = to; v = 0; need = true; wake(); return Promise.resolve(true); }
+  const b = to > pos; if (b !== back || !old) { face(b); if (b) dolls && dolls[1].go('walk'); else say('walk'); } return new Promise(ok => { trip = { to, ok }; wake(); });
+}
+let foot_ = 0, trail = 0;
+function stride(dt) {
+  if (!trip) return 0; const q = trip, d = q.to - pos, l = Math.abs(d), dir = Math.sign(d), max = 235 + Math.max(0, l - 300) * .55, want = turn > .5 ? 0 : dir * Math.min(max, Math.sqrt(2 * 520 * l) + 12); v += clamp(want - v, -1100 * dt, 1100 * dt); const was = pos; pos += v * dt;
+  trail += Math.abs(pos - was); if (trail > 67) { trail -= 67; foot_++; K.step(world(Math.max(1, Math.round((pos - 130) / GAP) + 1)), foot_); for (let i = 0; i < 3; i++) spark({ x: path(pos) + (foot_ % 2 ? 13 : -13), vx: (Math.random() - .5) * 34, vy: 10 + Math.random() * 14, g: 8, r: 4 + Math.random() * 3, k: 'dust', d: .45, c: TINT[Math.floor(Math.max(0, pos) / LEN) % 4] }); }
+  if ((q.to - pos) * dir <= .6 && dir * v > 0) { pos = q.to; const sp = Math.abs(v); v = 0; trip = null; if (back) face(false); if (!free) goal = q.to; spark({ k: 'ring', r: 70, d: .4, c: '#fff' }); q.ok(true); return sp * .5; } return Math.abs(v);
+}
+
+// ---------- Relógio ----------
+const wake = () => { if (!raf && on) { last = 0; raf = requestAnimationFrame(frame); } };
+function frame(now) {
+  raf = 0; if (!on || !K.cur()) return; if (!W || K.root.clientHeight !== H || K.root.clientWidth !== W) size(); if (!W) return;
+  if (mode === 'jogo') { if (need || cam !== goal) { const dt = last ? Math.min(.04, (now - last) / 1000) : .016; last = now; tm += dt; cam += (goal - cam) * Math.min(1, dt * 5); if (Math.abs(goal - cam) < .5 || calm()) cam = goal; need = false; ground(); over(); if (cam !== goal) raf = requestAnimationFrame(frame); } return; } // na partida o fundo fica parado, para poupar a bateria
+  const act = trip || drag || Math.abs(vel) > 4 || goal != null || parts.length || turn > 0 || slip; if (!act && last && now - last < 30) { raf = requestAnimationFrame(frame); return; } // parado, desenha pela metade
+  const dt = last ? Math.min(.05, (now - last) / 1000) : .016; last = now; tm += dt; const sp = stride(dt); if (slip) { slip *= Math.exp(-dt * 9); if (Math.abs(slip) < .4) slip = 0; y0 = base + slip; need = true; }
+  if ((trip || sp) && !free && !(drag && drag.mv)) { cam += (pos - cam) * Math.min(1, dt * 7); vel = 0; } else if (goal != null && !(drag && drag.mv)) { cam += (goal - cam) * Math.min(1, dt * 6); if (Math.abs(goal - cam) < 1) { cam = goal; goal = null; } } else if (!drag && Math.abs(vel) > 4) { cam += vel * dt; vel *= Math.exp(-dt * 3.2); }
+  cam = clamp(cam, 90, top()); ground(); over(); dog(dt, sp); K.seen(Math.max(1, Math.round((cam - 130) / GAP) + 1), Math.abs(cam - pos) > 320 || P(pos, 0).y * Z > (W > H * 1.2 ? H : H - foot) + 12); if (!calm() || act || need) { need = false; raf = requestAnimationFrame(frame); }
+}
+const top = () => at(mine()) + 620; // dá para espiar um pouco à frente
+
+// ---------- Toque ----------
+let drag = null, vel = 0; const E = K.root;
+E.addEventListener('pointerdown', e => { if (mode !== 'mapa') return; drag = { y: e.clientY, x: e.clientX, cam, t: performance.now(), ly: e.clientY, mv: false }; vel = 0; goal = null; wake(); });
+addEventListener('pointermove', e => { if (!drag) return; if (!drag.mv) { if (Math.hypot(e.clientY - drag.y, e.clientX - drag.x) < 8) return; drag.mv = true; drag.cam = cam; drag.y = drag.ly = e.clientY; if (trip) free = true; } const dy = e.clientY - drag.y; const n = performance.now(), k = 1.25 / Z; vel = vel * .6 + (e.clientY - drag.ly) * k / Math.max(.008, (n - drag.t) / 1000) * .4; drag.t = n; drag.ly = e.clientY; cam = drag.cam + dy * k; wake(); });
+addEventListener('pointerup', e => {
+  if (!drag) return; const d = drag; drag = null; if (d.mv) { if (performance.now() - d.t > 90) vel = 0; vel = clamp(vel, -2600, 2600); return; } const r = E.getBoundingClientRect(), x = (e.clientX - r.left) / Z, y = (e.clientY - r.top) / Z, me = P(pos, path(pos)), u = uAt(y); let b = null, bd = 1e9;
+  spark({ u, x: camX() + (x - mid) / s_(u), k: 'ring', r: 46, d: .45, c: '#fff' }); if (!trip && Math.abs(x - me.x) < 46 * me.s && y > me.y - 118 * me.s && y < me.y + 34 * me.s) { K.tap(api.at()); return; }
+  for (let n = Math.max(1, Math.floor((cam - 130) / GAP) - 1); n < (cam - 130) / GAP + 6; n++) { const u = at(n), a = P(u, path(u)), m = P(u + 34, path(u + 34) + side(n) * 134); for (const [q, z] of [[Math.hypot(x - a.x, (y - a.y) * 1.1), Math.max(30, 44 * a.s)], [Math.hypot(x - m.x, y - m.y + 66 * m.s), 66 * m.s]].slice(0, !trip && n === api.at() ? 1 : 2)) if (q < z && q / z < bd) { bd = q / z; b = n; } } // o órgão de onde ela está fica à frente dela: tocar nele avança
+  K.tap(b, y < me.y ? 1 : -1); // fora de uma parada: à frente dela avança uma fase, atrás volta uma
+});
+addEventListener('pointercancel', () => { drag = null; }); new ResizeObserver(() => { size(); wake(); }).observe(E);
+
+const api = { LEG, world, spot, walk, burst, say, wake,
+  open(n, h) { on = true; mode = 'mapa'; foot = h; E.dataset.m = 'mapa'; if (trip) trip.ok(false); trip = null; vel = v = 0; goal = null; pos = cam = at(n); side_ = free = false; slip = 0; size(); dress(); if (back) { back = false; dolls[0].svg.style.display = ''; dolls[1].svg.style.display = 'none'; } turn = 0; load(`trinca-marcos${world(n + 1)}.webp`); wake(); },
+  // Fundo da partida: o mesmo lugar do mapa, visto de perto
+  match(n) { if (trip) trip.ok(false); trip = null; v = slip = 0; mode = 'jogo'; on = true; E.dataset.m = 'jogo'; goal = at(n) - 20; if (Math.abs(cam - goal) > 900) cam = goal - 260; size(); wake(); },
+  pop(n) { arrive[n] = tm; burst(n); }, look(n) { free = false; goal = at(n); wake(); }, foot(h) { if (h !== foot) { const o = y0; foot = h; slip = 0; size(); slip = calm() ? 0 : o - base; y0 = base + slip; wake(); } }, stop() { on = false; drag = null; }, moving: () => !!trip,
+  // Parada seguinte para o lado d; andando, conta do destino (mesmo lado) ou de onde ela está (meia-volta)
+  next(d, to) { const q = (pos - 130) / GAP + 1, r = Math.round(q), same = to && Math.sign(to - q) === d; return same ? to + d : Math.abs(q - r) < .04 ? r + d : d > 0 ? Math.ceil(q) : Math.floor(q); }, at: () => Math.round((pos - 130) / GAP) + 1, st: () => ({ pos, cam, back, v, gl: !!gl, at: P(pos, path(pos)), Z }) };
+return api;
+};

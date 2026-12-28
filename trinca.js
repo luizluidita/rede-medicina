@@ -283,7 +283,8 @@ function beep(k, a) {
   try { if (!AC) audio(new (window.AudioContext || window.webkitAudioContext)()); if (AC.state !== 'running') AC.resume(); if (k === 'org') orgSom(a); else SND[k](a); } catch { /* sem som */ }
 }
 // Vibração do celular (Android; o iPhone não deixa um site vibrar). Liga e desliga no menu, e vale para todos os jogos. Cada peça tem o seu ritmo, junto com a animação
-const shake = p => { try { if (navigator.vibrate && localStorage.getItem('m_vib') !== '0') navigator.vibrate(p); } catch { /* sem vibração */ } };
+let buzzed = false; // só corta a vibração que este jogo começou
+const shake = p => { if (K.cur() !== 'trinca') return; try { if (navigator.vibrate && localStorage.getItem('m_vib') !== '0') { buzzed = true; navigator.vibrate(p); } } catch { /* sem vibração */ } };
 const canVib = () => typeof navigator.vibrate === 'function' && !/iP(hone|ad|od)/.test(navigator.userAgent), vibOn = () => { try { return localStorage.getItem('m_vib') !== '0'; } catch { return true; } };
 const BUZ = { choque: [30, 25, 30, 25, 30, 25, 80], coringa: [60, 90, 60, 90, 150], capsula: [160], ambulancia: [45, 60, 45, 60, 45, 60, 45, 60, 100], dupla: [80, 40, 80, 40, 220], caixa: [18, 45, 18, 45, 18, 45, 18, 45, 18, 45, 18, 45, 18, 45], abriu: [70], nasceu: [28, 40, 45], vento: [320], quebra: [35], nao: [30, 50, 30], perdeu: [220], salvo: [40, 50, 90], ganhou: [50, 60, 50, 60, 50, 60, 260], pouso: [70], festa: [90, 50, 160] };
 const buz = (k, d = 0) => { if (d) { const me = run; setTimeout(() => { if (me === run) shake(BUZ[k]); }, d); } else shake(BUZ[k]); };
@@ -299,11 +300,11 @@ const LOADED = () => ({ best: 0, far: 0, at: 0, star: {}, seen: {}, st: {}, md: 
 const stored = () => { try { const o = JSON.parse(localStorage.getItem(sKey()) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; } };
 // Junta o que outra aba deste aparelho já conquistou: fica sempre o maior, para uma aba não apagar o progresso da outra
 function blend(o) {
-  for (const k of ['best', 'far', 'pz']) if (o[k] > S[k]) S[k] = o[k]; for (const k of ['star', 'seen', 'st']) if (o[k] && typeof o[k] === 'object') for (const i in o[k]) if (o[k][i] > (S[k][i] || 0)) S[k][i] = o[k][i];
+  for (const k of ['best', 'far', 'pz']) if (typeof o[k] === 'number' && o[k] > S[k]) S[k] = o[k]; for (const k of ['star', 'seen', 'st']) if (o[k] && typeof o[k] === 'object') for (const i in o[k]) if (o[k][i] > (S[k][i] || 0)) S[k][i] = o[k][i];
   if (Array.isArray(o.md) && S.md) o.md.forEach((t, i) => { if (t > (S.md[i] || 0)) S.md[i] = t; });
 }
 addEventListener('storage', e => { if (S && e.key === sKey()) { blend(stored()); if (M) M.wake(); } });
-function load() { S = { ...LOADED(), ...stored() }; for (const [k, v] of Object.entries(LOADED())) if (v != null && (S[k] == null || typeof S[k] !== typeof v || Array.isArray(S[k]) !== Array.isArray(v))) S[k] = v; if (S.md && !Array.isArray(S.md)) S.md = null; if (S.game && !(Array.isArray(S.game.g) && S.game.g.length === N && S.game.g.every(Boolean) && Array.isArray(S.game.tally))) S.game = null; if (S.first != null) { delete S.first; for (let n = 1; n <= S.far; n++) S.star[n] = 1; if (S.game) S.game.lost = 1; } if (!S.at) S.at = S.far + 1; if (S.game && S.game.lost) { S.best = Math.max(S.best, S.game.pts); S.game = null; } if (!S.md) S.md = MEDALS.map(m => grade(m, stat(m[0]))); }
+function load() { S = { ...LOADED(), ...stored() }; for (const [k, v] of Object.entries(LOADED())) if (v != null && (S[k] == null || typeof S[k] !== typeof v || Array.isArray(S[k]) !== Array.isArray(v))) S[k] = v; if (S.md && !Array.isArray(S.md)) S.md = null; if (S.game && !(Array.isArray(S.game.g) && S.game.g.length === N && S.game.g.every(Boolean) && Array.isArray(S.game.tally) && Array.isArray(S.game.want) && S.game.n0 >= 1 && S.game.left >= 0)) S.game = null; if (S.run && !(S.run.pts >= 0 && S.run.clean >= 0)) delete S.run; if (S.first != null) { delete S.first; for (let n = 1; n <= S.far; n++) S.star[n] = 1; if (S.game) S.game.lost = 1; } if (!(S.at >= 1 && S.at <= reach())) S.at = S.far + 1; if (S.game && S.game.lost) { S.best = Math.max(S.best, S.game.pts); S.game = null; } if (!S.md) S.md = MEDALS.map(m => grade(m, stat(m[0]))); }
 const save = () => { blend(stored()); try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
 const num = n => n.toLocaleString('pt-BR');
 const today = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
@@ -596,8 +597,9 @@ async function teach([, t, s]) {
 }
 // Paciente que chegou embaixo sai do tabuleiro
 async function leave(ex) {
+  const me = run;
   for (const i of ex) { saved++; pts += 500; score(i % W, row(i), '+500', '#5dffab', true); flash(i, '#5dffab', 2.6); fx({ k: 'ring', x: X(i % W), y: Y(row(i)), r: size * 1.8, w: size * .25, c: '#5dffab', d: 460 }); V.delete(g[i].id); fly(i, 0, 0, 5); }
-  hud(); beep('win1'); buz('salvo'); shout('Salvo!', true); await wait(320); const d = drop(g, new Set(ex), [], L.k); g = d.g; fall(d.from); await settled();
+  hud(); beep('win1'); buz('salvo'); shout('Salvo!', true); await wait(320); if (me !== run) return; const d = drop(g, new Set(ex), [], L.k); g = d.g; fall(d.from); await settled();
 }
 const done = () => (L.m === 'junte' ? got >= L.need : L.m === 'pedido' ? want.every(t => tally[t] >= L.need) : L.m === 'limpe' ? !walls() : saved >= L.need);
 // A reação em cadeia, até o tabuleiro parar. a e b = casas da troca; sem elas, só o que já estiver alinhado. Falso = a partida mudou no meio
@@ -827,7 +829,7 @@ let M = null, goto_ = 0;
 // Volta das doenças (2ª, 4ª...): cada lugar tem uma doença, e o causador vai embora quando a fase é vencida
 const illOf = n => (lapOf(n) % 2 ? ILLS[(n - 1) % TURN] : null), place_ = n => (illOf(n) || {}).name || WORLDS[themeOf(n)].places[(n - 1) % LEG], star3 = n => [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < n ? 'on' : ''}" aria-hidden="true"><path d="M12 2.500l2.900 6.200 6.800.800-5 4.600 1.300 6.700L12 17.500l-6 3.300 1.300-6.700-5-4.600 6.800-.800Z"/></svg>`).join('');
 const goalOf = n => { const p = phase(n), f = fatN(n, themeOf(n)); return p.m === 'junte' ? `Junte ${p.need} peças` : p.m === 'pedido' ? `Junte ${p.need} de cada peça do pedido` : p.m === 'limpe' ? (f ? `Quebre ${p.need} placas de gordura` : `Solte ${p.need} peças presas`) : `Salve ${p.need} pacientes`; };
-function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), name: place_, ill: illOf, themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', got: n => (S.pz || 0) >= n / TURN, far: front, top: reach, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen, wear, gift: (x, X, Y, z) => { const q = IMG.naturalWidth / 6; if (q) x.drawImage(IMG, q, q * 5, q, q, X, Y, z, z); } })); }
+function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), name: place_, ill: illOf, themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', got: n => (S.pz || 0) >= Math.min(n / TURN, WEAR.length), far: front, top: reach, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen, wear, gift: (x, X, Y, z) => { const q = IMG.naturalWidth / 6; if (q) x.drawImage(IMG, q, q * 5, q, q, X, Y, z, z); } })); }
 function field() { tellOff(); vw++; if ($('#tvK').contains(document.activeElement)) B.focus({ preventScroll: true }); $('#tvK').hidden = true; $('#s-trinca').classList.remove('mapa'); $('#tvMap').hidden = false; $('#tvMn').hidden = true; theMap().match(n0); amb(cw); }
 const at_ = () => goto_ || S.at;
 // ---------- Prêmio de cada volta no mapa: uma roupa nova para a Boneca ----------
@@ -902,13 +904,14 @@ function amb(w) {
 }
 document.addEventListener('visibilitychange', () => { if (B) amb(-1); }); addEventListener('pointerup', () => { if (B && K.cur() === 'trinca' && !amN) setTimeout(() => amb(-1), 30); });
 
+let other = false; // entrou outra conta: a Boneca troca de roupa
 function home() {
-  if (!B) build(); sheet(); if (!S) load(); somShow(); $('#tvMap').innerHTML = PIN; $('#tvMn').innerHTML = ic('trophy', 22);
+  if (!B) build(); sheet(); if (!S) load(); if (other) { other = false; if (M) M.redress(); } somShow(); $('#tvMap').innerHTML = PIN; $('#tvMn').innerHTML = ic('trophy', 22);
   if (F && F.off) { F.off = false; requestAnimationFrame(festa); }
   if (on) { fit(); wake(); theMap().match(n0); amb(cw); if (!busy) tips(); } else if (!M || $('#tvK').hidden || !$('#s-trinca').classList.contains('mapa')) { if ($('#tvV').hidden || !n0) { newDay(); save(); mapa(); } } else { M.open(S.at, card()); amb(themeOf(S.at)); }
 }
 // Saiu da tela: a partida fica como estava e continua quando a pessoa volta
-function stop() { clearTimeout(tipT); clearTimeout(idleT); dr = null; if (goto_) { S.at = goto_; goto_ = 0; save(); } if (M) M.stop(); if (B) setTimeout(() => amb(-1), 0); setTimeout(() => { if (AC && AC.state === 'running' && K.cur() !== 'trinca') AC.suspend(); }, 2500); }
+function stop() { if (buzzed) try { buzzed = false; navigator.vibrate(0); } catch { /* sem vibração */ } clearTimeout(tipT); clearTimeout(idleT); dr = null; if (goto_) { S.at = goto_; goto_ = 0; save(); } if (M) M.stop(); if (B) setTimeout(() => amb(-1), 0); setTimeout(() => { if (AC && AC.state === 'running' && K.cur() !== 'trinca') AC.suspend(); }, 2500); }
 window.M_TRINCA_ON = () => K.cur() === 'trinca' && on; // não atualizar o app no meio da partida
-return { entry, home, stop, reset() { stop(); run++; on = false; busy = true; g = null; Q = null; S = null; hide(); $('#tvE').innerHTML = ''; } };
+return { entry, home, stop, reset() { stop(); run++; on = false; busy = true; g = null; Q = null; S = null; hide(); n0 = 0; goto_ = 0; other = true; if (B) $('#tvK').hidden = true; $('#tvE').innerHTML = ''; } };
 };

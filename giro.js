@@ -135,7 +135,11 @@ let S = null, sOf = '';
 let boss = false;
 const gift = () => { S.fig = STICKERS.map(f => f.name); S.ph = PHOTOS.map(p => p[0]); S.tips = Math.max(S.tips, 20); if (!S.gift) { S.gift = 1; S.up = { spin: 1, party: 1 }; } };
 const sKey = () => 'm_giro_' + (K.me() ? K.me().id : '');
-function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; boss = DATA.owner(K.me()); if (boss) gift(); }
+function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } fix(); S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; boss = DATA.owner(K.me()); if (boss) gift(); }
+// Dado estragado volta ao valor inicial, em vez de travar o jogo
+function fix() { const D0 = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0 }; for (const [k, v] of Object.entries(D0)) if (S[k] == null || typeof S[k] !== typeof v || Array.isArray(S[k]) !== Array.isArray(v)) S[k] = v; if (S.due && !PZ.some(p => p[0] === S.due)) S.due = ''; }
+// Outra aba deste aparelho gravou: usa o que ela guardou, para uma não apagar o progresso da outra
+let stale = false; addEventListener('storage', e => { if (S && e.key === sKey()) { S = null; load(); stale = true; } });
 const save = () => { try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
 const done = n => S.st[n] > 0, next = () => { for (let n = 1; n <= TOTAL; n++) if (!done(n)) return n; return TOTAL; }, open = n => boss || n === 1 || done(n - 1) || done(n);
 const today = () => new Date().toLocaleDateString('sv'), wheelOk = () => S.day !== today();
@@ -346,8 +350,10 @@ function scene(th) {
   $('#giFl').innerHTML = [0, 1, 2, 3, 4, 5].map(i => `<i style="left:${[4, 78, 14, 84, 40, 60][i]}%;top:${[10, 6, 46, 40, 74, 22][i]}%;--z:${[54, 70, 40, 48, 64, 36][i]}px;animation-duration:${9 + i * 1.7}s;animation-delay:${-i * 2.3}s">${pic(th, i)}</i>`).join('');
 }
 async function start(n) {
+  moves.clear(); $('#s-giro').classList.remove('fest', 'gi-hot', 'gi-go_', 'gi-tn'); $('#giLt').classList.remove('fast'); // sobras de uma fase largada no meio
   run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = drops = ask_ = tense = null; small(); first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
-  const up = S.up; S.up = {}; const got_ = []; if (up.spin) { left += 2; got_.push('+2 giros'); } if (up.time) { T0 *= 2; got_.push('tempo em dobro'); } save();
+  // O prêmio da roleta só é gasto no primeiro giro: recarregar antes disso não o perde
+  const up = S.up, got_ = []; if (up.spin) { left += 2; got_.push('+2 giros'); } if (up.time) { T0 *= 2; got_.push('tempo em dobro'); }
   cs = deal(L, target, 'none').cs; reels = cs.map(rest); state = 'wait'; hud(); fit(); await sprites(L.th); if (me !== run_) return;
   card(first1 ? `<i>${pic(L.th, 0)}</i><div><b>Junte 3 iguais e salve ${who()[0]}</b><p>Não juntou, perdeu o giro. Se der sorte, você salva empurrando uma coluna.</p></div>` : `<i>${pic(L.th, target)}</i><div><b>${got_.length ? 'Prêmio da roleta: ' + got_.join(' e ') : `${who()[0]}: ${who()[1]}`}</b><p>Faça ${L.need} pontos em ${left} giros para dar alta. ${TH().pieces[target]} vale 2.</p></div>`);
   say(first1 ? 'Toque em Girar!' : 'Vamos lá!'); if (up.party) { state = 'busy'; hud(); await wait(700); if (me === run_) await feast(); return; } state = 'idle'; hud(); run();
@@ -361,12 +367,12 @@ function slam(i) { flash[i] = performance.now(); beep('stop', i); shake('stop', 
 // Clarão e tremor do acerto; f = força
 function blast(f) { if (calm()) return; const e = document.createElement('i'); e.className = 'gi-bo'; $('#giH').append(e); e.animate([{ opacity: Math.min(.95, .5 * f), transform: 'scale(.4)' }, { opacity: 0, transform: 'scale(1.7)' }], { duration: 480, easing: 'ease-out' }).finished.catch(() => {}).then(() => e.remove()); const q = 5 * f; $('#giMc').animate([[0, 0], [-q, q * .6], [q, -q * .5], [-q * .6, -q * .4], [q * .4, q * .3], [0, 0]].map(([x, y]) => ({ translate: `${x}px ${y}px` })), { duration: 380 }); }
 async function spin() {
-  if (state !== 'idle') return; const me = run_; state = 'spin'; left--; popW = ask_ = null; const db = $('.gi-db'); if (db) db.remove(); const d = deal(L, target); used = [false, false, false]; tipped = false; $('#giCd').classList.remove('on'); hud(); say('Girando...'); $('#s-giro').classList.add('gi-go_'); const hot = near(d.cs, target); mood('spin'); beep('spin'); shake('spin'); tilt(7, 0, 700); $('#giLt').classList.add('fast');
+  if (state !== 'idle') return; const me = run_; if (Object.keys(S.up).length) { S.up = {}; save(); } state = 'spin'; left--; popW = ask_ = null; const db = $('.gi-db'); if (db) db.remove(); const d = deal(L, target); used = [false, false, false]; tipped = false; $('#giCd').classList.remove('on'); hud(); say('Girando...'); $('#s-giro').classList.add('gi-go_'); const hot = near(d.cs, target); mood('spin'); beep('spin'); shake('spin'); tilt(7, 0, 700); $('#giLt').classList.add('fast');
   const stops = d.cs.map((c, i) => {
     const old = reels[i], slow_ = i === 2 && hot && !calm(), n = calm() ? 6 : 15 + i * 6 + (slow_ ? 9 : 0), ms = calm() ? 260 : 820 + i * 300 + (slow_ ? 1250 : 0), arr = [...old.arr]; while (arr.length < n) arr.push(pick(L.k)); const to = arr.length + 3; arr.push(...rest(c).arr, 0); const from = old.p, dist = to - from; reels[i] = { arr, p: from, v: 0 }; let tk = 0;
     // Puxa um pouco para trás, dispara e assenta com um tranco
     return anim(ms, (u, dt) => { const r = reels[i], b = r.p, e = u < .1 ? -.35 * Math.sin(u / .1 * Math.PI / 2) : u < .9 ? -.35 + (dist + .35 + .24) * (1 - (1 - (u - .1) / .8) ** 1.9) : dist + .24 * Math.cos((u - .9) / .1 * Math.PI / 2); r.p = from + e; r.v = Math.abs(r.p - b) / Math.max(1, dt); if (i === 2 && Math.floor(r.p) !== tk) { tk = Math.floor(r.p); beep('tick', 1 - u); } })
-      .then(() => { reels[i] = rest(c); if (me !== run_) return; slam(i); if (i === 1 && hot && !calm()) { tense = { cells: hot, t0: performance.now() }; mood('wow'); say('Será que vem?', 'ask'); beep('heart'); shake('heart'); $('#s-giro').classList.add('gi-tn'); } });
+      .then(() => { if (me !== run_) return; reels[i] = rest(c); slam(i); if (i === 1 && hot && !calm()) { tense = { cells: hot, t0: performance.now() }; mood('wow'); say('Será que vem?', 'ask'); beep('heart'); shake('heart'); $('#s-giro').classList.add('gi-tn'); } });
   });
   await Promise.all(stops); if (me !== run_) return; calmDown(); $('#giLt').classList.remove('fast'); cs = d.cs; mv = d.mv; label();
   if (d.out === 'win') { hit(); return; } if (d.out === 'none') { blank(); return; }
@@ -468,7 +474,7 @@ async function feast() {
 // ---------- Arrastar a coluna com o dedo ----------
 let drag = null;
 const free = () => { if (drag) reels[drag.c].p = 3; drag = null; dirty = true; }; // solta a coluna que estava no dedo
-function grab(e) { if (state !== 'pick') return; const c = clamp(Math.floor((e.clientX - R0.getBoundingClientRect().left) / R0.getBoundingClientRect().width * 3), 0, 2); if (used[c]) return; drag = { c, y: e.clientY, id: e.pointerId }; try { R0.setPointerCapture(e.pointerId); } catch { /* ponteiro já solto */ } }
+function grab(e) { if (state !== 'pick' || drag) return; const c = clamp(Math.floor((e.clientX - R0.getBoundingClientRect().left) / R0.getBoundingClientRect().width * 3), 0, 2); if (used[c]) return; drag = { c, y: e.clientY, id: e.pointerId }; try { R0.setPointerCapture(e.pointerId); } catch { /* ponteiro já solto */ } }
 addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.id) return; const q = clamp((e.clientY - drag.y) / CH, -1, 1); reels[drag.c].p = 3 + q; dirty = true; run(); });
 const drop = e => { if (!drag || e.pointerId !== drag.id) return; const { c } = drag, q = reels[c].p - 3; drag = null; if (Math.abs(q) > .32) push(c, Math.sign(q), true); else anim(120, u => { reels[c].p = 3 + q * (1 - u); }); };
 addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
@@ -552,7 +558,7 @@ const letgo = e => { if (!hold || e.pointerId !== hold.id) return; const d = hol
 addEventListener('pointerup', letgo); addEventListener('pointercancel', letgo);
 // Entra na fase: a câmera avança para dentro do prédio
 async function enter(n) {
-  const p = $('#giPl'), e = p && p.querySelector(`[data-th="${phase(n).th}"]`), me = run_; if (e && !calm() && face === phase(n).th) { beep('spin'); $('#giV').firstElementChild.animate([{ opacity: 1 }, { opacity: 1, offset: .45 }, { opacity: 0 }], { duration: 430, fill: 'forwards' }); await e.animate([{ transform: e.style.transform }, { transform: 'translateY(60px) scale(2.7)' }], { duration: 430, easing: 'cubic-bezier(.5,0,.9,.6)' }).finished.catch(() => {}); if (me !== run_ || !inMap) return; }
+  const p = $('#giPl'), e = p && p.querySelector(`[data-th="${phase(n).th}"]`), me = run_; if (e && !calm() && face === phase(n).th) { beep('spin'); $('#giV').firstElementChild.animate([{ opacity: 1 }, { opacity: 1, offset: .45 }, { opacity: 0 }], { duration: 430, fill: 'forwards' }); await e.animate([{ transform: e.style.transform }, { transform: 'translateY(60px) scale(2.7)' }], { duration: 430, easing: 'cubic-bezier(.5,0,.9,.6)' }).finished.catch(() => {}); if (me !== run_ || !inMap || K.cur() !== 'giro') return; }
   start(n); if (K.open) K.open();
 }
 let toSite = false; // abrir a tela inicial já no hospital
@@ -655,10 +661,13 @@ function home(at) {
   where = at || '';
   const was = sOf; letter(); if (!R0) build(); load(); const b = $('#giSom'); if (b) { b.innerHTML = ic(somOn() ? 'sound' : 'mute', 22); b.setAttribute('aria-label', somOn() ? 'Desligar o som do jogo' : 'Ligar o som do jogo'); b.setAttribute('aria-pressed', somOn()); } vibShow();
   if (was !== sOf) state = 'off';
-  if (at !== 'fase' && K.leave) { map(); if (at === 'figs') figs(); } else if (state === 'off' && ($('#giV').hidden || inMap)) { if (K.leave) K.leave(); else map(); } else if (inMap) keep();
+  if (at !== 'fase' && K.leave) { const due = state === 'off' && S.due; map(); if (at === 'figs' && !due) figs(); } else if (state === 'off' && ($('#giV').hidden || inMap)) { if (K.leave) K.leave(); else map(); } else if (inMap) keep();
   fit(); run(); alive();
 }
 function stop() { free(); still(); }
+// Voltou para o app com a tela inicial do jogo aberta: outro dia ou outra aba mudam a roleta, o hospital e as estrelas
+let dayOn = today(); document.addEventListener('visibilitychange', () => { if (document.hidden || K.cur() !== 'giro' || !S || !stale && dayOn === today()) return; const v = $('#giV'); if (v && !v.hidden && v.classList.contains('map')) { const y = v.scrollTop; map(); $('#giV').scrollTop = y; } stale = false; dayOn = today(); });
+document.addEventListener('error', e => { if (e.target.matches && e.target.matches('.gi-ft img')) e.target.hidden = true; }, true); // foto rara sem internet: fica só a legenda
 window.M_GIRO_ON = () => K.cur() === 'giro' && state !== 'off'; // não atualizar o app no meio da fase
 // Figurinha no chat: a mensagem vai como texto ("Figurinha: Oi!"), e o app troca pelo desenho
 const PRE = 'Figurinha: ', byText = t => (t && t.startsWith(PRE) ? STICKERS.find(f => f.name === (DATA.WAS[t.slice(PRE.length).trim()] || t.slice(PRE.length).trim())) : null);

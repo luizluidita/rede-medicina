@@ -1,5 +1,5 @@
 // Service worker: deixa o app instalável e abre rápido. Nunca guarda dados da API.
-const CACHE = 'm-v42';
+const CACHE = 'm-v43';
 const ASSETS = ['./', 'index.html', 'app.css', 'jogo.css', 'trinca.css', 'giro.css', 'caso.css', 'revalida.css', 'tema.js', 'app.js', 'jogo.js', 'trinca-dados.js', 'giro-dados.js', 'boneca.js', 'trinca-mapa.js', 'trinca.js', 'giro.js', 'caso.js', 'revalida.js', 'backend.js', 'config.js', 'vendor-supabase.js', 'trinca-pecas.webp', 'icon.svg', 'manifest.webmanifest'];
 // Arquivos do app: sempre confere com o servidor. Sem isso o navegador reaproveita por até 10 minutos a cópia antiga (padrão do GitHub Pages).
 const CORE = /\.(html|js|css|webmanifest)$/;

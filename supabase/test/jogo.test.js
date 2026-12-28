@@ -549,16 +549,24 @@ test('sair do app com a pergunta na tela: avisa na primeira vez, perde a pergunt
 test('dicas do Giro Vital: no máximo 10 por dia, não contam como vistas e voltam no quiz sozinho', async () => {
   await db.query('delete from reval_hints'); await db.query("insert into reval_hints values ('2025-1', 7, 0, 'Título inventado', 'Texto inventado'), ('2025-2', 8, 3, 'Outro título', 'Outro texto')");
   const u = await signup('Dica'), v = await signup('Sem dica'), l = []; for (let i = 0; i < 10; i++) l.push(await as(u, 'tip_next', 0));
-  assert.deepStrictEqual([l[0].src, l[0].exam, l[0].n, l[0].a], ['reval', '2025/1', 7, 'Título inventado'], 'a do tema vem primeiro'); assert.deepStrictEqual(l.map(x => x.src).join(' '), 'reval quiz quiz reval quiz quiz quiz quiz quiz quiz');
-  assert.strictEqual(new Set(l.map(x => x.id)).size, 10, 'nenhuma repete'); assert.deepStrictEqual(await as(u, 'tip_next', 0), {}, 'máximo do dia');
+  assert.deepStrictEqual([l[0].src, l[0].exam, l[0].n, l[0].id, l[0].a], ['reval', '2025/1', undefined, undefined, 'Título inventado'], 'a do tema vem primeiro'); assert.deepStrictEqual(l.map(x => x.src).join(' '), 'reval quiz quiz reval quiz quiz quiz quiz quiz quiz');
+  assert.strictEqual(new Set(l.map(x => x.id || x.a)).size, 10, 'nenhuma repete'); assert.deepStrictEqual(await as(u, 'tip_next', 0), {}, 'máximo do dia');
   for (const t of l.filter(x => x.src === 'quiz')) { const q = await one('select * from game_questions where id = $1', [t.id]); assert.deepStrictEqual([t.q, t.a, t.d], [q.q, q.options[q.answer], q.explain]); }
   assert.strictEqual(+(await one('select count(*) from game_seen where user_id = $1', [u])).count, 0);
-  const a = await as(u, 'tip_list'), b = await as(v, 'tip_list'); assert.deepStrictEqual([a.n, a.tips.length, b.n, b.tips], [10, 10, 0, []]);
+  const a = await as(u, 'tip_list'), b = await as(v, 'tip_list'); assert.deepStrictEqual([a.tips.length, b.tips], [10, []]);
   for (const t of ['game_tips', 'reval_hints']) { await db.query('begin'); await db.query('set local role authenticated'); await rejects(db.query('select * from ' + t), /permission denied/); await db.query('rollback'); }
   // no máximo 2 por rodada, e a resposta avisa que a pessoa já viu a dica
   const tips = l.filter(x => x.src === 'quiz').map(x => x.id);
-  const s = await as(u, 'game_solo', ''), qs = (await one('select qs from game_rounds where id = $1', [s.id])).qs.map(x => x.id), hit = qs.filter(x => tips.includes(x)); assert.ok(hit.length >= 2, 'as dicas voltam: ' + hit.length);
+  const s = await as(u, 'game_solo', ''), qs = (await one('select qs from game_rounds where id = $1', [s.id])).qs.map(x => x.id), hit = qs.filter(x => tips.includes(x)); assert.strictEqual(hit.length, 2, 'voltam 2 dicas por rodada');
+  assert.strictEqual((await as(u, 'tip_list')).tips.length, 8, 'a lista esconde as da partida em andamento');
   await begin(s.id); for (let i = 0; i < qs.length; i++) { const r = await as(u, 'game_next', s.id, i); assert.ok(r.q.tip === undefined, 'não entrega antes'); const x = await as(u, 'game_answer', s.id, i, 0); assert.strictEqual((x.res || x).tip, tips.includes(qs[i])); }
   // dica nunca é de partida em andamento
   const w = await signup('Jogando'), z = await as(w, 'game_solo', ''), on = (await one('select qs from game_rounds where id = $1', [z.id])).qs.map(x => x.id); for (let i = 0; i < 10; i++) assert.ok(!on.includes((await as(w, 'tip_next', 2)).id));
+  // nem no duelo nem no Desafio Mestre cai o que alguém ganhou como dica; depois de 30 dias, vale de novo
+  const pick = async q => (await one(q)).x.map(y => y.id), T = new Set(tips), draw = async () => { let k = 0; for (let i = 0; i < 25; i++) for (const id of [...await pick(`select _game_pick('', '', array['${u}','${v}']::uuid[]) x`), ...await pick(`select _game_pick_master('${u}') x`)]) k += T.has(id); return k; };
+  await db.query('delete from game_seen where user_id = $1', [u]); assert.strictEqual(await draw(), 0, 'sem vantagem para competir'); await db.query('update game_tips set at = at - 31 * 86400000::bigint where user_id = $1', [u]); assert.ok(await draw() > 0);
+  // dica difícil também volta no jogo misturado
+  await db.query('delete from game_tips where user_id = $1', [u]); await db.query("insert into game_tips select $1, id, _now() from game_questions where active and kind = 'abcd' and level = 'dificil' order by id limit 1", [u]);
+  const hard = (await one('select qid from game_tips where user_id = $1', [u])).qid; for (let i = 0; i < 10; i++) assert.ok((await pick(`select _game_pick('', '', array['${u}']::uuid[]) x`)).includes(hard));
+  await db.query('insert into game_seen values ($1, $2, _now() - 31 * 86400000::bigint)', [u, hard]); await db.query('update game_tips set at = at - 40 * 86400000::bigint where user_id = $1', [u]); let n = 0; for (let i = 0; i < 15; i++) n += (await pick(`select _game_pick('', '', array['${u}']::uuid[]) x`)).includes(hard); assert.ok(n < 8, 'já perguntada não passa na frente: ' + n);
 });

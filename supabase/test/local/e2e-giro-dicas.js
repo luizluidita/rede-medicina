@@ -17,7 +17,7 @@ const URL = process.env.APP_URL || 'http://localhost:8787/', OUT = process.argv[
     if (i) await tap('[data-gi=again]'); await p.waitForFunction(() => window.GT.dc && document.querySelector('#giV').hidden && !document.querySelector('#giGo').disabled); await p.evaluate(k => window.GT[k](), f); await p.waitForSelector('.gi-hi');
     await p.waitForTimeout(900); seen.push(await p.textContent('.gi-hi')); console.log(f, 'sobra', await fits()); await shot(`${i + 1}-${f}`);
   }
-  assert.match(seen[0], /^Caiu no Revalida 20\d\d\/\d, questão \d+/); assert.match(seen[1], /^Dica do quiz/); assert.equal(new Set(seen).size, 4);
+  assert.match(seen[0], /^Caiu no Revalida 20\d\d\/\d[^,]/); assert.match(seen[1], /^Dica do quiz/); assert.equal(new Set(seen).size, 4);
   await p.reload(); await p.goto(URL + '#quizzes'); await p.waitForSelector('.gi-e'); await p.click('.gi-e'); await p.waitForSelector('#giPl'); await tap('[data-gi=facts]'); await tap('[data-gi=facts][data-t="8"]'); await p.waitForSelector('.gi-hi'); assert.equal(await p.locator('.gi-hi').count(), 4); await shot('5-lista');
   // Sem internet: a fase termina normal, sem dica
   await p.route(/tip_/, r => r.abort()); await tap('.gi-m>.btn.w[data-gi=map]'); await p.waitForSelector('#giPl'); await tap('.gi-m>.btn[data-gi=play]'); await p.waitForFunction(() => document.querySelector('#giV').hidden && !document.querySelector('#giGo').disabled); await p.evaluate(() => { window.GT.lost(); }); assert.equal(await p.locator('.gi-hi').count(), 0); assert.ok(await p.locator('[data-gi=again]').count());

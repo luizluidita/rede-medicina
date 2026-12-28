@@ -505,22 +505,23 @@ let prize = [];
 const goOn = () => { if (!L || !done(L.n)) return '<button class="btn w" data-gi="map">Ver as fases</button>'; const n = L.n < TOTAL ? L.n + 1 : 0; return `<button class="btn w" data-gi="${n ? 'next' : 'map'}">${n ? `Fase ${phase(n).st + 1}: ${THEMES[phase(n).th].name}` : 'Ver as fases'}</button>${plot().can ? '<button class="btn gh w" data-gi="site">Construir no hospital</button>' : n ? '<button class="btn gh w" data-gi="map">Ver as fases</button>' : ''}`; };
 // Dica do fim da fase: a resposta de uma pergunta do quiz ou o assunto de uma questão do Revalida (tip_next, no schema.sql).
 // É pedida no começo da fase e guardada (S.dc), para já estar pronta no fim. Sem internet, sem conta ou no máximo do dia, a fase termina sem dica.
-const hintH = t => `<div class="gi-hi ${t.src === 'reval' ? 'rv' : ''}"><small>${t.src === 'reval' ? `Caiu no Revalida ${esc(t.exam)}, questão ${+t.n}` : `Dica do quiz${t.subject ? ': ' + esc(t.subject) : ''}`}</small>${t.q ? `<p>${esc(t.q)}</p>` : ''}<b>${esc(t.a)}</b><p>${esc(t.d)}</p></div>`;
-async function hintGet() { if (S.dc || !K.api) return; const k = sOf, th = L.th; try { const t = await K.api('POST', '/tips', { theme: th }); if (t && t.a && S && sOf === k) { S.dc = t; save(); } } catch { /* fica sem dica nesta fase */ } }
+const hintH = t => `<div class="gi-hi ${t.src === 'reval' ? 'rv' : ''}"><small>${t.src === 'reval' ? `Caiu no Revalida ${esc(t.exam)}` : `Dica do quiz${t.subject ? ': ' + esc(t.subject) : ''}`}</small>${t.q ? `<p>${esc(t.q)}</p>` : ''}<b>${esc(t.a)}</b><p>${esc(t.d)}</p></div>`;
+let tipGo = ''; // conta com um pedido de dica a caminho
+async function hintGet() { const k = sOf, th = L.th; if (S.dc || !K.api || tipGo === k) return; tipGo = k; try { const t = await K.api('POST', '/tips', { theme: th }); if (t && t.a && S && sOf === k) { S.dc = t; save(); } } catch { /* fica sem dica nesta fase */ } if (tipGo === k) tipGo = ''; }
 const hint1 = () => { const t = S.dc; if (!t || !t.a) return ''; delete S.dc; return hintH(t); };
 let tipN = 0;
 async function hints() {
   const me = ++tipN; tabs(8, '<p id="giHl">Buscando suas dicas...</p>'); let d = null; try { d = K.api && await K.api('GET', '/tips'); } catch { /* sem internet */ }
   const e = $('#giHl'); if (me !== tipN || !e) return;
-  if (!d) e.textContent = 'Não deu para buscar agora. Confira a internet e tente de novo.'; else if (!d.tips.length) e.textContent = 'Cada fase que você termina traz uma dica do quiz ou do Revalida. Elas ficam guardadas aqui.';
-  else e.outerHTML = `<p>${d.n === 1 ? '1 dica' : `${num(d.n)} dicas`}. As do quiz voltam como pergunta quando você joga sozinho.</p>${d.tips.map(hintH).join('')}`;
+  if (!d) e.textContent = 'Não deu para buscar suas dicas agora. Tente de novo daqui a pouco.'; else if (!d.tips.length) e.textContent = 'Cada fase que você termina traz uma dica do quiz ou do Revalida. Elas ficam guardadas aqui.';
+  else e.outerHTML = `<p>${d.tips.length === 1 ? '1 dica' : d.tips.length < 60 ? `${d.tips.length} dicas` : 'Suas 60 dicas mais recentes'}. As do quiz voltam como pergunta quando você joga sozinho.</p>${d.tips.map(hintH).join('')}`;
 }
 function won() {
   const n = L.n, s = Math.min(stars(left), tries ? 2 : 3), last = L.st === STEPS - 1, new_ = !done(n); state = 'off'; inMap = false; hud(); S.st[n] = Math.max(S.st[n] || 0, s); extra = 0; prize = []; if (wheelOk()) S.can = today();
   if (last && new_) { const f = STICKERS.find(x => x.own === L.th); if (f && !own(f.name)) { S.fig.push(f.name); prize.push(f); } if ([...Array(TOTAL)].every((_, i) => done(i + 1))) { const z = STICKERS.find(x => x.own === 'fim'); if (!own(z.name)) { S.fig.push(z.name); prize.push(z); } } }
   const tip = hint1(); save(); beep('win'); rain(); shake('win'); mood('star', 3);
   show(`<div class="gi-3s" role="img" aria-label="${s} de 3 estrelas">${[0, 1, 2].map(i => `<i style="animation-delay:${.15 + i * .22}s">${star(i < s)}</i>`).join('')}</div><div class="gi-dw gi-vs">${dance('star')}${patient((L.n - 1) % PATIENTS.length, 3)}</div><h2>${last ? `${TH().name} completo!` : `Alta para ${who()[0]}!`}</h2><p>${last ? `${who()[0]} teve alta. Você fechou as 5 fases deste tema.` : left > 0 ? `Sobraram ${left} ${left === 1 ? 'giro' : 'giros'}.` : 'Foi no último giro!'}</p>
-    ${tip}${prize.map(f => `<div class="gi-pz">${figH(f)}<p>Figurinha especial! Já dá para usar no chat.</p></div>`).join('')}${wheelOk() ? '<button class="btn w" data-gi="wheel">Girar a roleta do dia</button>' : `<p>A roleta volta amanhã.</p>${goOn()}`}`);
+    ${prize.map(f => `<div class="gi-pz">${figH(f)}<p>Figurinha especial! Já dá para usar no chat.</p></div>`).join('')}${tip}${wheelOk() ? '<button class="btn w" data-gi="wheel">Girar a roleta do dia</button>' : `<p>A roleta volta amanhã.</p>${goOn()}`}`);
 }
 function lost() {
   state = 'off'; inMap = false; hud(); beep('lose'); shake('lose'); mood('sad'); const d = L.need - got; extra = Math.min(2, extra + 1); const tip = hint1(); save();

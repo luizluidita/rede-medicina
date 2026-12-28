@@ -105,3 +105,4 @@
   #tvK .tv-pz{align-self:flex-end;margin-right:10px}
   .tv-bx.tv-win{width:min(100%,580px);grid-template-columns:minmax(0,1fr) 40%;column-gap:14px;padding-block:14px}.tv-win>*{grid-column:1}.tv-win .tv-st,.tv-win:has(.tv-nw) .tv-st{grid-column:2;grid-row:1/9;height:250px;align-self:start;position:sticky;top:0}.tv-win .tv-bl:after{display:none}
 }
+.tv-vo{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tv-vo .btn{min-height:44px;padding:0}.tv-vo [aria-current]{background:var(--pink);color:#fff;border-color:transparent}

@@ -123,7 +123,7 @@ return [
         [3, 'Quem tem o núcleo em forma de rim', 'Procure o feijão!', 'O núcleo dobrado, em C ou em rim, ajuda a não confundir com o linfócito.']]] }
 ];
 })();
-// Volta das doenças: uma por parada do mapa, na mesma ordem dos lugares. g = desenho no trinca-germes.webp. Só doença que se cura, porque a tela diz "Curou!"
+// Volta das doenças: uma por parada do mapa, na mesma ordem dos lugares. g = desenho no trinca-germes.webp. A tela diz "Curou!", ou o que estiver em won quando o vírus continua dormindo no corpo
 // Fontes: OMS (meningite), Manual MSD (conjuntivite viral), PMC7900915 (SARS-CoV-2 e ACE2), CDC (Chagas), StatPearls NBK519537 (pielonefrite), Lecturio (osteomielite)
 // OMS (cárie, hepatite C, chikungunya), PMC4024769 (H. pylori), Manual MSD (pancreatite, sífilis congênita, aspergilose), PMC10284646 (giárdia, ameba, lombriga), CDC (sinusite, chikungunya, malária, dengue, leishmaniose, lombriga),
 // StatPearls 27579 (Pott), 22841 (zóster), 25253 (mononucleose) e NBK537087 (sífilis congênita), PMC6379739 (brucelose)
@@ -131,25 +131,25 @@ TRINCA_DADOS.ILLS = [
   { name: 'Meningite', kind: 'bactéria', g: 0, fact: 'O meningococo inflama as meninges, as capas do cérebro. Existe vacina, e é caso de emergência!' },
   { name: 'Conjuntivite', kind: 'vírus', g: 1, fact: 'O adenovírus causa até 90% das conjuntivites virais. Passa fácil de uma pessoa para outra: lave bem as mãos!' },
   { name: 'Covid-19', kind: 'vírus', g: 2, fact: 'As espículas do coronavírus se prendem ao receptor ACE2. No pulmão, ele aparece mais nos pneumócitos tipo II.' },
-  { name: 'Doença de Chagas', kind: 'parasita', g: 3, fact: 'O Trypanosoma cruzi vem nas fezes do barbeiro. Anos depois, pode deixar o coração grande e fraco.' },
+  { name: 'Doença de Chagas', kind: 'parasita', g: 3, fact: 'O barbeiro passa o Trypanosoma cruzi. Tratar cedo pode curar; sem tratar, o coração pode ficar grande e fraco.' },
   { name: 'Pielonefrite', kind: 'bactéria', g: 4, fact: 'A Escherichia coli é a causa mais comum. Quase sempre ela sobe da bexiga até o rim.' },
   { name: 'Osteomielite', kind: 'bactéria', g: 5, fact: 'O Staphylococcus aureus é o causador mais comum. Chega ao osso por uma ferida, uma cirurgia ou pelo sangue.' },
   { name: 'Cárie', kind: 'bactéria', g: 6, fact: 'O Streptococcus mutans transforma açúcar em ácido, e o ácido fura o dente. Escove com pasta com flúor!' },
   { name: 'Gastrite', kind: 'bactéria', g: 7, fact: 'A Helicobacter pylori produz urease, que neutraliza o ácido à volta dela. Assim ela vive no estômago.' },
   { name: 'Hepatite C', kind: 'vírus', g: 8, fact: 'Passa pelo sangue e costuma ser silenciosa. Os remédios de hoje podem curar mais de 95% das pessoas.' },
-  { name: 'Pancreatite', kind: 'pedra da vesícula', g: 9, fact: 'Aqui não há micróbio: a causa mais comum é uma pedra da vesícula que tranca a saída do pâncreas.' },
+  { name: 'Pancreatite aguda', kind: 'pedra da vesícula', g: 9, fact: 'Aqui não há micróbio: uma das causas mais comuns é a pedra da vesícula que tranca a saída do pâncreas.' },
   { name: 'Giardíase', kind: 'parasita', g: 10, fact: 'A Giardia gruda na parede do intestino com um disco. Ela vem na água e na comida contaminadas.' },
   { name: 'Amebíase', kind: 'parasita', g: 11, fact: 'A Entamoeba histolytica fere o intestino grosso e pode causar diarreia com sangue. Lave bem os alimentos!' },
   { name: 'Sinusite', kind: 'vírus', g: 12, fact: 'Os seios da face são espaços com ar nos ossos do crânio. A maioria dos casos é de vírus e passa sozinha.' },
   { name: 'Mal de Pott', kind: 'bactéria', g: 13, fact: 'É a tuberculose da coluna. O bacilo costuma vir do pulmão pelo sangue e destrói as vértebras.' },
-  { name: 'Herpes-zóster', kind: 'vírus', g: 14, fact: 'O vírus da catapora dorme nos nervos e pode acordar anos depois, em geral na faixa de uma costela.' },
+  { name: 'Herpes-zóster', won: 'Melhorou!', kind: 'vírus', g: 14, fact: 'O vírus da catapora dorme nos nervos e pode acordar anos depois, em geral na faixa de uma costela.' },
   { name: 'Chikungunya', kind: 'vírus', g: 15, fact: 'O Aedes aegypti passa o vírus. A dor nas juntas pega os dois lados do corpo e pode durar meses.' },
   { name: 'Brucelose', kind: 'bactéria', g: 16, fact: 'Vem do leite cru e de animais doentes. A junta mais atingida é a sacroilíaca, atrás do quadril.' },
-  { name: 'Sífilis congênita', kind: 'bactéria', g: 17, fact: 'O Treponema pallidum passa da mãe para o bebê e inflama os ossos longos. O pré-natal evita!' },
+  { name: 'Sífilis congênita', kind: 'bactéria', g: 17, fact: 'O Treponema pallidum passa da mãe para o bebê e inflama os ossos longos. Teste e tratamento no pré-natal evitam!' },
   { name: 'Malária', kind: 'parasita', g: 18, fact: 'A fêmea do mosquito Anopheles passa o Plasmodium, que cresce dentro da hemácia e a destrói.' },
   { name: 'Aspergilose', kind: 'fungo', g: 19, fact: 'Quase todo mundo respira esporos de Aspergillus sem adoecer. O perigo é quando faltam neutrófilos.' },
-  { name: 'Dengue', kind: 'vírus', g: 20, fact: 'É comum as plaquetas caírem. Dor na barriga e vômito que não para são sinais de alarme!' },
-  { name: 'Mononucleose', kind: 'vírus', g: 21, fact: 'O vírus Epstein-Barr prefere os linfócitos B. Passa pela saliva: por isso, é a doença do beijo.' },
+  { name: 'Dengue', kind: 'vírus', g: 20, fact: 'É comum as plaquetas caírem. Dor de barriga forte, que não passa, e vômitos seguidos são sinais de alarme!' },
+  { name: 'Mononucleose', won: 'Melhorou!', kind: 'vírus', g: 21, fact: 'O vírus Epstein-Barr prefere os linfócitos B. Passa pela saliva: por isso, é a doença do beijo.' },
   { name: 'Ascaridíase', kind: 'parasita', g: 22, fact: 'A lombriga vem em ovos na comida ou na água. As larvas passam pelo pulmão, e os eosinófilos sobem.' },
   { name: 'Leishmaniose', kind: 'parasita', g: 23, fact: 'O mosquito-palha passa a Leishmania, que vive nos macrófagos, células que nascem dos monócitos.' }
 ];

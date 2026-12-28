@@ -158,9 +158,9 @@ def ebv(p): # vírus Epstein-Barr, cortado: envelope com espículas, tegumento e
     r=np.linalg.norm(p,axis=-1); n=nz(np.array([.25,.30,1.])); cut=p@n-.10; b=.012*bumps(p,10,.4); sh=np.maximum(np.maximum(r-.62+b,.55-r-b),cut); S=[v for v in fib(80) if v@n<.10]; sp=np.min([cap(p,v*.61,v*.74,.016) for v in S],0); kn=near_(p,S,.032,.745); te=np.maximum(np.maximum(r-.56,.40-r),cut+.05)
     F=nz(np.array([V12[i]+V12[j]+V12[k] for i in range(12) for j in range(i) for k in range(j) if V12[i]@V12[j]>.4 and V12[j]@V12[k]>.4 and V12[i]@V12[k]>.4])); ca=np.max(p@F.T,1)-.315; nb=near_(p,np.concatenate([V12,orb(1,1,0),orb(1,.45,0),orb(1,.5,.5)]),.050,.345); return [(sh,'#e0588f'),(te,'#f7b7c9'),(sp,'#ffd38a'),(kn,'#ffe9b0'),(ca,'#3f56c8'),(nb,'#7f95ff')]
 def lombriga(p): # Ascaris lumbricoides: verme comprido e enrolado, afinado nas pontas
-    T=np.linspace(0,1,46); P=[]
+    T=np.linspace(0,1,150); P=[]
     for t in T: a=t*10.2+.5; r=.60-.40*t+.05*np.sin(t*9); P.append(np.array([r*np.cos(a),r*np.sin(a)*.95,.20*np.sin(t*7.5)+.10*t]))
-    W=.105*np.clip(np.minimum(T*7+.22,(1-T)*7+.22),0,1); D=np.stack([cap(p,P[i],P[i+1],(W[i]+W[i+1])/2) for i in range(45)]); k=np.argmin(D,0); return [(D.min(0),np.where((k%2)[:,None]==0,rgb('#f2b8a0'),rgb('#e9a48c')))]
+    W=.105*np.clip(np.minimum(T*7+.22,(1-T)*7+.22),0,1); D=np.stack([cap(p,P[i],P[i+1],(W[i]+W[i+1])/2) for i in range(149)]); return [(D.min(0),'#efb29b')]
 def leish(p): # Leishmania dentro da célula (amastigotas): ovais com núcleo e cinetoplasto em bastão
     b=np.full(len(p),9.); nu=b.copy(); ki=b.copy()
     for x,y,z,a in [(-.36,.26,0,.5),(.24,.38,-.05,-.7),(.02,-.06,.14,1.3),(-.40,-.34,0,-.3),(.40,-.22,0,.9)]:

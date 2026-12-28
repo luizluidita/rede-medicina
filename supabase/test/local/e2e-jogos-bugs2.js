@@ -19,7 +19,7 @@ const put = (p, k, o) => p.evaluate(([k, o]) => { const me = Object.keys(localSt
 // O que está no meio do elemento é ele mesmo, e não algo por cima
 const free = (p, s) => p.evaluate(s => { const e = document.querySelector(s), r = e.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!t && (e === t || e.contains(t)); }, s);
 async function giro(b) {
-  const p = await enter(b, 'bruno@exemplo.com'), st = () => p.evaluate(() => GI.st()), idle = () => p.waitForFunction(() => GI.st().state === 'idle', null, { timeout: 15000 });
+  const p = await enter(b, 'bruno@exemplo.com'), st = () => p.evaluate(() => GI.st()), idle = () => p.waitForFunction(() => { const s = GI.st().state, b = s === 'ask' && document.querySelector('#s-giro [data-gi=ans]:not(:disabled)'); if (b) b.click(); return s === 'idle'; }, null, { timeout: 20000, polling: 200 }); // 2 giros perdidos trazem uma pergunta: responde e segue
   await p.goto(URL + '#giro'); await p.waitForSelector('#giV.map'); await p.waitForTimeout(500);
   for (const [w, h] of [[694, 320], [320, 568], [360, 694]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(400); assert.ok(await free(p, '#s-giro .top .ib'), `seta livre ${w}x${h}`); assert.ok(await free(p, '#giSom')); await shot(p, `giro-inicio-${w}`); }
   const same = await p.evaluate(() => { const a = document.querySelector('#giX').getBoundingClientRect(), b = document.querySelector('#giH').getBoundingClientRect(); return [a.top - b.top, a.height - b.height].map(Math.round); }); assert.deepEqual(same, [0, 0], 'confete no lugar');

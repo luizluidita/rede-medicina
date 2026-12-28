@@ -545,3 +545,20 @@ test('sair do app com a pergunta na tela: avisa na primeira vez, perde a pergunt
   await as(u, 'game_next', s.id, 2); a = await away(1, 2); assert.strictEqual(a.pos, 2, 'saída de pergunta antiga não tira a atual'); a = await away(2, a.away); assert.strictEqual(a.pos, 3, 'da segunda em diante, sempre perde');
   assert.strictEqual((await raw()).hits, 1); await rejects(as(await signup('Outro'), 'game_away', s.id, 3, 0), /./);
 });
+
+test('dicas do Giro Vital: no máximo 10 por dia, não contam como vistas e voltam no quiz sozinho', async () => {
+  await db.query('delete from reval_hints'); await db.query("insert into reval_hints values ('2025-1', 7, 0, 'Título inventado', 'Texto inventado'), ('2025-2', 8, 3, 'Outro título', 'Outro texto')");
+  const u = await signup('Dica'), v = await signup('Sem dica'), l = []; for (let i = 0; i < 10; i++) l.push(await as(u, 'tip_next', 0));
+  assert.deepStrictEqual([l[0].src, l[0].exam, l[0].n, l[0].a], ['reval', '2025/1', 7, 'Título inventado'], 'a do tema vem primeiro'); assert.deepStrictEqual(l.map(x => x.src).join(' '), 'reval quiz quiz reval quiz quiz quiz quiz quiz quiz');
+  assert.strictEqual(new Set(l.map(x => x.id)).size, 10, 'nenhuma repete'); assert.deepStrictEqual(await as(u, 'tip_next', 0), {}, 'máximo do dia');
+  for (const t of l.filter(x => x.src === 'quiz')) { const q = await one('select * from game_questions where id = $1', [t.id]); assert.deepStrictEqual([t.q, t.a, t.d], [q.q, q.options[q.answer], q.explain]); }
+  assert.strictEqual(+(await one('select count(*) from game_seen where user_id = $1', [u])).count, 0);
+  const a = await as(u, 'tip_list'), b = await as(v, 'tip_list'); assert.deepStrictEqual([a.n, a.tips.length, b.n, b.tips], [10, 10, 0, []]);
+  for (const t of ['game_tips', 'reval_hints']) { await db.query('begin'); await db.query('set local role authenticated'); await rejects(db.query('select * from ' + t), /permission denied/); await db.query('rollback'); }
+  // no máximo 2 por rodada, e a resposta avisa que a pessoa já viu a dica
+  const tips = l.filter(x => x.src === 'quiz').map(x => x.id);
+  const s = await as(u, 'game_solo', ''), qs = (await one('select qs from game_rounds where id = $1', [s.id])).qs.map(x => x.id), hit = qs.filter(x => tips.includes(x)); assert.ok(hit.length >= 2, 'as dicas voltam: ' + hit.length);
+  await begin(s.id); for (let i = 0; i < qs.length; i++) { const r = await as(u, 'game_next', s.id, i); assert.ok(r.q.tip === undefined, 'não entrega antes'); const x = await as(u, 'game_answer', s.id, i, 0); assert.strictEqual((x.res || x).tip, tips.includes(qs[i])); }
+  // dica nunca é de partida em andamento
+  const w = await signup('Jogando'), z = await as(w, 'game_solo', ''), on = (await one('select qs from game_rounds where id = $1', [z.id])).qs.map(x => x.id); for (let i = 0; i < 10; i++) assert.ok(!on.includes((await as(w, 'tip_next', 2)).id));
+});

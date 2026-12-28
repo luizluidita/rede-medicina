@@ -666,7 +666,7 @@ function speech(els) {
 const words = s => s.split(' ').map(w => `<span>${w}</span>`).join(' ');
 function party(f, neu, st) {
   const c = WORLDS[f.w].clues[f.o][f.n], ill = illOf(n0), go_ = n0 % TURN === 0 && owed() ? 'Ir até a chegada' : `Próxima fase: ${place_(n0 + 1)}`;
-  if (ill) { feast('Curou!', `<small>${WORLDS[themeOf(n0)].places[(n0 - 1) % LEG]}, ${ill.kind}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(ill.name)}</h2><p>${words(ill.fact)}</p>`, `<svg x="-50" y="-54" width="100" height="100" viewBox="${ill.g * 300} 0 300 300"><image href="trinca-germes.webp" width="1800" height="300"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_); return; }
+  if (ill) { feast('Curou!', `<small>${WORLDS[themeOf(n0)].places[(n0 - 1) % LEG]}, ${ill.kind}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(ill.name)}</h2><p>${words(ill.fact)}</p>`, `<svg x="-41" y="-42" width="84" height="84" viewBox="${ill.g * 300} 0 300 300"><image href="trinca-germes.webp" width="1800" height="300"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_); return; }
   feast(`Fase ${n0}!`, `<small>${neu ? 'Carta nova: ' : ''}${NAME(f.o, f.w)}</small><i class="tv-s3" role="img" aria-label="${st} de 3 estrelas">${star3(st)}</i><h2>${words(c[2])}</h2><p>${words(c[3])}</p>`,
     `<svg x="-46" y="-46" width="92" height="92" viewBox="${f.o * 96} ${f.w * 96} 96 96"><image href="${SHEET}" width="576" height="576"/></svg>`, WORLDS[f.w].col[f.o], 'next', go_);
 }
@@ -818,7 +818,7 @@ let M = null, goto_ = 0;
 // Volta das doenças (2ª, 4ª...): cada lugar tem uma doença, e o causador vai embora quando a fase é vencida
 const illOf = n => (lapOf(n) % 2 ? ILLS[(n - 1) % TURN] : null), place_ = n => (illOf(n) || {}).name || WORLDS[themeOf(n)].places[(n - 1) % LEG], star3 = n => [0, 1, 2].map(i => `<svg viewBox="0 0 24 24" class="${i < n ? 'on' : ''}" aria-hidden="true"><path d="M12 2.500l2.900 6.200 6.800.800-5 4.600 1.300 6.700L12 17.500l-6 3.300 1.300-6.700-5-4.600 6.800-.800Z"/></svg>`).join('');
 const goalOf = n => { const p = phase(n), f = fatN(n, themeOf(n)); return p.m === 'junte' ? `Junte ${p.need} peças` : p.m === 'pedido' ? `Junte ${p.need} de cada peça do pedido` : p.m === 'limpe' ? (f ? `Quebre ${p.need} placas de gordura` : `Solte ${p.need} peças presas`) : `Salve ${p.need} pacientes`; };
-function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), name: place_, ill: illOf, themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', far: () => S.far, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen, wear, gift: (x, X, Y, z) => { const q = IMG.naturalWidth / 6; if (q) x.drawImage(IMG, q, q * 5, q, q, X, Y, z, z); } })); }
+function theMap() { return M || (M = window.TRINCA_MAPA({ root: $('#tvZ'), D: window.BONECA, names: WORLDS.map(w => w.places), name: place_, ill: illOf, themes: WORLDS.map(w => w.name), font: () => FN, cur: () => K.cur() === 'trinca', got: n => (S.pz || 0) >= n / TURN, far: () => S.far, stars: n => S.star[n] || 0, step: (w, k) => beep('passo', [w, k]), tap, seen, wear, gift: (x, X, Y, z) => { const q = IMG.naturalWidth / 6; if (q) x.drawImage(IMG, q, q * 5, q, q, X, Y, z, z); } })); }
 function field() { tellOff(); vw++; if ($('#tvK').contains(document.activeElement)) B.focus({ preventScroll: true }); $('#tvK').hidden = true; $('#s-trinca').classList.remove('mapa'); $('#tvMap').hidden = false; $('#tvMn').hidden = true; theMap().match(n0); amb(cw); }
 const at_ = () => goto_ || S.at;
 // ---------- Prêmio de cada volta no mapa: uma roupa nova para a Boneca ----------
@@ -855,7 +855,7 @@ function toMap() { if (S.game) S.at = S.game.n0; else if (n0) S.at = Math.min(n0
 // Última fase da volta: ela caminha até o portal e ganha o prêmio; a volta seguinte começa num mapa novo
 let ending = false;
 async function arrival(n) {
-  const m = theMap(), me = run; ending = true; $('#tvK').hidden = true; await wait(1300); if (me !== run || !await m.walk(n + .42) || me !== run) return; m.say('win'); m.pop(n + .42); beep('win1'); shake([30, 40, 60]); await wait(1500); if (me !== run || K.cur() !== 'trinca') return; prize();
+  const m = theMap(), me = run; ending = true; $('#tvK').hidden = $('#tvMn').hidden = true; await wait(1300); if (me !== run || !await m.walk(n + .82) || me !== run) return; m.say('win'); m.pop(n + .82); beep('win1'); shake([30, 40, 60]); await wait(1500); if (me !== run || K.cur() !== 'trinca') return; prize();
 }
 // A Boneca caminha até a fase n
 async function go(n) {

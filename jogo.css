@@ -269,6 +269,7 @@ button.jg-ms:active{transform:scale(.98)}
 .jg-ex>b{display:flex;align-items:center;gap:8px;font-size:18px;color:light-dark(#0f7a3d,#5fd99a)}.jg-ex.no>b{color:light-dark(#b3131b,#ff9d94)}
 .jg-ex b em{margin-left:auto;font-style:normal}
 .jg-ex small{font-size:14px;color:var(--mut)}.jg-ex strong{color:var(--ink)}.jg-ex p{font-size:15px}
+.jg-ex .jg-tip{justify-self:start;padding:4px 10px;border-radius:12px;background:var(--lil);color:var(--ink);font-weight:600}
 .jg-ex .btn{margin-top:6px;position:relative;overflow:hidden}.jg-ex .btn i{position:absolute;inset:0;background:rgba(0,0,0,.2);transform-origin:0 50%;animation:jgAu 12s linear forwards}.jg-ex .btn span{position:relative}
 @keyframes jgAu{from{transform:scaleX(0)}}
 

@@ -140,7 +140,7 @@ const gift = () => { S.fig = STICKERS.map(f => f.name); S.ph = PHOTOS.map(p => p
 const sKey = () => 'm_giro_' + (K.me() ? K.me().id : '');
 function load() { const k = sKey(); if (S && sOf === k) return; sOf = k; S = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0, qz: {} }; try { Object.assign(S, JSON.parse(localStorage.getItem(k) || '{}')); } catch { /* sem armazenamento */ } fix(); S.fig = [...new Set(S.fig.map(n => DATA.WAS[n] || n))]; boss = DATA.owner(K.me()); if (boss) gift(); }
 // Dado estragado volta ao valor inicial, em vez de travar o jogo
-function fix() { const D0 = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0, qz: {} }; for (const [k, v] of Object.entries(D0)) if (S[k] == null || typeof S[k] !== typeof v || Array.isArray(S[k]) !== Array.isArray(v)) S[k] = v; if (S.due && !PZ.some(p => p[0] === S.due)) S.due = ''; }
+function fix() { const D0 = { st: {}, seen: {}, ph: [], fig: [], tips: 2, up: {}, day: '', hn: 0, hd: '', hits: 0, qz: {} }; for (const [k, v] of Object.entries(D0)) if (S[k] == null || typeof S[k] !== typeof v || Array.isArray(S[k]) !== Array.isArray(v)) S[k] = v; if (S.dc && typeof S.dc.a !== 'string') delete S.dc; if (S.due && !PZ.some(p => p[0] === S.due)) S.due = ''; }
 // Outra aba deste aparelho gravou: usa o que ela guardou, para uma não apagar o progresso da outra
 let stale = false; addEventListener('storage', e => { if (S && e.key === sKey()) { S = null; load(); stale = true; } });
 const save = () => { try { localStorage.setItem(sKey(), JSON.stringify(S)); } catch { /* sem armazenamento */ } };
@@ -354,7 +354,7 @@ function scene(th) {
 }
 async function start(n) {
   moves.clear(); $('#s-giro').classList.remove('fest', 'gi-hot', 'gi-go_', 'gi-tn'); $('#giLt').classList.remove('fast'); // sobras de uma fase largada no meio
-  run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = drops = ask_ = quest_ = tense = null; lost_ = 0; qs = []; due = false; small(); first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
+  run_++; const me = run_; L = phase(n); got = 0; combo = 0; left = L.spins + extra; tries = extra; T0 = L.time * 1000; target = rnd(L.k); popW = fest = drops = ask_ = quest_ = tense = null; lost_ = 0; qs = []; due = false; small(); hintGet(); first1 = n === 1 && !S.st[1]; hide(); scene(L.th); mood('ok');
   // O prêmio da roleta só é gasto no primeiro giro: recarregar antes disso não o perde
   const up = S.up, got_ = []; if (up.spin) { left += 2; got_.push('+2 giros'); } if (up.time) { T0 *= 2; got_.push('tempo em dobro'); }
   cs = deal(L, target, 'none').cs; reels = cs.map(rest); state = 'wait'; hud(); fit(); await sprites(L.th); if (me !== run_) return;
@@ -503,16 +503,29 @@ function hide() { const v = $('#giV'); if (v) { v.hidden = true; v.innerHTML = '
 let prize = [];
 // Botões para seguir jogando depois de vencer
 const goOn = () => { if (!L || !done(L.n)) return '<button class="btn w" data-gi="map">Ver as fases</button>'; const n = L.n < TOTAL ? L.n + 1 : 0; return `<button class="btn w" data-gi="${n ? 'next' : 'map'}">${n ? `Fase ${phase(n).st + 1}: ${THEMES[phase(n).th].name}` : 'Ver as fases'}</button>${plot().can ? '<button class="btn gh w" data-gi="site">Construir no hospital</button>' : n ? '<button class="btn gh w" data-gi="map">Ver as fases</button>' : ''}`; };
+// Dica do fim da fase: a resposta de uma pergunta do quiz ou o assunto de uma questão do Revalida (tip_next, no schema.sql).
+// É pedida no começo da fase e guardada (S.dc), para já estar pronta no fim. Sem internet, sem conta ou no máximo do dia, a fase termina sem dica.
+const hintH = t => `<div class="gi-hi ${t.src === 'reval' ? 'rv' : ''}"><small>${t.src === 'reval' ? `Caiu no Revalida ${esc(t.exam)}` : `Dica do quiz${t.subject ? ': ' + esc(t.subject) : ''}`}</small>${t.q ? `<p>${esc(t.q)}</p>` : ''}<b>${esc(t.a)}</b><p>${esc(t.d)}</p></div>`;
+let tipGo = ''; // conta com um pedido de dica a caminho
+async function hintGet() { const k = sOf, th = L.th; if (S.dc || !K.api || tipGo === k) return; tipGo = k; try { const t = await K.api('POST', '/tips', { theme: th }); if (t && t.a && S && sOf === k) { S.dc = t; save(); } } catch { /* fica sem dica nesta fase */ } if (tipGo === k) tipGo = ''; }
+const hint1 = () => { const t = S.dc; if (!t || !t.a) return ''; delete S.dc; return hintH(t); };
+let tipN = 0;
+async function hints() {
+  const me = ++tipN; tabs(8, '<p id="giHl">Buscando suas dicas...</p>'); let d = null; try { d = K.api && await K.api('GET', '/tips'); } catch { /* sem internet */ }
+  const e = $('#giHl'); if (me !== tipN || !e) return;
+  if (!d) e.textContent = 'Não deu para buscar suas dicas agora. Tente de novo daqui a pouco.'; else if (!d.tips.length) e.textContent = 'Cada fase que você termina traz uma dica do quiz ou do Revalida. Elas ficam guardadas aqui.';
+  else e.outerHTML = `<p>${d.tips.length === 1 ? '1 dica' : d.tips.length < 60 ? `${d.tips.length} dicas` : 'Suas 60 dicas mais recentes'}. As do quiz voltam como pergunta quando você joga sozinho.</p>${d.tips.map(hintH).join('')}`;
+}
 function won() {
   const n = L.n, s = Math.min(stars(left), tries ? 2 : 3), last = L.st === STEPS - 1, new_ = !done(n); state = 'off'; inMap = false; hud(); S.st[n] = Math.max(S.st[n] || 0, s); extra = 0; prize = []; if (wheelOk()) S.can = today();
   if (last && new_) { const f = STICKERS.find(x => x.own === L.th); if (f && !own(f.name)) { S.fig.push(f.name); prize.push(f); } if ([...Array(TOTAL)].every((_, i) => done(i + 1))) { const z = STICKERS.find(x => x.own === 'fim'); if (!own(z.name)) { S.fig.push(z.name); prize.push(z); } } }
-  save(); beep('win'); rain(); shake('win'); mood('star', 3);
+  const tip = hint1(); save(); beep('win'); rain(); shake('win'); mood('star', 3);
   show(`<div class="gi-3s" role="img" aria-label="${s} de 3 estrelas">${[0, 1, 2].map(i => `<i style="animation-delay:${.15 + i * .22}s">${star(i < s)}</i>`).join('')}</div><div class="gi-dw gi-vs">${dance('star')}${patient((L.n - 1) % PATIENTS.length, 3)}</div><h2>${last ? `${TH().name} completo!` : `Alta para ${who()[0]}!`}</h2><p>${last ? `${who()[0]} teve alta. Você fechou as 5 fases deste tema.` : left > 0 ? `Sobraram ${left} ${left === 1 ? 'giro' : 'giros'}.` : 'Foi no último giro!'}</p>
-    ${prize.map(f => `<div class="gi-pz">${figH(f)}<p>Figurinha especial! Já dá para usar no chat.</p></div>`).join('')}${wheelOk() ? '<button class="btn w" data-gi="wheel">Girar a roleta do dia</button>' : `<p>A roleta volta amanhã.</p>${goOn()}`}`);
+    ${prize.map(f => `<div class="gi-pz">${figH(f)}<p>Figurinha especial! Já dá para usar no chat.</p></div>`).join('')}${tip}${wheelOk() ? '<button class="btn w" data-gi="wheel">Girar a roleta do dia</button>' : `<p>A roleta volta amanhã.</p>${goOn()}`}`);
 }
 function lost() {
-  state = 'off'; inMap = false; hud(); beep('lose'); shake('lose'); mood('sad'); const d = L.need - got; extra = Math.min(2, extra + 1);
-  show(`<div class="gi-dw gi-vs">${dance('sad')}${patient((L.n - 1) % PATIENTS.length, Math.min(1, health(got, L.need)))}</div><h2>${d < 3 ? 'Faltou pouco!' : `${who()[0]} ainda precisa de você!`}</h2><p>${d === 1 ? 'Faltou 1 ponto' : `Faltaram ${d} pontos`}. Tente de novo com ${extra === 1 ? 'mais 1 giro' : `mais ${extra} giros`}.</p><button class="btn w" data-gi="again">Tentar de novo</button><button class="btn gh w" data-gi="map">Ver as fases</button>`);
+  state = 'off'; inMap = false; hud(); beep('lose'); shake('lose'); mood('sad'); const d = L.need - got; extra = Math.min(2, extra + 1); const tip = hint1(); save();
+  show(`<div class="gi-dw gi-vs">${dance('sad')}${patient((L.n - 1) % PATIENTS.length, Math.min(1, health(got, L.need)))}</div><h2>${d < 3 ? 'Faltou pouco!' : `${who()[0]} ainda precisa de você!`}</h2><p>${d === 1 ? 'Faltou 1 ponto' : `Faltaram ${d} pontos`}. Tente de novo com ${extra === 1 ? 'mais 1 giro' : `mais ${extra} giros`}.</p>${tip}<button class="btn w" data-gi="again">Tentar de novo</button><button class="btn gh w" data-gi="map">Ver as fases</button>`);
 }
 
 // ---------- Roleta ----------
@@ -606,9 +619,10 @@ async function raise() {
 function figs() {
   show(`<h2>Figurinhas</h2><p>São raras: saem na roleta, uma vez por dia, ao completar um tema e ao terminar o hospital. Toque para ver grande, publicar ou salvar.</p><div class="gi-gr">${STICKERS.map(f => (own(f.name) ? `<button type="button" data-gi="fig" data-n="${esc(f.name)}" aria-label="Ver ${esc(f.name)}">${figH(f)}</button>` : `<div class="no">${figS(f)}<small>${f.own === undefined ? 'Roleta' : f.own === 'fim' ? 'Os 4 temas' : f.own === 'hosp' ? 'Hospital' : THEMES[f.own].name}</small></div>`)).join('')}</div><button class="btn gh w" data-gi="${inMap ? 'map' : 'keep'}">${inMap ? 'Voltar' : 'Continuar a fase'}</button>`);
 }
+const tabs = (t, h) => show(`<h2>Curiosidades</h2><div class="gi-tb" role="group" aria-label="Temas">${THEMES.map((x, i) => `<button data-gi="facts" data-t="${i}" class="${i === t ? 'on' : ''}" aria-pressed="${i === t}">${pic(i, 0)}<span>${x.name}</span></button>`).join('')}<button data-gi="facts" data-t="8" class="${t === 8 ? 'on' : ''}" aria-pressed="${t === 8}">${PI.tips()}<span>Dicas</span></button><button data-gi="facts" data-t="9" class="${t === 9 ? 'on' : ''}" aria-pressed="${t === 9}">${PI.photo()}<span>Fotos</span></button></div>${h}<button class="btn w" data-gi="map">Voltar</button>`);
 function facts(t) {
-  const X = THEMES[t]; show(`<h2>Curiosidades</h2><div class="gi-tb" role="group" aria-label="Temas">${THEMES.map((x, i) => `<button data-gi="facts" data-t="${i}" class="${i === t ? 'on' : ''}" aria-pressed="${i === t}">${pic(i, 0)}<span>${x.name}</span></button>`).join('')}<button data-gi="facts" data-t="9" class="${t === 9 ? 'on' : ''}" aria-pressed="${t === 9}">${PI.photo()}<span>Fotos</span></button></div>
-    ${t === 9 ? `<p>${S.ph.length} de ${PHOTOS.length} fotos raras</p>${PHOTOS.filter(p => own(p[0], S.ph)).map(photo).join('') || '<p>Elas saem na roleta do dia.</p>'}` : `<p>${found(t)} de ${X.facts.flat().length} em ${X.name}</p><ul class="gi-ls">${X.facts.flatMap((a, o) => a.map((f, i) => (S.seen[`${t}.${o}.${i}`] ? `<li>${pic(t, o)}<span><b>${esc(f[0])}</b>${esc(f[1])}</span></li>` : ''))).join('') || '<li>Jogue este tema para descobrir.</li>'}</ul>`}<button class="btn w" data-gi="map">Voltar</button>`);
+  if (t === 8) { hints(); return; } const X = THEMES[t];
+  tabs(t, t === 9 ? `<p>${S.ph.length} de ${PHOTOS.length} fotos raras</p>${PHOTOS.filter(p => own(p[0], S.ph)).map(photo).join('') || '<p>Elas saem na roleta do dia.</p>'}` : `<p>${found(t)} de ${X.facts.flat().length} em ${X.name}</p><ul class="gi-ls">${X.facts.flatMap((a, o) => a.map((f, i) => (S.seen[`${t}.${o}.${i}`] ? `<li>${pic(t, o)}<span><b>${esc(f[0])}</b>${esc(f[1])}</span></li>` : ''))).join('') || '<li>Jogue este tema para descobrir.</li>'}</ul>`);
 }
 // ---------- Uma figurinha: ver grande, mandar, salvar e publicar ----------
 // O site não consegue instalar pacote de figurinhas no WhatsApp (só aplicativo do Android ou do iPhone): vai como imagem.
@@ -667,7 +681,7 @@ document.addEventListener('click', e => {
   case 'fig': beep('tap'); one(d.n); break;
   case 'wpp': sendPic(); break;
   case 'save': savePic(); break;
-  case 'facts': beep('tap'); facts(+d.t); break;
+  case 'facts': tipN++; beep('tap'); facts(+d.t); break;
   }
 });
 

@@ -2503,6 +2503,21 @@ create table if not exists public.game_seen (
   at bigint not null,                -- última vez que a pergunta apareceu para a pessoa
   primary key (user_id, qid)
 );
+-- Dicas do Giro Vital: no fim de cada fase, a resposta de uma pergunta do quiz ou o assunto de uma questão do Revalida.
+-- Não contam como pergunta vista (game_seen): a graça é a pergunta aparecer depois, no quiz, e a pessoa acertar.
+create table if not exists public.game_tips (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  qid text not null,                 -- id da pergunta do quiz, ou 'r:prova:questão'
+  at bigint not null,
+  primary key (user_id, qid)
+);
+-- Frases próprias sobre o assunto de questões do Revalida (a questão original não é copiada nem mudada). O conteúdo fica só no banco.
+create table if not exists public.reval_hints (
+  exam text not null, n int not null,
+  theme int not null default 2,      -- tema do Giro Vital: 0 Pronto-socorro, 1 Enfermagem, 2 História (qualquer assunto), 3 Laboratório
+  title text not null, body text not null,
+  primary key (exam, n)
+);
 -- Pergunta sorteada para publicar: uma por pessoa, até publicar ou trocar.
 create table if not exists public.quiz_draws (
   user_id uuid primary key references public.profiles(id) on delete cascade,
@@ -2529,7 +2544,7 @@ insert into public.game_seen(user_id, qid, at)
 do $$
 declare t text;
 begin
-  foreach t in array array['game_questions','game_rounds','game_players','game_answers','game_stats','game_weeks','game_seen','quiz_draws','game_qstats','game_wallets','game_chests'] loop
+  foreach t in array array['game_questions','game_rounds','game_players','game_answers','game_stats','game_weeks','game_seen','quiz_draws','game_qstats','game_wallets','game_chests','game_tips','reval_hints'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -2723,6 +2738,10 @@ create or replace function public._game_rested(p_users uuid[]) returns setof tex
     and not exists (select 1 from game_seen s where s.user_id = any(p_users) and s.qid = q.id and s.at > _now() - _game_rest_ms())
     and q.id not in (select quiz_ref from posts where quiz_ref <> '' and not removed and quiz_ends_at > _now() - _game_n('club_days')::bigint * 86400000) -- a resposta aparece na lista de encerrados
 $$;
+-- As descansadas que valem para competir (duelo e Desafio Mestre): fora também o que alguma destas pessoas ganhou como dica nos últimos 30 dias.
+create or replace function public._game_fair(p_users uuid[]) returns setof text language sql stable security definer set search_path = public as $$
+  select r.id from _game_rested(p_users) r(id) where not exists (select 1 from game_tips d where d.user_id = any(p_users) and d.qid = r.id and d.at > _now() - _game_rest_ms())
+$$;
 create or replace function public._game_ord(p_kind text, p_options jsonb) returns jsonb language sql volatile as $$
   select case when p_kind = 'vf' then '[0,1]'::jsonb else (select jsonb_agg(i order by random()) from generate_series(0, jsonb_array_length(p_options) - 1) i) end
 $$;
@@ -2748,21 +2767,23 @@ begin
   return jsonb_build_object('n', least(one, tot), 'same', least(one, tot, (a->>p_level)::int), 'rep', true);
 end $$;
 create or replace function public._game_pick(p_theme text, p_level text, p_users uuid[]) returns jsonb language plpgsql security definer set search_path = public as $$
-declare out jsonb; v jsonb; n int; only_ boolean;
+declare out jsonb; v jsonb; n int; only_ boolean; duo boolean := cardinality(p_users) > 1; rest_ text[] := case when cardinality(p_users) > 1 then array(select _game_fair(p_users)) else array(select _game_rested(p_users)) end;
 begin
   select _game_plan(p_theme, p_level, jsonb_build_object('facil', count(f.id) filter (where g.level = 'facil'), 'media', count(f.id) filter (where g.level = 'media'), 'dificil', count(f.id) filter (where g.level = 'dificil')),
       jsonb_build_object('facil', count(*) filter (where g.level = 'facil'), 'media', count(*) filter (where g.level = 'media'), 'dificil', count(*) filter (where g.level = 'dificil')))
-    into v from game_questions g left join _game_rested(p_users) f(id) on f.id = g.id where _game_theme(g, p_theme);
+    into v from game_questions g left join unnest(rest_) f(id) on f.id = g.id where _game_theme(g, p_theme);
   n := (v->>'n')::int; only_ := p_level <> '' and n = (v->>'same')::int and not (v->>'rep')::boolean;
   if n < _game_n('size_min') then perform _fail('Este tema ainda tem poucas perguntas neste nível. Escolha outro.'); end if;
   with c as (
-    select g.*, f.id is not null as ok, coalesce((select max(s.at) from game_seen s where s.user_id = any(p_users) and s.qid = g.id), 0) as seen,
-      exists(select 1 from posts x where x.quiz_ref = g.id and not x.removed and _quiz_running(x)) as open, random() as rnd, p_level <> '' and g.level <> p_level as other
-    from game_questions g left join _game_rested(p_users) f(id) on f.id = g.id
+    select g.*, f.id is not null as ok, greatest((select max(s.at) from game_seen s where s.user_id = any(p_users) and s.qid = g.id), (select max(d.at) from game_tips d where duo and d.user_id = any(p_users) and d.qid = g.id), 0) as seen,
+      exists(select 1 from posts x where x.quiz_ref = g.id and not x.removed and _quiz_running(x)) as open, random() as rnd, p_level <> '' and g.level <> p_level as other,
+      not duo and exists (select 1 from game_tips d where d.user_id = p_users[1] and d.qid = g.id and d.at > coalesce((select s.at from game_seen s where s.user_id = d.user_id and s.qid = d.qid), 0)) as tip -- dica do Giro Vital ainda não perguntada
+    from game_questions g left join unnest(rest_) f(id) on f.id = g.id
     where _game_theme(g, p_theme) and g.level = any(case p_level when '' then array['facil','media','dificil'] when 'media' then array['media','facil'] else array[p_level, 'media'] end)
-  ), k as (select c.*, row_number() over (partition by level order by ok desc, open, seen, rnd) as k from c),
+  ), h as (select c.*, case when not tip then 1 when row_number() over (partition by tip order by ok desc, open, other, p_level = '' and level = 'dificil', rnd) <= 2 then 0 else 2 end as hint from c), -- 2 dicas por rodada entram primeiro; as outras, só se faltar pergunta
+  k as (select h.*, row_number() over (partition by level order by ok desc, open, hint, seen, rnd) as k from h),
   t as (select * from k where (p_level <> '' or level <> 'dificil' or k.k <= _game_n('hard_in_all')) and (ok or (v->>'rep')::boolean) and not (only_ and other)
-    order by ok desc, open, other, seen, rnd limit n)
+    order by ok desc, open, other, hint, seen, rnd limit n)
   select jsonb_agg(jsonb_build_object('id', t.id, 'ord', _game_ord(t.kind, t.options)) order by t.other, case t.level when 'facil' then 0 when 'dificil' then 2 else 1 end, t.rnd) into out from t;
   return out;
 end $$;
@@ -2773,7 +2794,7 @@ declare out jsonb;
 begin
   with c as (
     select g.*, f.id is not null as ok, coalesce(s.at, 0) as seen, random() as rnd, exists(select 1 from posts x where x.quiz_ref = g.id and not x.removed and _quiz_running(x)) as open
-    from game_questions g left join _game_rested(array[p_user]) f(id) on f.id = g.id left join game_seen s on s.user_id = p_user and s.qid = g.id where g.active and g.level in ('media','dificil')
+    from game_questions g left join _game_fair(array[p_user]) f(id) on f.id = g.id left join game_seen s on s.user_id = p_user and s.qid = g.id where g.active and g.level in ('media','dificil')
   ), k as (select c.*, row_number() over (partition by level order by ok desc, open, seen, rnd) as k, count(*) filter (where ok) over () as rest from c),
   t as (select * from k where ok or rest < _game_n('master', 'min') order by ok desc, open, k > _game_n('master', level), seen, rnd limit (select case when max(rest) < _game_n('master', 'min') then _game_n('master', 'min') else _game_n('master', 'media') + _game_n('master', 'dificil') end from k))
   select jsonb_agg(jsonb_build_object('id', t.id, 'ord', _game_ord(t.kind, t.options)) order by t.level = 'dificil', t.rnd) into out from t;
@@ -3019,7 +3040,7 @@ end $$;
 -- Resposta gravada: o que a tela mostra logo depois de responder. Só a última, e por 10 minutos (tempo de a internet
 -- voltar): pedir as anteriores, ou de novo mais tarde, não devolve a certa. Assim a rodada nunca vira um gabarito.
 create or replace function public._game_res(r public.game_rounds, p_user uuid, p_pos int) returns jsonb language sql stable security definer set search_path = public as $$
-  select _game_q(r, p_pos, true) || jsonb_build_object('opt', a.opt, 'ok', a.ok, 'ms', a.ms, 'points', a.points, 'combo', a.combo) from game_answers a join game_players p using (round_id, user_id)
+  select _game_q(r, p_pos, true) || jsonb_build_object('tip', exists (select 1 from game_tips d where d.user_id = p_user and d.qid = r.qs->p_pos->>'id'), 'opt', a.opt, 'ok', a.ok, 'ms', a.ms, 'points', a.points, 'combo', a.combo) from game_answers a join game_players p using (round_id, user_id)
     where a.round_id = r.id and a.user_id = p_user and a.pos = p_pos and p.pos = p_pos + 1 and p.asked_at is null and a.at > _now() - 600000
 $$;
 
@@ -3253,7 +3274,7 @@ begin
   -- Conta só a primeira vez da pessoa com esta pergunta (nem no jogo, nem votando na Comunidade), sem alunos de teste nem quem largou a tela.
   if not (p_opt is null and (p.away > case when r.level = 'mestre' then 0 else 1 end or _now() - p.asked_at > v_tot + 10000)) and not exists (select 1 from game_answers where user_id = p.user_id and qid = q.id)
     and not exists (select 1 from poll_votes v join posts x on x.id = v.post_id where v.user_id = p.user_id and x.quiz_ref = q.id)
-    and not exists (select 1 from auth.users where id = p.user_id and raw_app_meta_data ? 'demo') then
+    and not exists (select 1 from game_tips where user_id = p.user_id and qid = q.id) and not exists (select 1 from auth.users where id = p.user_id and raw_app_meta_data ? 'demo') then
     insert into game_qstats values (q.id, 1, v_ok::int, v_ms) on conflict (qid) do update set tries = game_qstats.tries + 1, hits = game_qstats.hits + excluded.hits, ms = game_qstats.ms + excluded.ms;
   end if;
   insert into game_answers values (r.id, p.user_id, p.pos, v_q->>'id', p_opt, v_ok, v_ms, v_pts, v_c, _now());
@@ -3388,6 +3409,49 @@ revoke all on public.game_level_check from anon, authenticated;
 create or replace function public.quiz_draw(p_theme text default '', p_level text default '', p_kind text default '', p_from text default '') returns jsonb language plpgsql security definer set search_path = public as $$
 begin -- só para o app antigo guardado no celular: não há mais sorteio
   perform _me(); return jsonb_build_object('swaps', 0, 'free', false, 'item', null, 'bank', '[]'::jsonb);
+end $$;
+-- ---------- Dicas do Giro Vital ----------
+create or replace function public._tip_json(d public.game_tips) returns jsonb language sql stable security definer set search_path = public as $$
+  select case when d.qid like 'r:%' then
+    (select jsonb_build_object('src', 'reval', 'exam', replace(h.exam, '-', '/'), 'a', h.title, 'd', h.body) from reval_hints h where 'r:' || h.exam || ':' || h.n = d.qid)
+  else (select jsonb_build_object('id', d.qid, 'src', 'quiz', 'subject', q.subject, 'q', q.q, 'a', q.options->>q.answer, 'd', q.explain) from game_questions q where q.id = d.qid and q.active) end
+$$;
+-- Uma dica nova, no assunto do tema. De cada 3, 1 é do Revalida. No máximo 10 por dia: o banco não vira uma lista de respostas.
+-- Vazio = acabaram as de hoje; a fase termina sem dica.
+create or replace function public.tip_next(p_theme int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me(); d game_tips; v text; n int; today int; busy text[]; pend text;
+  sb text[] := case p_theme when 0 then array['Urgência e emergência','Cardiologia','Pneumologia','Neurologia'] when 1 then array['Semiologia','Farmacologia','Pediatria','Ginecologia e obstetrícia','Saúde pública']
+    when 3 then array['Microbiologia','Bioquímica','Imunologia','Hematologia','Infectologia','Endocrinologia','Nefrologia'] else array[]::text[] end;
+begin
+  perform _need_terms(me);
+  perform pg_advisory_xact_lock(hashtextextended('dica' || me.id, 0));
+  select count(*), count(*) filter (where at >= _game_day0()) into n, today from game_tips where user_id = me.id;
+  if today >= 10 then return '{}'; end if;
+  -- Fora: prova do Revalida que a pessoa tem aberta e pergunta à espera no Plantão de Três (tabelas de outros arquivos, que podem não existir)
+  if to_regclass('public.reval_runs') is not null then execute 'select array_agg(exam) from reval_runs where user_id = $1 and done_at is null' into busy using me.id; end if;
+  if to_regclass('public.trinca_asks') is not null then execute 'select qid from trinca_asks where user_id = $1 and opt is null' into pend using me.id; end if;
+  if n % 3 = 0 then
+    select 'r:' || h.exam || ':' || h.n into v from reval_hints h where not exists (select 1 from game_tips t where t.user_id = me.id and t.qid = 'r:' || h.exam || ':' || h.n) and not (h.exam = any(coalesce(busy, '{}')))
+      order by h.theme is distinct from p_theme, random() limit 1;
+  end if;
+  if v is null then -- a resposta de quiz aberto na Comunidade não sai aqui
+    select g.id into v from game_questions g where g.active and g.kind = 'abcd' and g.img = '' and g.id is distinct from pend and length(g.q || (g.options->>g.answer) || g.explain) <= 260 -- cabe na tela junto com os botões
+        and not exists (select 1 from game_tips t where t.user_id = me.id and t.qid = g.id)
+        and not exists (select 1 from posts x where x.quiz_ref = g.id and not x.removed and _quiz_running(x))
+        and not exists (select 1 from game_players p join game_rounds r on r.id = p.round_id where p.user_id = me.id and p.done_at is null and r.qs @> jsonb_build_array(jsonb_build_object('id', g.id))) -- nem a de partida em andamento
+      order by exists (select 1 from game_seen s where s.user_id = me.id and s.qid = g.id), not (g.subject = any(sb)), g.level = 'dificil', random() limit 1;
+  end if;
+  if v is null then return '{}'; end if;
+  insert into game_tips values (me.id, v, _now()) returning * into d;
+  return coalesce(_tip_json(d), '{}');
+end $$;
+-- As que a pessoa já ganhou, da mais nova para a mais antiga, para revisar antes de jogar.
+create or replace function public.tip_list() returns jsonb language plpgsql security definer set search_path = public as $$
+declare me profiles := _me();
+begin
+  return jsonb_build_object('tips', coalesce((select jsonb_agg(x.j order by x.at desc) from (select t.at, j from game_tips t cross join lateral _tip_json(t) j where t.user_id = me.id and j is not null
+    and not exists (select 1 from game_players p join game_rounds r on r.id = p.round_id where p.user_id = me.id and p.done_at is null and r.qs @> jsonb_build_array(jsonb_build_object('id', t.qid))) -- a de partida em andamento só volta depois dela
+    order by t.at desc limit 60) x), '[]'));
 end $$;
 -- ---------- fim do jogo de quiz ----------
 

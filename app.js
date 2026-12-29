@@ -553,7 +553,7 @@ const JG = window.M_JOGO ? window.M_JOGO({ $, esc, fmt, brl, ic, av, api, go, ba
 const RV = window.M_REVAL ? window.M_REVAL({ $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act: (f, b) => act(f, b), cmItems }) : null;
 
 // ---------- Giro Vital (giro.js): jogo e figurinhas do chat ----------
-const GI = window.M_GIRO ? window.M_GIRO({ $, esc, ic, me: () => ME, cur: () => CUR, open: () => { if (location.hash !== '#giro/fase') go('giro/fase'); }, leave: () => { if (HST[HST.length - 2] === '#giro') history.back(); else go('giro', true); } }) : null;
+const GI = window.M_GIRO ? window.M_GIRO({ $, esc, ic, api, me: () => ME, cur: () => CUR, open: () => { if (location.hash !== '#giro/fase') go('giro/fase'); }, leave: () => { if (HST[HST.length - 2] === '#giro') history.back(); else go('giro', true); } }) : null;
 
 // ---------- Plantão de Três (trinca.js) ----------
 const TV = window.M_TRINCA ? window.M_TRINCA({ $, esc, ic, api, me: () => ME, cur: () => CUR }) : null;

@@ -153,3 +153,7 @@
 @media(orientation:landscape) and (max-height:500px){#giH>.gi-ov.map{top:54px}#giH>.gi-bg{top:0}#giH .gi-db{bottom:-42px}#giT small{font-size:13px}#s-giro .top{gap:3px}#giFb{padding:3px 7px;font-size:12px}#giSom,#giVb{width:32px}#giCa{width:74px;height:82px;margin-bottom:-6px}.gi-sy{max-width:calc(100% - 80px)}}
 
 @media(max-width:380px) and (orientation:portrait){#giFb{font-size:12px;padding:3px 7px}#s-giro #giT{font-size:16px}#s-giro .top{gap:2px}}
+
+/* Dica do quiz ou do Revalida */
+.gi-hi{display:grid;gap:4px;text-align:left;padding:11px 14px 12px;border-radius:18px;background:var(--lil);color:var(--ink);border-left:6px solid #7b4dff}.gi-hi.rv{border-color:#12a184}.gi-hi small{font-weight:600;font-size:13px;color:light-dark(#5a2fd6,#c3adff)}.gi-hi.rv small{color:light-dark(#0b6b57,#6fe0c6)}.gi-hi b{font-size:17px;line-height:1.2}.gi-m .gi-hi p{margin:0;color:var(--ink);font-size:14px;line-height:1.35}
+.gi-m:has(>.gi-hi):has(>.gi-dw)>.gi-dw svg{width:118px;height:130px}.gi-m:has(>.gi-hi):has(>.gi-dw)>.gi-dw .gi-pp{width:80px;height:80px}

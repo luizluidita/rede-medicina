@@ -1,5 +1,5 @@
-/* Provas do Revalida (revalida.js) */
-#s-revalida{--ok:light-dark(#117a45,#5fd99a);--okb:light-dark(#d8f3e3,#173a2b);--no:light-dark(#b3261e,#ff9d94);--nob:light-dark(#fbe1df,#47201f)}
+/* Provas do Revalida e do Enare (revalida.js) */
+#s-revalida,#s-enare{--ok:light-dark(#117a45,#5fd99a);--okb:light-dark(#d8f3e3,#173a2b);--no:light-dark(#b3261e,#ff9d94);--nob:light-dark(#fbe1df,#47201f)}
 .sheet:has(.rv-m){--ok:light-dark(#117a45,#5fd99a);--okb:light-dark(#d8f3e3,#173a2b);--no:light-dark(#b3261e,#ff9d94);--nob:light-dark(#fbe1df,#47201f)}
 .rv-h,.rv-q{padding:2px 12px 24px;display:grid;gap:12px}
 .rv-h>h3{font-size:18px;margin-top:4px}
@@ -34,3 +34,4 @@
 .rv-m .cur{outline:2px solid var(--ink);outline-offset:1px}
 .rv-r{justify-items:center;text-align:center}.rv-r h3{font-size:36px}
 .rv-tk{justify-self:center}.rv-tn{font-size:12px;color:var(--mut)}
+#rvE:not(:empty)+#enE .qz-hd{display:none} /* um título só para os dois pacotes */

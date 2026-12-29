@@ -323,8 +323,8 @@ const routes = [
   ['POST', /^\/game\/(\d+)\/answer$/, ([, id], b) => rpc('game_answer', { p_round: +id, p_pos: b.pos, p_opt: b.opt })],
   ['POST', /^\/game\/(\d+)\/away$/, ([, id], b) => rpc('game_away', { p_round: +id, p_pos: b.pos, p_seen: b.seen })],
   ['POST', /^\/game\/(\d+)\/(go|decline|rematch|quit|leave)$/, ([, id, a]) => rpc('game_' + a, { p_round: +id })],
-  // Provas do Revalida
-  ['GET', /^\/reval$/, () => rpc('reval_home')],
+  // Provas do Revalida e do Enare
+  ['GET', /^\/reval$/, (m, b, q) => (q.get('pack') ? rpc('reval_home', { p_product: q.get('pack') }) : rpc('reval_home'))],
   ['POST', /^\/reval$/, (m, b) => rpc('reval_start', { p_exam: b.exam, p_mode: b.mode })],
   ['GET', /^\/reval\/(\d+)$/, ([, id]) => rpc('reval_get', { p_run: +id })],
   ['POST', /^\/reval\/(\d+)\/answer$/, ([, id], b) => rpc('reval_answer', { p_run: +id, p_n: b.n, p_opt: b.opt })],

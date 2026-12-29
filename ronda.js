@@ -76,8 +76,13 @@ const G = { st: 'home', nivel: 0, pts: 0, vidas: 3, todas: [], vistas: new Set()
 let L, clock = 0, sel = 0;
 const open = (x, y) => livre(L, x, y), pos = e => [e.x + e.dx * e.t, e.y + e.dy * e.t];
 const near = (a, b) => { const [x, y] = pos(a), [u, v] = pos(b); let d = Math.abs(x - u); d = Math.min(d, W - d); return Math.hypot(d, y - v); };
-const quantos = () => Math.min(4, 2 + Math.ceil(G.nivel / 2)); // vilões na fase: 2, 3, 3 e depois 4
-const speed = () => 5.6 + Math.min(1.2, G.nivel * .1), VEL = .7;
+// Dificuldade: a primeira fase é folgada e aperta aos poucos até a sexta. Depois dela, na segunda volta, segue subindo.
+const folga = () => Math.max(0, 1 - G.nivel / 5); // 1 na primeira fase, 0 da sexta em diante
+const quantos = () => Math.min(4, 2 + Math.floor(G.nivel / 2)); // vilões na fase: 2, 2, 3, 3 e depois 4
+const vacina = () => Math.max(4.5, 7 + 4 * folga() - Math.max(0, G.nivel - 5) * .35); // segundos brava: 11 na primeira, 7 na sexta
+const volta = () => 5 + 3 * folga() - (G.nivel > 5 ? 1 : 0); // segundos até o vilão pego voltar: 8 na primeira, 5 na sexta
+const ritmo = () => Math.min(.95, .7 + G.nivel * .026 - .14 * folga()); // velocidade do vilão perto da dela
+const speed = () => 5.6 + Math.min(1.2, G.nivel * .1);
 function fase(n) {
   G.nivel = n; G.f = FASES[n % NF]; L = maze(SEEDS[n % NF]); G.salvou = G.ganhou = G.chance = false; G.livre = 0; G.seq = 0;
   G.vac = new Set([[0, 0], [12, 0], [0, 20], [12, 20]].map(([x, y]) => y * W + x));
@@ -110,7 +115,7 @@ function step(dt) {
     if (G.st !== 'play' && !demo) return;
     if (v.fora > 0) { v.fora -= dt; if (v.fora <= .5 && v.fora + dt > .5 && Math.hypot(p.x - PORTA[0], p.y - PORTA[1]) < 3 && v.mais < 2) { v.fora += .3; v.mais += .3; } if (v.fora <= 0) { v.x = PORTA[0]; v.y = PORTA[1]; v.dx = v.dy = v.t = v.fora = 0; v.medo = false; } continue; }
     if (v.solta > clock) continue; if (!v.dx && !v.dy) pensa(v);
-    move(v, s * dt * (demo ? [.9, .82, .74, .66][v.i] : v.medo ? .5 : v.y === TUN && (v.x < 1 || v.x > 11) ? .5 : Math.min(.95, VEL + G.nivel * .026)), () => pensa(v));
+    move(v, s * dt * (demo ? [.9, .82, .74, .66][v.i] : v.medo ? .5 : v.y === TUN && (v.x < 1 || v.x > 11) ? .5 : ritmo()), () => pensa(v));
     if (!demo && near(v, p) < .72) { if (v.medo) pegaVilao(v); else return perde(); }
   }
 }
@@ -120,7 +125,7 @@ function chega() {
   const p = G.p, f = p.y * W + p.x;
   if (G.food.delete(f)) { G.pts += 10; tira(f); som('come' + G.food.size % 2, .5); hud(); }
   else if (G.vac.delete(f)) {
-    G.pts += 50; G.livre = Math.max(4.5, 8 - G.nivel * .35); G.seq = 0; G.v.forEach(v => { if (v.fora <= 0 && v.solta <= clock) { v.medo = true; } });
+    G.pts += 50; G.livre = vacina(); G.seq = 0; G.v.forEach(v => { if (v.fora <= 0 && v.solta <= clock) { v.medo = true; } });
     faisca(p.x, p.y, '#5affd6', 18); som('seringa'); vib([30, 30, 60]); hud(); diz('Agora ela ficou brava!'); musica();
   }
   if (G.quer && open(p.x + G.quer[0], p.y + G.quer[1])) [p.dx, p.dy] = G.quer; else if (!open(p.x + p.dx, p.y + p.dy)) p.dx = p.dy = 0;
@@ -138,8 +143,7 @@ function pensa(v) {
   const m = v.medo ? (Math.random() < .6 ? ops.sort((x, y) => far(x) - far(y))[0] : ops[Math.floor(Math.random() * ops.length)]) : ops.sort((x, y) => d(x) - d(y))[0];
   if (m) [v.dx, v.dy] = m; else { v.dx = -v.dx; v.dy = -v.dy; }
 }
-const FORA = 4;
-function pegaVilao(v) { G.seq++; const n = 200 * G.seq, [x, y] = pos(v); G.pts += n; v.de = [x, y]; v.fora = FORA; v.mais = 0; v.medo = false; v.dx = v.dy = v.t = 0; faisca(x, y, '#ffffff', 10); faisca(x, y, '#7cc4ff', 10); pop('+' + n, x, y); som('virus'); vib(40); hud(); }
+function pegaVilao(v) { G.seq++; const n = 200 * G.seq, [x, y] = pos(v); G.pts += n; v.de = [x, y]; v.fora = volta(); v.mais = 0; v.medo = false; v.dx = v.dy = v.t = 0; faisca(x, y, '#ffffff', 10); faisca(x, y, '#7cc4ff', 10); pop('+' + n, x, y); som('virus'); vib(40); hud(); }
 function perde() { G.st = 'dead'; G.ate = clock + 1.7; G.vidas--; G.livre = 0; G.v.forEach(v => { v.medo = false; }); som('morre'); vib([80, 50, 140]); hud(); musica(); }
 function pronto(s, novaFase) { fecha(); G.st = 'ready'; G.ate = clock + s; if (novaFase) mostra(); som('pronto', .6); musica(); }
 function depois() { if (G.vidas > 0) { lugar(); return pronto(1.2); } if (G.salvou) return fim(); G.salvou = true; acabou(); }
@@ -272,7 +276,7 @@ const some = x => Math.min(1, Math.max(.05, Math.min(x + 1.05, 13.05 - x) / .7))
 function vis(e, dt) { let [x, y] = pos(e); if (x > 13) x -= W; /* sai pela direita, entra pela esquerda */ if (e.pula || e.vx === undefined) { e.vx = x; e.vy = y; e.pula = false; } else { if (Math.abs(x - e.vx) > 6) e.vx += x > e.vx ? W : -W; /* túnel: o desenho troca de lado e segue andando */ e.vx = chegue(e.vx, x, dt); e.vy = chegue(e.vy, y, dt); } }
 function vilao(x, v, dt, t) {
   const n = G.f.g[v.i], z = [3, 4, 7, 17].includes(n) ? 60 : 53, cx = 6 + (v.i - (G.v.length - 1) / 2) * 1.5, cy = 11.4; let u, w, e = 1, so = false;
-  if (v.fora > 0) { const p = FORA - v.fora; if (p < 1) { const q = ease(p); u = v.de[0] + (cx - v.de[0]) * q; w = v.de[1] + (cy - v.de[1]) * q; so = true; } else if (v.fora > .5) return; else { const q = ease(1 - v.fora / .5); u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; } v.vx = u; v.vy = w; }
+  if (v.fora > 0) { const p = volta() - v.fora; if (p < 1) { const q = ease(p); u = v.de[0] + (cx - v.de[0]) * q; w = v.de[1] + (cy - v.de[1]) * q; so = true; } else if (v.fora > .5) return; else { const q = ease(1 - v.fora / .5); u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; } v.vx = u; v.vy = w; }
   else if (v.solta > clock) { const f = v.solta - clock, q = f < .5 ? ease(1 - f / .5) : 0; if (!q) return; u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; v.vx = u; v.vy = w; }
   else { vis(v, dt); u = v.vx; w = v.vy; e = some(u); }
   const a = X(u), b = Y(w) + (calm ? 0 : Math.sin(t * 6 + v.i * 2) * 1.6), fim = v.medo && G.livre < 2 && t * 6 % 2 < 1; x.save(); x.translate(a, b); x.scale(e, e);

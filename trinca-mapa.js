@@ -128,7 +128,7 @@ function node(n) {
   el(p.y + h + 5 * k, rx * 1.16, ry * 1.12, 'rgba(12,2,24,.42)'); el(p.y + h, rx, ry, c3); O.fillStyle = c3; O.fillRect(p.x - rx, p.y, rx * 2, h); const g = O.createLinearGradient(0, p.y - ry, 0, p.y + ry); g.addColorStop(0, c1); g.addColorStop(1, c2); el(p.y, rx, ry, g); O.strokeStyle = 'rgba(255,255,255,.75)'; O.lineWidth = 2.2 * k; O.beginPath(); O.ellipse(p.x, p.y, rx * .84, ry * .82, 0, 0, 7); O.stroke();
   O.save(); O.translate(p.x, p.y); O.scale(1, .5 + TILT * k * .5);
   if (shut) { O.strokeStyle = '#d9d2ea'; O.fillStyle = '#d9d2ea'; O.lineWidth = 3.4 * k; O.beginPath(); O.arc(0, -4 * k, 6 * k, Math.PI, 0); O.stroke(); O.beginPath(); O.roundRect(-9 * k, -4 * k, 18 * k, 14 * k, 3 * k); O.fill(); }
-  else stamp(number(n, now ? '#fff' : '#6b3500'), 0, 1.5 * k, k); O.restore();
+  else stamp(number((n - 1) % TURN + 1, now ? '#fff' : '#6b3500'), 0, 1.5 * k, k); O.restore();
   if (st) for (let i = 0; i < 3; i++) { const z = 7.6 * k * (i === 1 ? 1.15 : 1) * (pop < 1 ? pop * 1.5 : 1); star(p.x + (i - 1) * 19 * k, p.y + ry + h + (i === 1 ? 9 : 5) * k, z, i < st ? '#ffd735' : '#6d5a86'); }
 }
 function mark(n) {

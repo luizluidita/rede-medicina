@@ -25,7 +25,7 @@ for (const e of fs.readdirSync(ROOT, { withFileTypes: true })) {
 for (const f of ['_headers', '404.html', 'chegada/index.html', 'chegada/chegada.js']) put('cloudflare/' + f, f);
 
 // Créditos que as licenças pedem (o coração do Plantão de Três exige citar a fonte).
-fs.writeFileSync(path.join(OUT, 'creditos.txt'), ['fotos/CREDITOS.md', 'quiz/CREDITOS.md', 'arte/plantao/FONTES-SONS.md'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8').trim()).join('\n\n') + '\n');
+fs.writeFileSync(path.join(OUT, 'creditos.txt'), ['fotos/CREDITOS.md', 'quiz/CREDITOS.md', 'arte/plantao/FONTES-SONS.md', 'arte/ronda/FONTES.md'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8').trim()).join('\n\n') + '\n');
 
 const edit = (f, fn) => { const p = path.join(OUT, f), a = fs.readFileSync(p, 'utf8'), b = fn(a); if (a === b) throw new Error('nada mudou em ' + f); fs.writeFileSync(p, b); };
 // O manifesto aponta para o próprio endereço: é o que esconde o aviso de instalar para quem já instalou.

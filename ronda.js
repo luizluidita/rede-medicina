@@ -1,6 +1,6 @@
 'use strict';
 // Ronda Vital (#ronda): labirinto de comer visto de cima. A Catarina come as vitaminas, foge dos vilões da fase e, quando come a seringa, fica brava e pega todos eles.
-// Seis fases, cada uma dentro de um lugar do corpo, com o órgão vivo no meio. Uma pergunta só no fim: ao vencer a fase ou ao perder as vidas. Não entra em ranking.
+// Seis fases, cada uma dentro de um lugar do corpo, com o órgão vivo no meio. Ao vencer a fase vem algo para estudar; pergunta, só quando as vidas acabam, e só para quem quiser. Não entra em ranking.
 // Recorde e fases abertas ficam só neste aparelho. Fases, cores e textos: ronda-dados.js. Desenhos e música: arte/ronda.
 
 // ---------- Labirinto (sem tela, para poder testar) ----------
@@ -27,14 +27,26 @@ return { W, H, TUN, DIRS, INI, PORTA, SEEDS, seeded, shuffle, wrap, maze, livre 
 if (typeof module !== 'undefined') module.exports = RONDA;
 
 if (typeof window !== 'undefined') window.M_RONDA = K => {
-const { $, esc, ic, api } = K, { W, H, TUN, DIRS, INI, PORTA, SEEDS, seeded, shuffle, wrap, maze, livre } = RONDA, { FASES, VOLTA, SONS } = RONDA_DADOS, NF = FASES.length;
-const num = n => n.toLocaleString('pt-BR'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches, arq = K.arq || (f => f), LET = ['A', 'B', 'C', 'D', 'E'];
+const { $, esc, ic } = K, { W, H, TUN, DIRS, INI, PORTA, SEEDS, seeded, shuffle, wrap, maze, livre } = RONDA, { FASES, VOLTA, SONS } = RONDA_DADOS, NF = FASES.length;
+const num = n => n.toLocaleString('pt-BR'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches, arq = K.arq || (f => f), LET = ['A', 'B', 'C'];
 
 // ---------- Guardado no aparelho ----------
 let S = null, dono = null;
 const key = () => 'm_ronda_' + (K.me() ? K.me().id : 0);
-function load() { const k = key(); if (S && dono === k) return; let d = null; try { d = JSON.parse(localStorage.getItem(k)); } catch { /* sem armazenamento */ } dono = k; S = { rec: d && +d.rec || 0, far: Math.min(NF, Math.max(0, d && Math.floor(+d.far) || 0)) }; if (K.todas) S.far = NF; sel = Math.min(S.far, NF - 1); if (S.far >= NF) sel = 0; }
+function load() { const k = key(); if (S && dono === k) return; let d = null; try { d = JSON.parse(localStorage.getItem(k)); } catch { /* sem armazenamento */ } dono = k; S = { rec: d && +d.rec || 0, far: Math.min(NF, Math.max(0, d && Math.floor(+d.far) || 0)), jogo: d && d.jogo || null, q: d && d.q || {}, e: d && d.e || {}, l: d && d.l || {} }; if (K.todas) S.far = NF; sel = Math.min(S.far, NF - 1); if (S.far >= NF) sel = 0; }
 const save = () => { try { localStorage.setItem(dono, JSON.stringify(S)); } catch { /* sem armazenamento */ } };
+
+// A partida em andamento também fica guardada: se o celular fechar o app, ela volta em pausa
+function guarda() {
+  if (!S || !G.f || G.dono !== dono || G.st === 'home') return; const venceu = G.ganhou; recorde();
+  S.jogo = G.st === 'over' || (G.vidas < 1 && !G.chance) ? null : { n: G.nivel + (venceu ? 1 : 0), p: G.pts, v: G.vidas, ...(venceu ? {} : { f: [...G.food], c: [...G.vac], s: G.salvou ? 1 : 0 }) }; save();
+}
+function retoma() {
+  const j = S.jogo, int = (x, a, b) => Number.isInteger(x) && x >= a && x <= b; S.jogo = null; if (!j || !int(j.n, 0, 999) || !int(j.p, 0, 1e8) || !int(j.v, 0, 3)) return false;
+  novo(j.n % NF, j.n); G.pts = j.p; G.vidas = j.v; G.salvou = !!j.s;
+  if (Array.isArray(j.f) && Array.isArray(j.c)) { const f = j.f.filter(x => G.food.has(x)), c = j.c.filter(x => G.vac.has(x)); if (f.length) { G.food = new Set(f); G.vac = new Set(c); cena(); } }
+  hud(); if (G.vidas) pausa(); else acabou(); return true;
+}
 
 // ---------- Som, música e vibração ----------
 const lig = k => { try { return localStorage.getItem(k) !== '0'; } catch { return true; } }, somOn = () => lig('m_som'), musOn = () => lig('m_mus');
@@ -45,7 +57,7 @@ const pega = n => (K.som ? K.som(n) : fetch(arq(`ronda-${n}.mp3`)).then(r => { i
 let spB = null;
 function som(n, v = .9) { if (!somOn() || !AC || !aqui()) return; if (!spB) { if (sp) sp.then(b => { spB = b; }).catch(() => { }); if (!spB) return; } const [t, d] = SONS[n], s = AC.createBufferSource(), g = AC.createGain(); s.buffer = spB; g.gain.value = v; s.connect(g).connect(OUT); s.start(0, t, d); }
 const buf = n => mus[n] || (mus[n] = pega(n).catch(e => { setTimeout(() => { delete mus[n]; }, 5000); throw e; }));
-function solta(n, vol, cb) { buf(n).then(b => { const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = b; s.loop = true; s.loopStart = .25; s.loopEnd = .25 + VOLTA[n]; g.gain.value = 0; s.connect(g).connect(OUT); if (cb({ n, s, g })) { s.start(0, .25); g.gain.setTargetAtTime(vol, AC.currentTime, .25); } }).catch(() => { /* sem música */ }); }
+function solta(n, cb) { buf(n).then(b => { const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = b; s.loop = true; s.loopStart = .25; s.loopEnd = .25 + VOLTA[n]; g.gain.value = 0; s.connect(g).connect(OUT); if (cb({ n, s, g })) { s.start(0, .25); } musica(); /* o jogo pode ter mudado enquanto a música chegava */ }).catch(() => { /* sem música */ }); }
 const cala = (x, t = .3) => { try { x.g.gain.cancelScheduledValues(AC.currentTime); x.g.gain.setTargetAtTime(0, AC.currentTime, t); x.s.stop(AC.currentTime + t * 6); } catch { /* já parou */ } };
 // A música da fase continua por baixo, calada, enquanto a Catarina está brava
 function musica() {
@@ -53,52 +65,56 @@ function musica() {
   if (toca && (!quer || toca.n !== n)) { cala(toca); toca = null; for (const k in mus) if (k !== n && k !== 'brava') delete mus[k]; } // guarda uma música por vez, para poupar memória
   if (bravaN && !brava) { cala(bravaN, .12); bravaN = null; }
   if (!quer) return; const vol = brava ? .0001 : ['play', 'ready', 'home'].includes(G.st) ? .34 : .15;
-  if (toca) toca.g.gain.setTargetAtTime(vol, AC.currentTime, .15); else if (!musica.vai) { musica.vai = true; solta(n, vol, x => { musica.vai = false; if (toca || !(somOn() && musOn() && aqui()) || n !== 'musica' + G.nivel % 2) return false; toca = x; return true; }); setTimeout(() => { musica.vai = false; }, 4000); }
-  if (brava && !bravaN && !musica.bv) { musica.bv = true; solta('brava', .4, x => { musica.bv = false; if (bravaN || !(G.livre > 0 && G.st === 'play' && somOn() && musOn() && aqui())) return false; bravaN = x; return true; }); setTimeout(() => { musica.bv = false; }, 1500); }
+  if (toca) toca.g.gain.setTargetAtTime(vol, AC.currentTime, .15); else if (!musica.vai) { musica.vai = true; solta(n, x => { musica.vai = false; if (toca || !(somOn() && musOn() && aqui()) || n !== 'musica' + G.nivel % 2) return false; toca = x; return true; }); setTimeout(() => { musica.vai = false; }, 4000); }
+  if (bravaN) bravaN.g.gain.setTargetAtTime(.4, AC.currentTime, .12);
+  if (brava && !bravaN && !musica.bv) { musica.bv = true; solta('brava', x => { musica.bv = false; if (bravaN || !(G.livre > 0 && G.st === 'play' && somOn() && musOn() && aqui())) return false; bravaN = x; return true; }); setTimeout(() => { musica.bv = false; }, 1500); }
 }
 const vib = p => { try { if (aqui() && navigator.vibrate && lig('m_vib')) { vibrou = true; navigator.vibrate(p); } } catch { /* sem vibração */ } };
 
 // ---------- Estado e regras ----------
-const G = { st: 'home', nivel: 0, pts: 0, vidas: 3, todas: [], v: [], food: new Set(), vac: new Set(), livre: 0 };
-let L, clock = 0, sel = 0, volta = [], usadas = {};
+const G = { st: 'home', nivel: 0, pts: 0, vidas: 3, todas: [], vistas: new Set(), v: [], food: new Set(), vac: new Set(), livre: 0 };
+let L, clock = 0, sel = 0;
 const open = (x, y) => livre(L, x, y), pos = e => [e.x + e.dx * e.t, e.y + e.dy * e.t];
 const near = (a, b) => { const [x, y] = pos(a), [u, v] = pos(b); let d = Math.abs(x - u); d = Math.min(d, W - d); return Math.hypot(d, y - v); };
 const quantos = () => Math.min(4, 2 + Math.ceil(G.nivel / 2)); // vilões na fase: 2, 3, 3 e depois 4
 const speed = () => 5.6 + Math.min(1.2, G.nivel * .1), VEL = .7;
 function fase(n) {
-  G.nivel = n; G.f = FASES[n % NF]; L = maze(SEEDS[n % NF]); G.perg = null; G.salvou = G.ganhou = false; G.livre = 0; G.seq = 0;
+  G.nivel = n; G.f = FASES[n % NF]; L = maze(SEEDS[n % NF]); G.salvou = G.ganhou = G.chance = false; G.livre = 0; G.seq = 0;
   G.vac = new Set([[0, 0], [12, 0], [0, 20], [12, 20]].map(([x, y]) => y * W + x));
   G.food = new Set([...L.open].filter(f => !G.vac.has(f) && f !== INI[1] * W + INI[0] && f !== TUN * W + 13)); G.total = G.food.size;
   lugar(); cena(); hud(); musica();
 }
 function lugar() {
-  G.p = { x: INI[0], y: INI[1], dx: 0, dy: 0, t: 0, pula: true }; G.quer = null; const n = quantos();
+  G.p = { x: INI[0], y: INI[1], dx: 0, dy: 0, t: 0, pula: true }; if (!(clock - G.hq < .6)) G.quer = null; const n = quantos();
   G.v = Array.from({ length: n }, (_, i) => ({ i, x: PORTA[0], y: PORTA[1], dx: 0, dy: 0, t: 0, solta: clock + (G.st === 'home' ? 0 : 1.2) + i * 1.7, medo: false, fora: 0, pula: true }));
 }
+const TARDE = .12, VENCE = .9; // segundos: quanto se pode atrasar na esquina, e até quando um pedido sem saída fica guardado
 function step(dt) {
+  if (G.st === 'pause') return; // o relógio para junto, senão os vilões saem todos de uma vez
   clock += dt; const demo = G.st === 'home';
   if (G.st === 'ready' && clock > G.ate) { G.st = 'play'; musica(); }
   if (G.st === 'dead' && clock > G.ate) return depois();
-  if (G.st === 'win' && clock > G.ate) return quiz(false);
+  if (G.st === 'win' && clock > G.ate) return venceu();
   if (G.st !== 'play' && !demo) return;
   const p = G.p, s = demo ? 3.6 : speed();
   if (G.livre > 0) { G.livre -= dt; if (G.livre <= 0) { G.livre = 0; G.v.forEach(v => { v.medo = false; }); musica(); } }
   if (demo && !p.dx && !p.dy) passeia(p);
   if (G.quer) {
     const [dx, dy] = G.quer, anda = p.dx || p.dy;
-    if (anda && dx === -p.dx && dy === -p.dy) { const x = p.x + p.dx; p.x = wrap(x); if (x !== p.x) p.pula = true; p.y += p.dy; p.dx = dx; p.dy = dy; p.t = 1 - p.t; }
-    else if ((dx !== p.dx || dy !== p.dy) && p.t < .38 && open(p.x + dx, p.y + dy)) { p.dx = dx; p.dy = dy; p.t *= .5; } // virou um tiquinho depois da esquina: vale
+    if (anda && dx === -p.dx && dy === -p.dy) { p.x = wrap(p.x + p.dx); p.y += p.dy; p.dx = dx; p.dy = dy; p.t = 1 - p.t; }
+    else if ((dx !== p.dx || dy !== p.dy) && p.t < s * TARDE && open(p.x + dx, p.y + dy)) { p.dx = dx; p.dy = dy; p.t = Math.min(.2, p.t * .5); } // virou um tiquinho depois da esquina: vale
+    else if (anda && (dx !== p.dx || dy !== p.dy)) { if (G.q0 !== G.quer) { G.q0 = G.quer; G.qt = 0; } if ((G.qt += dt) > VENCE) G.quer = null; } // pedido velho não vira sozinho lá na frente
   }
   move(p, s * dt, demo ? () => passeia(p) : chega);
   for (const v of G.v) {
     if (G.st !== 'play' && !demo) return;
-    if (v.fora > 0) { v.fora -= dt; if (v.fora <= .5 && v.fora + dt > .5 && Math.hypot(p.x - PORTA[0], p.y - PORTA[1]) < 3) v.fora += .3; if (v.fora <= 0) { v.x = PORTA[0]; v.y = PORTA[1]; v.dx = v.dy = v.t = v.fora = 0; v.medo = false; } continue; }
+    if (v.fora > 0) { v.fora -= dt; if (v.fora <= .5 && v.fora + dt > .5 && Math.hypot(p.x - PORTA[0], p.y - PORTA[1]) < 3 && v.mais < 2) { v.fora += .3; v.mais += .3; } if (v.fora <= 0) { v.x = PORTA[0]; v.y = PORTA[1]; v.dx = v.dy = v.t = v.fora = 0; v.medo = false; } continue; }
     if (v.solta > clock) continue; if (!v.dx && !v.dy) pensa(v);
     move(v, s * dt * (demo ? [.9, .82, .74, .66][v.i] : v.medo ? .5 : v.y === TUN && (v.x < 1 || v.x > 11) ? .5 : Math.min(.95, VEL + G.nivel * .026)), () => pensa(v));
     if (!demo && near(v, p) < .72) { if (v.medo) pegaVilao(v); else return perde(); }
   }
 }
-function move(e, d, cb) { if (!e.dx && !e.dy) return; e.t += d; while (e.t >= 1) { e.t -= 1; const x = e.x + e.dx; e.x = wrap(x); if (e.x !== x) e.pula = true; e.y += e.dy; cb(); if ((G.st !== 'play' && G.st !== 'home') || (!e.dx && !e.dy)) { e.t = 0; return; } } }
+function move(e, d, cb) { if (!e.dx && !e.dy) return; e.t += d; while (e.t >= 1) { e.t -= 1; e.x = wrap(e.x + e.dx); e.y += e.dy; cb(); if ((G.st !== 'play' && G.st !== 'home') || (!e.dx && !e.dy)) { e.t = 0; return; } } }
 function passeia(p) { const ops = DIRS.filter(([a, b]) => open(p.x + a, p.y + b) && wrap(p.x + a) !== 13 && !(a === -p.dx && b === -p.dy && (p.dx || p.dy)));[p.dx, p.dy] = ops.find(([a, b]) => a === p.dx && b === p.dy && Math.random() < .4) || ops[Math.floor(Math.random() * ops.length)]; }
 function chega() {
   const p = G.p, f = p.y * W + p.x;
@@ -110,7 +126,7 @@ function chega() {
   if (G.quer && open(p.x + G.quer[0], p.y + G.quer[1])) [p.dx, p.dy] = G.quer; else if (!open(p.x + p.dx, p.y + p.dy)) p.dx = p.dy = 0;
   if (!G.food.size) {
     G.st = 'win'; G.ganhou = true; G.ate = clock + 2; p.dx = p.dy = p.t = 0; G.livre = 0; if (G.nivel + 1 > S.far) S.far = Math.min(NF, G.nivel + 1); recorde(); save();
-    busca(); som('vence'); vib([40, 40, 40, 40, 120]); diz(`${G.f.nome}: fase vencida!`); musica();['#ff4f9a', '#ffd23e', '#4fb0ff', '#5affd6', '#ffffff'].forEach(c => faisca(p.x, p.y, c, 14, 1.6));
+    som('vence'); vib([40, 40, 40, 40, 120]); diz(`${G.f.nome}: fase vencida!`); musica();['#ff4f9a', '#ffd23e', '#4fb0ff', '#5affd6', '#ffffff'].forEach(c => faisca(p.x, p.y, c, 14, 1.6));
   }
 }
 // Cada vilão tem um jeito: 0 vai direto, 1 corta o caminho, 2 vigia as seringas, 3 vai e volta. De tempos em tempos todos se espalham.
@@ -123,41 +139,44 @@ function pensa(v) {
   if (m) [v.dx, v.dy] = m; else { v.dx = -v.dx; v.dy = -v.dy; }
 }
 const FORA = 4;
-function pegaVilao(v) { G.seq++; const n = 200 * G.seq, [x, y] = pos(v); G.pts += n; v.de = [x, y]; v.fora = FORA; v.medo = false; v.dx = v.dy = v.t = 0; faisca(x, y, '#ffffff', 10); faisca(x, y, '#7cc4ff', 10); pop('+' + n, x, y); som('virus'); vib(40); hud(); }
-function perde() { G.st = 'dead'; G.ate = clock + 1.7; G.vidas--; G.livre = 0; G.v.forEach(v => { v.medo = false; }); busca(); som('morre'); vib([80, 50, 140]); hud(); musica(); }
+function pegaVilao(v) { G.seq++; const n = 200 * G.seq, [x, y] = pos(v); G.pts += n; v.de = [x, y]; v.fora = FORA; v.mais = 0; v.medo = false; v.dx = v.dy = v.t = 0; faisca(x, y, '#ffffff', 10); faisca(x, y, '#7cc4ff', 10); pop('+' + n, x, y); som('virus'); vib(40); hud(); }
+function perde() { G.st = 'dead'; G.ate = clock + 1.7; G.vidas--; G.livre = 0; G.v.forEach(v => { v.medo = false; }); som('morre'); vib([80, 50, 140]); hud(); musica(); }
 function pronto(s, novaFase) { fecha(); G.st = 'ready'; G.ate = clock + s; if (novaFase) mostra(); som('pronto', .6); musica(); }
-function depois() { if (G.vidas > 0) { lugar(); return pronto(1.2); } if (G.salvou) return fim(); G.salvou = true; quiz(true); }
+function depois() { if (G.vidas > 0) { lugar(); return pronto(1.2); } if (G.salvou) return fim(); G.salvou = true; acabou(); }
 
-// ---------- Pergunta: só quando a fase ou as vidas acabam ----------
-// Vem do banco do quiz, pelo servidor. Sem internet ou no limite do dia, usa uma das próprias. A que a pessoa errou volta na fase seguinte.
-const minha = () => { const i = G.nivel % NF, u = usadas[i] ||= []; let l = G.f.q.map((_, k) => k).filter(k => !u.includes(k)); if (!l.length) { u.length = 0; l = G.f.q.map((_, k) => k); } const k = l[Math.floor(Math.random() * l.length)], o = shuffle([0, 1, 2]), q = G.f.q[k]; u.push(k); return { t: q.q, op: o.map(j => q.a[j]), c: o.indexOf(0), w: q.w }; };
-function busca() {
-  if (G.st === 'dead' && (G.vidas > 0 || G.salvou)) return; if (G.perg) return; if (volta.length) { const q = volta.shift(), o = shuffle(q.op.map((_, k) => k)); G.perg = Promise.resolve({ t: q.t, op: o.map(j => q.op[j]), c: o.indexOf(q.c), w: q.w, volta: true }); return; }
-  G.perg = !api ? Promise.resolve(minha()) : Promise.race([api('POST', '/trinca', { theme: G.f.tema, step: Math.floor(G.nivel / 2) }), new Promise((_, no) => setTimeout(no, 7000))]).then(q => (q && q.text && q.options && q.options.length > 1 ? { t: q.text, op: q.options, srv: true } : minha())).catch(minha);
+// ---------- Pergunta: só quando as vidas acabam, e só se a pessoa quiser ----------
+// Sempre do tema da fase, com perguntas próprias (ronda-dados.js). A que a pessoa errou volta quando ela responder de novo nessa mesma fase.
+function sorteia() {
+  const i = G.nivel % NF, q = G.f.q, u = (S.q[i] ||= []).filter(k => q[k]), e = (S.e[i] ||= []).filter(k => q[k] && !G.vistas.has(q[k])); let l = q.map((_, k) => k).filter(k => !u.includes(k)); if (!l.length) { u.length = 0; l = q.map((_, k) => k).filter(k => !G.vistas.has(q[k])); if (!l.length) l = q.map((_, k) => k); }
+  const volta = e.length > 0, k = volta ? e[0] : l[Math.floor(Math.random() * l.length)], o = shuffle([0, 1, 2]); if (!u.includes(k)) u.push(k); S.q[i] = u; G.vistas.add(q[k]); save(); return { i, k, volta, t: q[k].q, op: o.map(j => q[k].a[j]), c: o.indexOf(0), w: q[k].w };
 }
-async function quiz(cont) {
-  G.st = 'card'; musica(); const eu = {}; quiz.eu = eu; busca(); const espera = setTimeout(() => { if (quiz.eu === eu) cartao(cara(cont ? 4 : 5) + '<h2>Buscando a pergunta…</h2>'); }, 250), q = await G.perg; clearTimeout(espera); G.perg = null; if (quiz.eu !== eu || G.st !== 'card') return;
-  cartao(`${cara(cont ? 4 : 5)}<p class="ro-tag">${cont ? 'Acerte e volte com 1 vida' : q.volta ? 'Esta voltou para você lembrar' : 'Acerte e ganhe ' + (G.vidas < 3 ? '1 vida' : '500 pontos')}</p><h2 class="${q.t.length > 90 ? 'lg' : ''}">${esc(q.t)}</h2><div class="ro-ops">${q.op.map((o, i) => `<button class="ro-op" data-o="${i}"><b>${LET[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>`);
-  const bs = [...$('#roX').querySelectorAll('.ro-op')]; bs.forEach(b => { b.onclick = async () => {
-    if (G.st !== 'card' || quiz.eu !== eu) return; wake(); bs.forEach(o => { o.disabled = true; }); b.classList.add('foi'); let c = q.c, w = q.w, semRede = false; const eu2 = +b.dataset.o;
-    if (q.srv) { try { const r = await Promise.race([api('POST', '/trinca/answer', { opt: eu2 }), new Promise((_, no) => setTimeout(no, 9000))]); c = r.right; w = r.explain; } catch { semRede = true; } if (quiz.eu !== eu || G.st !== 'card') return; }
-    if (semRede) { bs.forEach(o => { o.disabled = false; }); b.classList.remove('foi'); const t = $('#roX .ro-tag'); t.textContent = 'Sem internet. Toque de novo na resposta'; t.className = 'ro-tag no'; quiz.falhou = (quiz.falhou || 0) + 1; if (quiz.falhou > 1 && !$('#roX .ro-go')) botao(cont ? 'Ver resultado' : 'Próxima fase', cont ? fim : seguinte); return; }
-    const ok = eu2 === c; quiz.falhou = 0; bs.forEach((o, i) => o.classList.add(i === c ? 'sim' : o === b ? 'nao' : 'outra'));
-    if (ok) { som('certo'); vib([30, 40, 60]); if (cont) G.vidas = 1; else if (G.vidas < 3) G.vidas++; else G.pts += 500; } else { som('erro'); vib(120); volta.push({ t: q.t, op: q.op, c, w }); }
-    if (!G.todas.some(t => t.t === q.t)) G.todas.push({ t: q.t, r: q.op[c] }); recorde(); save(); hud(); const t = $('#roX .ro-tag'); t.textContent = ok ? 'Certa!' : cont ? 'Não foi dessa vez' : 'Quase! Ela volta na próxima fase'; t.className = 'ro-tag ' + (ok ? 'ok' : 'no'); $('#roX .ro-cara').className = 'ro-cara c' + (ok ? 5 : 4);
-    if (w) $('#roX').insertAdjacentHTML('beforeend', `<p class="ro-por">${esc(w)}</p>`); botao(cont ? (ok ? 'Voltar ao jogo' : 'Ver resultado') : 'Próxima fase', cont ? (ok ? () => { lugar(); pronto(1.3); } : fim) : seguinte);
+// Ao vencer: uma informação nova do tema para estudar. Só repete depois de mostrar todas.
+function estudo() { const i = G.nivel % NF, e = G.f.e, u = (S.l[i] ||= []).filter(k => e[k]); let l = e.map((_, k) => k).filter(k => !u.includes(k)); if (!l.length) { l = e.map((_, k) => k).filter(k => k !== u[u.length - 1]); u.length = 0; } const k = l[Math.floor(Math.random() * l.length)]; u.push(k); S.l[i] = u; save(); return e[k]; }
+function venceu() {
+  G.st = 'card'; const e = estudo(), vida = G.vidas < 3; if (vida) G.vidas++; else G.pts += 500; recorde(); save(); hud(); musica();
+  cartao(`${cara(5)}<h2>${G.f.nome}: fase vencida!</h2><p>${num(G.pts)} pontos, com ${vida ? '1 vida' : '500'} de prêmio</p><div class="ro-est"><small>Para estudar</small><b>${esc(e.t)}</b><p>${esc(e.d)}</p></div>`); botao('Próxima fase', seguinte);
+}
+function acabou() { G.st = 'card'; G.chance = true; musica(); cartao(`${cara(4)}<h2>Suas vidas acabaram</h2><p>Acerte uma pergunta e volte com 1 vida</p>`); botao('Responder', quiz); outro('Terminar a partida', fim); }
+function quiz() {
+  const q = sorteia(); G.st = 'card';
+  cartao(`${cara(4)}<p class="ro-tag">${q.volta ? 'Esta voltou para você lembrar' : 'Acerte e volte com 1 vida'}</p><h2>${esc(q.t)}</h2><div class="ro-ops">${q.op.map((o, i) => `<button class="ro-op" data-o="${i}"><b>${LET[i]}</b><span>${esc(o)}</span></button>`).join('')}</div>`);
+  const bs = [...$('#roX').querySelectorAll('.ro-op')]; bs.forEach((b, eu) => { b.onclick = () => {
+    if (G.st !== 'card' || b.disabled) return; wake(); G.chance = false; const ok = eu === q.c, e = S.e[q.i].filter(k => k !== q.k); bs.forEach((o, i) => { o.disabled = true; o.classList.add(i === q.c ? 'sim' : i === eu ? 'nao' : 'outra'); });
+    if (ok) { som('certo'); vib([30, 40, 60]); G.vidas = 1; } else { som('erro'); vib(120); e.push(q.k); } S.e[q.i] = e;
+    G.todas.push({ t: q.t, r: q.op[q.c] }); recorde(); save(); hud(); const t = $('#roX .ro-tag'); t.textContent = ok ? 'Certa!' : 'Não foi dessa vez'; t.className = 'ro-tag ' + (ok ? 'ok' : 'no'); $('#roX .ro-cara').className = 'ro-cara c' + (ok ? 5 : 4);
+    $('#roX').insertAdjacentHTML('beforeend', `<p class="ro-por">${esc(q.w)}</p>`); botao(ok ? 'Voltar ao jogo' : 'Ver resultado', ok ? () => { lugar(); pronto(1.3); } : fim);
   }; });
 }
 function seguinte() { fase(G.nivel + 1); sel = G.nivel % NF; pronto(2.6, true); }
 function recorde() { if (G.pts > S.rec) { S.rec = G.pts; G.novo = true; } }
 function fim() {
-  quiz.eu = null; G.st = 'over'; recorde(); save(); musica();
+  G.st = 'over'; G.chance = false; guarda(); musica();
   cartao(`${cara(G.novo ? 5 : 4)}<h2>${num(G.pts)} pontos</h2><p>${G.novo ? 'Seu novo recorde!' : 'Seu recorde é ' + num(S.rec)}</p>${G.todas.length ? `<ul class="ro-res">${G.todas.slice(-3).reverse().map(v => `<li><span>${esc(v.t)}</span><b>${esc(v.r)}</b></li>`).join('')}</ul>` : ''}`);
-  botao('Jogar de novo', () => novo(G.nivel % NF)); $('#roX').insertAdjacentHTML('beforeend', '<button class="ro-lk">Escolher outra fase</button>'); $('#roX .ro-lk').onclick = () => { sel = G.nivel % NF; inicio(); };
+  botao('Jogar de novo', () => novo(G.nivel % NF)); outro('Escolher outra fase', () => { sel = G.nivel % NF; inicio(); });
 }
-function novo(n) { wake(); G.pts = 0; G.vidas = 3; G.todas = []; G.novo = false; volta = []; usadas = {}; sel = n; $('#roH').classList.remove('ini'); G.st = 'ready'; fase(n); pronto(2.6, true); }
+function novo(n, nivel = n) { wake(); G.pts = 0; G.vidas = 3; G.todas = []; G.novo = false; G.vistas = new Set(); sel = n; $('#roH').classList.remove('ini'); G.st = 'ready'; fase(nivel); pronto(2.6, true); }
 // Abertura: a cena viva atrás, o nome, as fases abertas e o botão Jogar
-function inicio() { quiz.eu = null; fecha(); G.st = 'home'; $('#roH').classList.add('ini'); G.pts = 0; G.vidas = 3; fase(sel); fases(); }
+function inicio() { if (!$('#roC').hidden) trocaTela(); fecha(); G.st = 'home'; $('#roH').classList.add('ini'); G.pts = 0; G.vidas = 3; fase(sel); fases(); }
 function fases() {
   $('#roF').innerHTML = FASES.map((f, i) => { const on = i <= S.far; return `<button class="ro-f${i === sel ? ' on' : ''}" data-f="${i}"${on ? '' : ' disabled'} aria-label="${f.nome}${on ? '' : ', fechada'}"${i === sel ? ' aria-current="true"' : ''}><i class="o${f.org}"></i>${on ? '' : ic('lock', 16) || ''}</button>`; }).join('');
   $('#roN').textContent = `Fase ${sel + 1}: ${FASES[sel].nome}`; $('#roR').textContent = S.rec ? 'Recorde: ' + num(S.rec) : '';
@@ -250,11 +269,11 @@ function olhos(x, u0, v0, dx, dy, medo) {
 }
 function boca(x, u, v, medo) { x.strokeStyle = '#24103a'; x.lineWidth = medo ? 1.8 : 1.4; x.beginPath(); if (medo) { x.moveTo(u - 6, v + 8.5); for (let i = -4; i <= 6; i += 2) x.lineTo(u + i, v + (i % 4 ? 8.5 : 6.5)); x.stroke(); return; } x.fillStyle = '#7a0f2c'; x.moveTo(u - 6.4, v + 6); x.quadraticCurveTo(u, v + 8, u + 6.4, v + 6); x.quadraticCurveTo(u, v + 15.5, u - 6.4, v + 6); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.beginPath(); x.moveTo(u - 4.4, v + 6.9); x.lineTo(u - 2.7, v + 10); x.lineTo(u - 1, v + 7.3); x.moveTo(u + 4.4, v + 6.9); x.lineTo(u + 2.7, v + 10); x.lineTo(u + 1, v + 7.3); x.fill(); }
 const some = x => Math.min(1, Math.max(.05, Math.min(x + 1.05, 13.05 - x) / .7)), ease = p => p * p * (3 - 2 * p), chegue = (a, b, dt) => a + (b - a) * (1 - Math.exp(-28 * dt));
-function vis(e, dt) { const [x, y] = pos(e); if (e.pula || e.vx === undefined) { e.vx = x; e.vy = y; e.pula = false; } else { e.vx = chegue(e.vx, x, dt); e.vy = chegue(e.vy, y, dt); } }
+function vis(e, dt) { let [x, y] = pos(e); if (x > 13) x -= W; /* sai pela direita, entra pela esquerda */ if (e.pula || e.vx === undefined) { e.vx = x; e.vy = y; e.pula = false; } else { if (Math.abs(x - e.vx) > 6) e.vx += x > e.vx ? W : -W; /* túnel: o desenho troca de lado e segue andando */ e.vx = chegue(e.vx, x, dt); e.vy = chegue(e.vy, y, dt); } }
 function vilao(x, v, dt, t) {
   const n = G.f.g[v.i], z = [3, 4, 7, 17].includes(n) ? 60 : 53, cx = 6 + (v.i - (G.v.length - 1) / 2) * 1.5, cy = 11.4; let u, w, e = 1, so = false;
   if (v.fora > 0) { const p = FORA - v.fora; if (p < 1) { const q = ease(p); u = v.de[0] + (cx - v.de[0]) * q; w = v.de[1] + (cy - v.de[1]) * q; so = true; } else if (v.fora > .5) return; else { const q = ease(1 - v.fora / .5); u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; } v.vx = u; v.vy = w; }
-  else if (v.solta > clock || (v.solta === 0)) { const f = v.solta - clock, q = f < .5 ? ease(1 - f / .5) : 0; if (!q) return; u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; v.vx = u; v.vy = w; }
+  else if (v.solta > clock) { const f = v.solta - clock, q = f < .5 ? ease(1 - f / .5) : 0; if (!q) return; u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; v.vx = u; v.vy = w; }
   else { vis(v, dt); u = v.vx; w = v.vy; e = some(u); }
   const a = X(u), b = Y(w) + (calm ? 0 : Math.sin(t * 6 + v.i * 2) * 1.6), fim = v.medo && G.livre < 2 && t * 6 % 2 < 1; x.save(); x.translate(a, b); x.scale(e, e);
   if (!so) { x.drawImage(SP.som, -20, 8, 40, 15); const s = v.medo ? (fim ? 'b' : G.f.m === 'ar' ? 'r' : 'm') + n : 'g' + n, g = calm ? 0 : Math.sin(t * (v.medo ? 26 : 5) + v.i) * (v.medo ? .07 : .1), q = calm ? 0 : Math.sin(t * 9 + v.i) * .04; dese(x, SP[s], 0, 0, z, g, 1 + q, 1 - q); }
@@ -277,12 +296,13 @@ function quadro(dt) {
   if (part.length) { part = part.filter(p => (p.t -= dt) > 0); for (const p of part) { p.x += p.a * dt; p.y += p.b * dt; p.b += 130 * dt; x.globalAlpha = Math.min(1, p.t * 2.5); x.fillStyle = p.c; x.beginPath(); x.arc(p.x, p.y, p.z, 0, 7); x.fill(); } x.globalAlpha = 1; }
 }
 // Se o aparelho não acompanhar, baixa a nitidez de quem se mexe em vez de travar
-let vez = 0, ult = 0, soma = 0, qt = 0;
+let vez = 0, ult = 0, soma = 0, qt = 0, antes = 0;
 function anima(t) {
   vez = 0; if (!aqui()) return; vez = requestAnimationFrame(anima); const b = (t - ult) / 1000, dt = Math.min(.05, Math.max(0, b) || 0); ult = t; if (G.manual) return;
-  if (b < .25) { soma += b; if (++qt === 60) { if (soma / 60 > .0215 && corte > .5 && dA > 1) { corte = Math.max(.5, corte - .17); dA = Math.max(1, Math.min(3.5, devicePixelRatio || 1, 2600 / Math.max(LW, LH)) * corte); cvA.width = Math.round(LW * dA); cvA.height = Math.round(LH * dA); } soma = qt = 0; } }
+  if (b < .25) { soma += b; if (++qt === 60) { const m = soma / 60; soma = qt = 0; if (antes && m > antes * .88) { antes = -1; nitidez(1); } /* não adiantou (ex.: economia de bateria limita a 30 quadros): volta a nitidez */ else if (antes >= 0 && m > .0215 && corte > .5 && dA > 1) { antes = m; nitidez(Math.max(.5, corte - .25)); } else if (antes > 0) antes = 0; } }
   if (arte) { step(dt); quadro(dt); }
 }
+function nitidez(n) { corte = n; dA = Math.max(1, Math.min(3.5, devicePixelRatio || 1, 2600 / Math.max(LW, LH)) * corte); cvA.width = Math.round(LW * dA); cvA.height = Math.round(LH * dA); }
 const roda = () => { if (!vez && aqui()) { ult = performance.now(); soma = qt = 0; vez = requestAnimationFrame(anima); } };
 
 // ---------- Tela ----------
@@ -299,23 +319,34 @@ function monta() {
   [cvB, cvP, cvA] = ['#roB', '#roP', '#roA'].map($);[bx, px, ax] = [cvB, cvP, cvA].map(c => c.getContext('2d'));
   $('#roJ').onclick = () => { if (!arte) return carrega().then(() => novo(sel)).catch(semArte); novo(sel); }; $('#roZ').onclick = pausa; $('#roM').onclick = somNext;
   $('#roF').onclick = e => { const f = e.target.closest('.ro-f'); if (!f || f.disabled || +f.dataset.f === sel) return; wake(); som('toque', .5); sel = +f.dataset.f; fase(sel); fases(); };
-  let org = null; b.addEventListener('pointerdown', e => { wake(); if (!toca) musica(); org = e.target.closest('button,a,#roC') ? null : [e.clientX, e.clientY, e.pointerId]; });
-  b.addEventListener('pointermove', e => { if (!org || e.pointerId !== org[2]) return; const x = e.clientX - org[0], y = e.clientY - org[1]; if (Math.max(Math.abs(x), Math.abs(y)) < 12) return; vira(Math.abs(x) > Math.abs(y) ? [Math.sign(x), 0] : [0, Math.sign(y)]); org[0] = e.clientX; org[1] = e.clientY; });
-  for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { org = null; if (K.cur() === 'ronda' && !toca) setTimeout(() => { wake(); musica(); }, 30); });
+  // Cada dedo tem a sua origem. A primeira direção sai com 12 px; trocar sem levantar o dedo pede 24, para o fim torto do gesto não virar sem querer.
+  const dedos = new Map(); b.addEventListener('pointerdown', e => { wake(); if (!toca) musica(); if (!e.target.closest('button,a,#roC')) dedos.set(e.pointerId, { x: e.clientX, y: e.clientY, d: null }); });
+  b.addEventListener('pointermove', e => {
+    const o = dedos.get(e.pointerId); if (!o) return; const x = e.clientX - o.x, y = e.clientY - o.y, X = Math.abs(x), Y = Math.abs(y), m = Math.max(X, Y), d = X > Y ? [Math.sign(x), 0] : [0, Math.sign(y)], igual = o.d && o.d[0] === d[0] && o.d[1] === d[1];
+    const outra = o.d && !igual; if (m < (outra ? 24 : 12) || (outra ? Math.min(X, Y) > m * .5 : m < 26 && Math.min(X, Y) > m * .75)) return; /* bem na diagonal: espera decidir */ if (!igual) vira(d); o.d = d; o.x = e.clientX; o.y = e.clientY;
+  });
+  for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => {
+    const o = dedos.get(e.pointerId); dedos.delete(e.pointerId); if (o && !o.d && n === 'pointerup') { const x = e.clientX - o.x, y = e.clientY - o.y, p = G.p, a = [Math.sign(x), 0], c = [0, Math.sign(y)]; if (Math.max(Math.abs(x), Math.abs(y)) >= 12) { const l = Math.abs(x) > Math.abs(y) ? [a, c] : [c, a]; vira(Math.min(Math.abs(x), Math.abs(y)) >= 12 && l.find(([u, v]) => (u || v) && !(u === p.dx && v === p.dy) && open(p.x + u, p.y + v)) || l[0]); } } // curta e torta: vale a que tem saída
+    if (K.cur() === 'ronda' && !toca) setTimeout(() => { wake(); musica(); }, 30);
+  });
+  b.addEventListener('click', e => { if (e.isTrusted && e.detail && performance.now() - trocou < 400 && e.target.closest('#roX button,#roJ,.ro-f')) { e.preventDefault(); e.stopPropagation(); } }, true); // toque duplo não aperta o botão que acabou de aparecer
   addEventListener('keydown', e => {
     if (K.cur() !== 'ronda' || e.ctrlKey || e.metaKey || e.altKey) return; const c = $('#roC').hidden, i = ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'].indexOf(e.key), j = 'wasd'.indexOf(e.key.toLowerCase()), n = i >= 0 ? i : e.key.length === 1 ? j : -1;
     if (n >= 0 && c && G.st !== 'home') { e.preventDefault(); wake(); vira(DIRS[n]); } else if ((e.key === 'Escape' || e.key === 'p') && c) pausa(); else if (e.key === 'Enter' && !e.target.closest('button,a')) { const g = !c ? $('#roX .ro-go') : G.st === 'home' ? $('#roJ') : null; if (g) { e.preventDefault(); g.click(); } }
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { pausa(); if (vibrou) vib(0); } musica(); if (AC) { if (document.hidden) AC.suspend(); else if (aqui() && somOn()) AC.resume(); } roda(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { pausa(); guarda(); } musica(); if (AC) { if (document.hidden) AC.suspend(); else if (aqui() && somOn()) AC.resume(); } roda(); });
   new ResizeObserver(() => { if (b.clientWidth && (b.clientWidth !== LW || b.clientHeight !== LH)) tamanho(); }).observe(b);
 }
-const semArte = () => { G.st = 'card'; cartao(cara(4) + '<h2>Não deu para abrir o jogo</h2><p>Confira a internet e tente de novo.</p>'); botao('Tentar de novo', () => { inicio(); carrega().catch(semArte); }); };
-const vira = d => { if ($('#roC').hidden && G.st !== 'home') G.quer = d; };
+const semArte = () => { cartao(cara(4) + '<h2>Não deu para abrir o jogo</h2><p>Confira a internet e tente de novo.</p>'); botao('Tentar de novo', () => { $('#roX .ro-go').textContent = 'Abrindo...'; carrega().then(() => { if (G.st === 'pause') emPausa(); else if (G.chance) acabou(); else fecha(); roda(); }).catch(semArte); }); }; // a partida guardada continua no lugar
+const vira = d => { if ($('#roC').hidden && G.st !== 'home') { G.quer = d; G.hq = clock; } };
+let trocou = 0; const trocaTela = () => { trocou = performance.now(); };
 let hp = -1, hv = -1; function hud() { if (!cvA) return; if (hp !== G.pts) $('#roS').textContent = num(hp = G.pts); if (hv !== G.vidas) { hv = G.vidas;[...$('#roV').children].forEach((s, i) => s.classList.toggle('on', i < hv)); $('#roV').setAttribute('aria-label', hv === 1 ? '1 vida' : hv + ' vidas'); } }
-function cartao(h) { mostra(false); $('#roX').innerHTML = h; $('#roC').hidden = false; $('#roX').scrollTop = 0; $('#roX').focus({ preventScroll: true }); }
+function cartao(h) { mostra(false); $('#roD').classList.remove('on'); $('#roX').innerHTML = h; $('#roC').hidden = false; $('#roX').scrollTop = 0; $('#roX').focus({ preventScroll: true }); trocaTela(); }
 const fecha = () => { $('#roC').hidden = true; };
-function botao(t, f) { $('#roX').insertAdjacentHTML('beforeend', `<button class="ro-go">${t}</button>`); const g = $('#roX .ro-go'); g.onclick = () => { wake(); som('toque', .5); f(); }; $('#roX').scrollTop = 1e4; }
-function pausa() { if (!['play', 'ready'].includes(G.st)) return; G.st = 'pause'; musica(); cartao(`${cara(0)}<h2>Pausa</h2>`); botao('Continuar', () => pronto(.8)); $('#roX').insertAdjacentHTML('beforeend', '<button class="ro-lk">Sair desta partida</button>'); $('#roX .ro-lk').onclick = () => { recorde(); save(); sel = G.nivel % NF; inicio(); }; }
+function botao(t, f) { $('#roX').insertAdjacentHTML('beforeend', `<button class="ro-go">${t}</button>`); const g = $('#roX .ro-go'); g.onclick = () => { wake(); som('toque', .5); f(); }; trocaTela(); if ($('#roX .ro-por')) $('#roX').scrollTop = 1e4; }
+const outro = (t, f) => { $('#roX').insertAdjacentHTML('beforeend', `<button class="ro-lk">${t}</button>`); $('#roX .ro-lk').onclick = () => { wake(); som('toque', .5); f(); }; };
+function pausa() { if (!['play', 'ready'].includes(G.st)) return; G.st = 'pause'; musica(); emPausa(); }
+function emPausa() { cartao(`${cara(0)}<h2>Pausa</h2>`); botao('Continuar', () => pronto(.8)); outro('Sair desta partida', () => { recorde(); S.jogo = null; save(); sel = G.nivel % NF; inicio(); }); }
 // Nome da fase e quem são os vilões dela
 function mostra(on = true) { const q = $('#roQ'); if (!on) { q.hidden = true; return; } const n = quantos(); q.innerHTML = `<small>Fase ${G.nivel + 1}</small><b>${G.f.nome}</b><div>${G.f.g.slice(0, n).map((g, i) => `<span><i style="--x:${g % 8};--y:${Math.floor(g / 8)}"></i>${G.f.n[i]}</span>`).join('')}</div>`; q.hidden = false; clearTimeout(mostra.t); mostra.t = setTimeout(() => { q.hidden = true; }, 2500); }
 function diz(t) { const e = $('#roD'); e.textContent = t; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
@@ -323,10 +354,10 @@ function pop(t, x, y) { const e = document.createElement('b'); e.textContent = t
 function somShow() { const b = $('#roM'), s = !somOn() ? 0 : musOn() ? 2 : 1; b.innerHTML = s === 2 ? NOTA : ic(s ? 'sound' : 'mute', 22); b.setAttribute('aria-label', ['Som desligado. Ligar tudo', 'Só os sons do jogo. Desligar tudo', 'Música e sons ligados. Desligar a música'][s]); return s; }
 function somNext() { const s = somShow(); try { localStorage.setItem('m_som', s === 1 ? '0' : '1'); localStorage.setItem('m_mus', s === 2 ? '0' : '1'); } catch { /* sem armazenamento */ } dispatchEvent(new Event('m-som')); somShow(); wake(); musica(); diz(s === 2 ? 'Música desligada' : s === 1 ? 'Sons desligados' : 'Música e sons ligados'); som('toque', .5); }
 
-function entry() { load(); const D = window.GIRO_DADOS || (typeof GIRO_DADOS !== 'undefined' ? GIRO_DADOS : null); $('#roE').innerHTML = `<a class="ro-e" href="#ronda"><i aria-hidden="true">${D ? D.svg(D.boneca({ e: 'ok', o: 'open' }), '-6 -36 312 312') : ''}</i><span><b>Ronda Vital</b><small>${S.far ? `Fase ${sel + 1}: ${FASES[sel].nome}` : 'Coma tudo e fuja dos vilões'}</small></span><em>Jogar</em></a>`; }
-function home() { letra(); load(); const novoB = !cvA; if (novoB) monta(); somShow(); if (novoB || G.dono !== dono) { G.dono = dono; inicio(); } tamanho(); carrega().then(roda).catch(semArte); if (navigator.userActivation && navigator.userActivation.hasBeenActive) wake(); musica(); roda(); }
+function entry() { load(); const j = S.jogo, n = j ? j.n : S.far ? sel : -1; const D = window.GIRO_DADOS || (typeof GIRO_DADOS !== 'undefined' ? GIRO_DADOS : null); $('#roE').innerHTML = `<a class="ro-e" href="#ronda"><i aria-hidden="true">${D ? D.svg(D.boneca({ e: 'ok', o: 'open' }), '-6 -36 312 312') : ''}</i><span><b>Ronda Vital</b><small>${n >= 0 ? `Fase ${n + 1}: ${FASES[n % NF].nome}` : 'Coma tudo e fuja dos vilões'}</small></span><em>${j ? 'Continuar' : 'Jogar'}</em></a>`; }
+function home() { letra(); load(); const novoB = !cvA; if (novoB) monta(); somShow(); if (novoB || G.dono !== dono) { G.dono = dono; inicio(); if (S.jogo) retoma(); } tamanho(); carrega().then(roda).catch(semArte); if (navigator.userActivation && navigator.userActivation.hasBeenActive) wake(); musica(); roda(); }
 // Saiu da tela: a partida fica em pausa e continua quando a pessoa volta
-function stop() { if (!cvA) return; pausa(); if (vibrou) { vibrou = false; try { navigator.vibrate(0); } catch { /* sem vibração */ } } setTimeout(() => { musica(); setTimeout(() => { if (AC && AC.state === 'running' && K.cur() !== 'ronda') AC.suspend(); }, 2200); }, 0); }
+function stop() { if (!cvA) return; pausa(); guarda(); if (vibrou) { vibrou = false; try { navigator.vibrate(0); } catch { /* sem vibração */ } } setTimeout(() => { musica(); setTimeout(() => { if (AC && AC.state === 'running' && K.cur() !== 'ronda') AC.suspend(); }, 2200); }, 0); }
 window.M_RONDA_ON = () => K.cur() === 'ronda' && G.st !== 'home'; // não atualizar o app no meio da partida
-return { entry, home, stop, reset() { stop(); quiz.eu = null; S = null; dono = null; G.dono = null; G.st = 'home'; $('#roE').innerHTML = ''; }, dev: { G, step, quadro, fase, open, near, novo, get arte() { return arte; }, get dA() { return dA; }, get ac() { return [AC && AC.state, toca && toca.n, !!bravaN, !!spB]; } } };
+return { entry, home, stop, reset() { stop(); S = null; dono = null; G.dono = null; G.st = 'home'; $('#roE').innerHTML = ''; }, dev: { G, step, quadro, fase, open, near, novo, get arte() { return arte; }, get dA() { return dA; }, get ac() { return [AC && AC.state, toca && toca.n, !!bravaN, !!spB]; } } };
 };

@@ -9,6 +9,7 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
+html{overflow-x:clip} /* a tela que entra de lado não alarga a página ao girar o aparelho */
 body{margin:0;background:var(--bg2);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 button,input,textarea,select{font:inherit;color:inherit}
 input,textarea,select{font-size:16px}

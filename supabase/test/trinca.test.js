@@ -97,6 +97,7 @@ test('medalhas e missões: graus crescentes, três missões diferentes por dia',
   for (const m of T.MEDALS) { assert.ok(m[3][0] < m[3][1] && m[3][1] < m[3][2], m[1]); assert.ok(T.WORLDS[m[4][0]].pieces[m[4][1]]); assert.deepStrictEqual([0, ...m[3]].map(v => T.grade(m, v)), [0, 1, 2, 3]); }
   assert.strictEqual(T.MEDALS.find(m => m[0] === 'card')[3][2], T.WORLDS.flatMap(w => w.clues.flat()).length, 'o ouro do Colecionador é ter todas as cartas');
   const all = new Set(); for (let d = 20000; d < 20016; d++) { const m = T.missions(d); assert.strictEqual(new Set(m.map(x => x[1])).size, 3); m.forEach(x => all.add(x[0].replace(/\d/, ''))); } assert.strictEqual(all.size, 8);
+  for (let d = 20000; d < 20016; d++) T.missions(d, 1, false).forEach(m => { assert.ok(!/^(card|w[1-3])$/.test(m[0]), 'missão impossível: ' + m[1]); }); // começo do jogo e voltas das doenças
 });
 
 // ---------- Banco ----------

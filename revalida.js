@@ -1,27 +1,32 @@
 'use strict';
-// Provas do Revalida: cartão em Estudar > Praticar, tela do pacote (#revalida) e prova ou treino (#revalida/12).
+// Pacotes de provas (Revalida e Enare): cartão em Estudar > Praticar, tela do pacote (#revalida) e prova ou treino (#revalida/12).
 // O banco só entrega questões a quem comprou, e a certa só depois da resposta (treino) ou do fim (prova).
-// app.js cria tudo com window.M_REVAL(ajudas).
-window.M_REVAL = K => {
-const { $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act, cmItems } = K;
-const L = 'ABCD', n1 = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+// app.js cria um por pacote com window.M_REVAL(ajudas, chave). A chave é a do produto e a do endereço da tela.
+const RV_PACKS = {
+  revalida: { id: 'rv', name: 'Provas do Revalida', by: 'pelo Inep', of: 'do Inep', link: 'o Inep', src: 'Inep, provas do Revalida', url: 'https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/revalida/provas-e-gabaritos' },
+  enare: { id: 'en', name: 'Provas do Enare', by: 'pela banca', of: 'da banca', link: 'a Ebserh', src: 'Ebserh, provas do Enare, acesso direto', url: 'https://www.gov.br/hubrasil/pt-br/ensino-e-pesquisa/exame-nacional-de-residencia-enare/edicoes-anteriores' },
+};
+window.M_REVAL = (K, KEY = 'revalida') => {
+const { $, esc, ic, brl, api, go, back, sheet, close, toast, fail, skel, errH, act, cmItems, cur } = K;
+const PK = RV_PACKS[KEY], I = '#' + PK.id, HOME = KEY === 'revalida' ? '/reval' : '/reval?pack=' + KEY; // I: começo dos ids desta tela
+const L = 'ABCDE', n1 = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const hm = ms => { const m = Math.max(0, Math.ceil(ms / 60000)), h = Math.floor(m / 60); return h ? `${h} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
 const clock = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(x => String(x).padStart(2, '0')).join(':'); };
 const CC = 'https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR';
-const src = (t, u) => `<p class="rv-src">Fonte: ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t)}, sem alterações, licença <a href="${CC}" target="_blank" rel="noopener noreferrer">CC BY-ND 3.0</a>. Este app não tem vínculo com o Inep.</p>`;
+const src = (t, u) => `<p class="rv-src">Fonte: ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t)}, sem alterações, licença <a href="${CC}" target="_blank" rel="noopener noreferrer">CC BY-ND 3.0</a>. Este app não tem vínculo com ${PK.link}.</p>`;
 let H = null, R = null, at = 1, tick, req = 0, off = false; // H: pacote; R: prova aberta; at: questão na tela
 
 // ---------- Cartão em Praticar ----------
 const shown = () => !off && H && H.exams.length && (H.open || H.selling); // só aparece quando dá para abrir ou comprar
-const rowH = () => `<div class="mqs"><a class="mq" href="#revalida"><span class="mq-i">${ic('school', 20)}</span><span><b>Provas do Revalida</b><small>${H.exams.reduce((s, x) => s + x.n, 0)} questões oficiais${H.open ? '' : ' · ' + brl(H.price)}</small></span></a></div>`;
-function drawEntry() { $('#rvE').innerHTML = shown() ? `<h3 class="qz-hd">Provas</h3>${rowH()}` : ''; }
-async function load() { try { H = await api('GET', '/reval'); off = false; } catch (e) { if (/não foi ativada/.test(e.message)) off = true; } }
+const rowH = () => `<div class="mqs"><a class="mq" href="#${KEY}"><span class="mq-i">${ic('school', 20)}</span><span><b>${PK.name}</b><small>${H.exams.reduce((s, x) => s + x.n, 0)} questões oficiais${H.open ? '' : ' · ' + brl(H.price)}</small></span></a></div>`;
+function drawEntry() { $(I + 'E').innerHTML = shown() ? `<h3 class="qz-hd">Provas</h3>${rowH()}` : ''; }
+async function load() { try { H = await api('GET', HOME); off = false; } catch (e) { if (/não foi ativada/.test(e.message)) off = true; } }
 async function entry() { drawEntry(); await load(); drawEntry(); }
 async function card() { if (!H) await load(); return shown() ? rowH() : ''; } // atalho em Materiais
 async function owned() { await load(); return !!(shown() && H.open); } // linha em Compras
 
 // ---------- Tela do pacote ----------
-const top = (t, x = '') => { $('#rvTop').innerHTML = `<button class="ib" data-rv="back" aria-label="Voltar">${ic('back')}</button><h2>${t}</h2>${x}`; };
+const top = (t, x = '') => { $(I + 'Top').innerHTML = `<button class="ib" data-rv="back" aria-label="Voltar">${ic('back')}</button><h2>${t}</h2>${x}`; };
 const examH = x => {
   const p = x.runs.find(r => r.mode === 'prova'), t = x.runs.find(r => r.mode === 'treino');
   return `<div class="rv-c"><b>${esc(x.title)}</b><small>${x.n} questões${x.last ? ` · última prova: ${x.last.hits} de ${x.last.valid}` : ''}</small>
@@ -30,20 +35,20 @@ const examH = x => {
 };
 function drawHome() {
   const n = H.exams.reduce((s, x) => s + x.n, 0), m = H.exams[0] ? H.exams[0].minutes / 60 : 5;
-  $('#rvC').innerHTML = `<div class="rv-h">${H.open ? '' : `<div class="rv-c"><h3>${n1(H.exams.length, 'prova oficial', 'provas oficiais')}, ${n} questões</h3>
-      <ul class="rv-l"><li>${ic('timer', 20)}<span><b>Prova</b>: ${m} horas no relógio e o resultado no fim</span></li><li>${ic('check', 20)}<span><b>Treino</b>: sem tempo, com a resposta na hora</span></li><li>${ic('doc', 20)}<span>Gabarito definitivo do Inep</span></li><li>${ic('chat', 20)}<span><b>Comentários</b>: os alunos conversam sobre cada questão</span></li></ul>
+  $(I + 'C').innerHTML = `<div class="rv-h">${H.open ? '' : `<div class="rv-c"><h3>${n1(H.exams.length, 'prova oficial', 'provas oficiais')}, ${n} questões</h3>
+      <ul class="rv-l"><li>${ic('timer', 20)}<span><b>Prova</b>: ${m} horas no relógio e o resultado no fim</span></li><li>${ic('check', 20)}<span><b>Treino</b>: sem tempo, com a resposta na hora</span></li><li>${ic('doc', 20)}<span>Gabarito definitivo ${PK.of}</span></li><li>${ic('chat', 20)}<span><b>Comentários</b>: os alunos conversam sobre cada questão</span></li></ul>
       ${H.selling ? `<button class="btn w" data-rv="buy">${ic('card', 18)}Comprar por ${brl(H.price)}</button><small class="rv-n">Você paga uma vez, por Pix ou cartão, no Mercado Pago.</small>` : '<button class="btn w" disabled>A venda abre em breve</button>'}</div>`}
-    ${H.exams.map(examH).join('')}${H.exams.length ? src('Inep, provas do Revalida', 'https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/revalida/provas-e-gabaritos') : '<p class="mut">As provas ainda estão sendo carregadas.</p>'}</div>`;
+    ${H.exams.map(examH).join('')}${H.exams.length ? src(PK.src, PK.url) : '<p class="mut">As provas ainda estão sendo carregadas.</p>'}</div>`;
 }
 async function home() {
-  const n = ++req; top('Provas do Revalida'); if (H) drawHome(); else $('#rvC').innerHTML = skel('row', 4);
-  try { const d = await api('GET', '/reval'); if (n !== req) return; H = d; drawHome(); } catch (e) { if (n !== req) return; if (H) fail(e); else $('#rvC').innerHTML = errH(e); return; }
+  const n = ++req; top(PK.name); if (H) drawHome(); else $(I + 'C').innerHTML = skel('row', 4);
+  try { const d = await api('GET', HOME); if (n !== req) return; H = d; drawHome(); } catch (e) { if (n !== req) return; if (H) fail(e); else $(I + 'C').innerHTML = errH(e); return; }
   if (!H.open && H.selling) { // pagou e fechou a página antes de voltar? Confere os links abertos.
-    try { const st = await api('POST', '/pay/check', { product: 'revalida' }); if (st.status === 'paid' && n === req) { toast('Pagamento confirmado. Provas abertas!'); home(); } } catch { /* o aviso automático também libera */ }
+    try { const st = await api('POST', '/pay/check', { product: KEY }); if (st.status === 'paid' && n === req) { toast('Pagamento confirmado. Provas abertas!'); home(); } } catch { /* o aviso automático também libera */ }
   }
 }
-async function buy() { const r = await api('POST', '/pay/start', { product: 'revalida' }); if (r.paid) { toast('Seu pagamento já tinha entrado. Provas abertas!'); return home(); } toast('Abrindo o Mercado Pago…'); location.href = r.url; }
-const start = async (k, m) => { const r = await api('POST', '/reval', { exam: k, mode: m }); close(); go('revalida/' + r.id); };
+async function buy() { const r = await api('POST', '/pay/start', { product: KEY }); if (r.paid) { toast('Seu pagamento já tinha entrado. Provas abertas!'); return home(); } toast('Abrindo o Mercado Pago…'); location.href = r.url; }
+const start = async (k, m) => { const r = await api('POST', '/reval', { exam: k, mode: m }); close(); go(KEY + '/' + r.id); };
 function startAsk(k, m) {
   const x = H.exams.find(e => e.key === k);
   if (m === 'treino' || x.runs.some(r => r.mode === m)) return start(k, m);
@@ -54,28 +59,28 @@ function startAsk(k, m) {
 const live = () => R && !R.done, prova = () => R.mode === 'prova', q = () => R.questions[at - 1], ans = x => R.answers[x.n];
 const count = () => Object.keys(R.answers).length;
 async function open(id) {
-  const n = ++req; stop(); R = null; top('Provas do Revalida'); $('#rvC').innerHTML = skel('row', 5);
+  const n = ++req; stop(); R = null; top(PK.name); $(I + 'C').innerHTML = skel('row', 5);
   try {
     const d = await api('GET', '/reval/' + id); if (n !== req) return; d.end = Date.now() + (d.left || 0); R = d;
     if (R.done) return result();
     const i = R.questions.findIndex(x => ans(x) === undefined); at = i < 0 ? R.questions.length : i + 1; draw();
     if (prova()) { tick = setInterval(time, 1000); time(); }
-  } catch (e) { if (n === req) $('#rvC').innerHTML = errH(e); }
+  } catch (e) { if (n === req) $(I + 'C').innerHTML = errH(e); }
 }
 function time() {
-  const l = R.end - Date.now(), e = $('#rvTm'); if (e) { e.textContent = clock(l); e.classList.toggle('low', l < 600000); }
+  const l = R.end - Date.now(), e = $(I + 'Tm'); if (e) { e.textContent = clock(l); e.classList.toggle('low', l < 600000); }
   if (l <= 0) { clearInterval(tick); act(async () => { try { await finish(true); } catch (x) { setTimeout(() => { if (live()) time(); }, 5000); throw x; } }); }
 }
 const optH = (x, i) => {
   const a = ans(x), show = 'right' in x, ok = show && x.right === i, no = show && a === i && x.right !== null && !ok;
   return `<button class="rv-o ${ok ? 'ok' : no ? 'no' : a === i ? 'on' : ''}" data-rv="opt" data-i="${i}" aria-pressed="${a === i}" ${show ? 'disabled' : ''}><i>${ok ? ic('check', 18) : no ? ic('x', 18) : L[i]}</i><span>${esc(x.options[i])}${ok ? '<small>Resposta certa</small>' : no ? '<small>Sua resposta</small>' : ''}</span></button>`;
 };
-const word = x => (!('right' in x) ? '' : x.right === null ? 'Questão anulada pelo Inep. Não conta no resultado.' : ans(x) === undefined ? 'Você deixou em branco.' : ans(x) === x.right ? 'Você acertou.' : `A certa é a ${L[x.right]}.`);
+const word = x => (!('right' in x) ? '' : x.right === null ? `Questão anulada ${PK.by}. Não conta no resultado.` : ans(x) === undefined ? 'Você deixou em branco.' : ans(x) === x.right ? 'Você acertou.' : `A certa é a ${L[x.right]}.`);
 function draw(keep) {
   const x = q(), t = R.questions.length, last = at === t, y = scrollY;
-  top(R.done ? 'Correção' : esc(R.title), live() && prova() ? '<span class="rv-tm" id="rvTm" role="timer" aria-label="Tempo restante"></span>' : '');
-  if (live() && prova()) $('#rvTm').textContent = clock(R.end - Date.now());
-  $('#rvC').innerHTML = `<div class="rv-q"><div class="rv-b"><b>Questão ${at} de ${t}</b><button class="btn gh sm" data-rv="map">${ic('grid', 16)}Ver todas</button></div>
+  top(R.done ? 'Correção' : esc(R.title), live() && prova() ? `<span class="rv-tm" id="${PK.id}Tm" role="timer" aria-label="Tempo restante"></span>` : '');
+  if (live() && prova()) $(I + 'Tm').textContent = clock(R.end - Date.now());
+  $(I + 'C').innerHTML = `<div class="rv-q"><div class="rv-b"><b>Questão ${at} de ${t}</b><button class="btn gh sm" data-rv="map">${ic('grid', 16)}Ver todas</button></div>
     <span class="rv-pg" aria-hidden="true"><i style="transform:scaleX(${(count() / t).toFixed(3)})"></i></span>
     <div class="rv-t">${x.body.map(b => (b.img ? `<button class="rv-im" data-rv="img" aria-label="Ampliar: ${esc(b.alt || 'figura da questão')}"><img src="${esc(b.img)}" alt="${esc(b.alt || `Figura da questão ${x.n}`)}"></button>` : `<p>${esc(b.t)}</p>`)).join('')}</div>
     <div class="rv-os">${x.options.map((_, i) => optH(x, i)).join('')}</div>${word(x) ? `<p class="rv-w">${word(x)}</p>` : ''}${talkB(x)}
@@ -98,7 +103,7 @@ async function pick(i) {
     } catch (e) { if (old === undefined) delete r.answers[x.n]; else r.answers[x.n] = old; if (R === r) fail(e); return false; } finally { x.busy = false; x.next = undefined; }
   })();
   const jobs = r.jobs = r.jobs || new Set(); jobs.add(job); await job; jobs.delete(job);
-  if (R === r && q() === x && $('#rvC .rv-q')) { draw(true); $('#rvLive').textContent = word(x); const b = document.querySelector(`#rvC [data-i="${r.answers[x.n]}"]`); if (b && !b.disabled && !$('.shw:not(.out)')) b.focus({ preventScroll: true }); }
+  if (R === r && q() === x && $(I + 'C .rv-q')) { draw(true); $(I + 'Live').textContent = word(x); const b = document.querySelector(`${I}C [data-i="${r.answers[x.n]}"]`); if (b && !b.disabled && !$('.shw:not(.out)')) b.focus({ preventScroll: true }); }
 }
 
 // ---------- Comentários da questão ----------
@@ -107,7 +112,7 @@ const talkB = x => ('talk' in x ? `<button class="btn gh rv-tk" data-rv="talk">$
 const drafts = new Map(); let tkReq = 0; // rascunhos por questão; tkReq: só a última folha pedida pode abrir
 const head = x => `<h3>Comentários da questão ${x.n}</h3>`;
 const tkOpen = (r, x) => R === r && q() === x && !!$('.shw:not(.out) [data-tk]');
-const tkPaint = (r, x) => { const b = $('#rvC .rv-tk'); if (b && R === r && q() === x) b.outerHTML = talkB(x); };
+const tkPaint = (r, x) => { const b = $(I + 'C .rv-tk'); if (b && R === r && q() === x) b.outerHTML = talkB(x); };
 async function talk(sent) {
   const r = R, x = q(), n = ++tkReq, k = r.exam + ':' + x.n;
   if (!sent) sheet(`${head(x)}<span class="ldr" data-tk></span>`);
@@ -117,7 +122,7 @@ async function talk(sent) {
   }
   x.talk = l.length; tkPaint(r, x);
   if (n !== tkReq || !tkOpen(r, x)) return; // fechou ou mudou de questão enquanto carregava
-  sheet(`${head(x)}${l.length ? `<div class="cms">${cmItems({}, l, 'data-rv="tkDel"')}</div><p class="rv-tn">Escrito por alunos. Vale o gabarito do Inep.</p>` : '<p class="mut">Ninguém comentou ainda. Conte como você chegou à resposta.</p>'}
+  sheet(`${head(x)}${l.length ? `<div class="cms">${cmItems({}, l, 'data-rv="tkDel"')}</div><p class="rv-tn">Escrito por alunos. Vale o gabarito ${PK.of}.</p>` : '<p class="mut">Ninguém comentou ainda. Conte como você chegou à resposta.</p>'}
     <form class="cmf" data-tk><input type="text" id="tkI" placeholder="Escreva um comentário" aria-label="Escreva um comentário" autocomplete="off" maxlength="1000"><button class="send" type="submit" aria-label="Comentar">${ic('send', 20)}</button></form>`, l.length && !sent ? '' : '#tkI');
   const f = $('.sheet [data-tk]'), i = $('#tkI'), box = f.closest('.sheet'); i.value = drafts.get(k) || ''; box.scrollTop = box.scrollHeight;
   i.addEventListener('input', () => drafts.set(k, i.value));
@@ -147,25 +152,26 @@ async function finish(up) {
 function result() {
   const nul = R.questions.filter(x => x.right === null).length, by = c => R.questions.filter(x => cls(x) === c).length; at = 1;
   top('Resultado');
-  $('#rvC').innerHTML = `<div class="rv-h"><div class="rv-c rv-r"><small>${esc(R.title)} · ${prova() ? 'prova' : 'treino'}</small><h3>${R.hits} de ${R.valid}</h3><b>${R.valid ? Math.round(100 * R.hits / R.valid) : 0}% de acerto</b>
-      <p class="mut">${n1(by('no'), 'errada', 'erradas')}, ${by('')} em branco${nul ? `, ${n1(nul, 'anulada', 'anuladas')} pelo Inep` : ''}${prova() && R.took ? `. Tempo: ${hm(R.took)}` : ''}.</p>${R.cut != null ? `<p>Nota de corte desta edição: ${String(+R.cut).replace('.', ',')} de ${R.questions.length} pontos.</p>` : ''}</div>
+  $(I + 'C').innerHTML = `<div class="rv-h"><div class="rv-c rv-r"><small>${esc(R.title)} · ${prova() ? 'prova' : 'treino'}</small><h3>${R.hits} de ${R.valid}</h3><b>${R.valid ? Math.round(100 * R.hits / R.valid) : 0}% de acerto</b>
+      <p class="mut">${n1(by('no'), 'errada', 'erradas')}, ${by('')} em branco${nul ? `, ${n1(nul, 'anulada', 'anuladas')} ${PK.by}` : ''}${prova() && R.took ? `. Tempo: ${hm(R.took)}` : ''}.</p>${R.cut != null ? `<p>Nota de corte desta edição: ${String(+R.cut).replace('.', ',')} de ${R.questions.length} pontos.</p>` : ''}</div>
     <h3>Toque numa questão para rever</h3>${mapH()}<button class="btn gh w" data-rv="home">Voltar às provas</button></div>`;
-  $('#rvLive').textContent = `Resultado: ${R.hits} de ${R.valid}`; scrollTo(0, 0);
+  $(I + 'Live').textContent = `Resultado: ${R.hits} de ${R.valid}`; scrollTo(0, 0);
 }
 
 function show(arg) { if (/^\d+$/.test(arg || '')) open(+arg); else { R = null; home(); } }
 function stop() { clearInterval(tick); }
-function reset() { stop(); req++; tkReq++; drafts.clear(); H = R = null; ['#rvE', '#rvC', '#rvTop', '#rvLive'].forEach(x => { $(x).innerHTML = ''; }); }
+function reset() { stop(); req++; tkReq++; drafts.clear(); H = R = null; [I + 'E', I + 'C', I + 'Top', I + 'Live'].forEach(x => { $(x).innerHTML = ''; }); }
 document.addEventListener('click', e => {
+  if (cur() !== KEY) return; // há um destes por pacote, e só responde o da tela aberta
   const b = e.target.closest('[data-rv]'); if (!b) return; const d = b.dataset;
   switch (d.rv) {
-  case 'back': if (R && R.done && $('#rvC .rv-q')) result(); else back('quizzes'); break;
-  case 'home': go('revalida', true); break;
+  case 'back': if (R && R.done && $(I + 'C .rv-q')) result(); else back('quizzes'); break;
+  case 'home': go(KEY, true); break;
   case 'close': close(); break;
   case 'buy': act(buy, b); break;
   case 'start': act(async () => startAsk(d.k, d.m), b); break;
   case 'go': act(() => start(d.k, d.m), b); break;
-  case 'see': go('revalida/' + d.id); break;
+  case 'see': go(KEY + '/' + d.id); break;
   case 'opt': pick(+d.i); break;
   case 'to': close(); at = Math.min(R.questions.length, Math.max(1, +d.n)); draw(); break;
   case 'map': sheet(`<h3>Questões</h3><p class="mut">${R.done ? '' : `${count()} de ${R.questions.length} respondidas`}</p>${mapH()}${R.done ? '' : `<button class="btn w" data-rv="end">${prova() ? 'Entregar a prova' : 'Terminar o treino'}</button>`}`); break;
@@ -178,5 +184,5 @@ document.addEventListener('click', e => {
   case 'tkDelOk': act(async () => { const r = R, x = q(); await api('DELETE', '/reval/talk/' + d.id); x.talk--; tkPaint(r, x); if (R === r && q() === x && $('.shw:not(.out) [data-tkc]')) await talk(); }, b); break;
   }
 });
-return { entry, card, owned, show, stop, reset };
+return { key: KEY, name: PK.name, entry, card, owned, show, stop, reset };
 };

@@ -13,7 +13,8 @@ const L = 'ABCDE', n1 = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const hm = ms => { const m = Math.max(0, Math.ceil(ms / 60000)), h = Math.floor(m / 60); return h ? `${h} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
 const clock = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(x => String(x).padStart(2, '0')).join(':'); };
 const CC = 'https://creativecommons.org/licenses/by-nd/3.0/deed.pt_BR';
-const src = (t, u) => `<p class="rv-src">Fonte: ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t)}, sem alterações, licença <a href="${CC}" target="_blank" rel="noopener noreferrer">CC BY-ND 3.0</a>. Este app não tem vínculo com ${PK.link}.</p>`;
+const src = (t, u, cut) => `<p class="rv-src">Fonte: ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t)}, ${cut ? 'texto sem alterações e sem a imagem' : 'sem alterações'}, licença <a href="${CC}" target="_blank" rel="noopener noreferrer">CC BY-ND 3.0</a>. Este app não tem vínculo com ${PK.link}.</p>`;
+const here = () => !cur || cur() === KEY; // a tela deste pacote está aberta? O que chega atrasado não mexe na do outro
 let H = null, R = null, at = 1, tick, req = 0, off = false; // H: pacote; R: prova aberta; at: questão na tela
 
 // ---------- Cartão em Praticar ----------
@@ -59,9 +60,11 @@ function startAsk(k, m) {
 const live = () => R && !R.done, prova = () => R.mode === 'prova', q = () => R.questions[at - 1], ans = x => R.answers[x.n];
 const count = () => Object.keys(R.answers).length;
 async function open(id) {
-  const n = ++req; stop(); R = null; top(PK.name); $(I + 'C').innerHTML = skel('row', 5);
+  stop(); const n = ++req; R = null; top(PK.name); $(I + 'C').innerHTML = skel('row', 5);
   try {
-    const d = await api('GET', '/reval/' + id); if (n !== req) return; d.end = Date.now() + (d.left || 0); R = d;
+    const d = await api('GET', '/reval/' + id); if (n !== req) return;
+    const k = /^enare-/.test(d.exam) ? 'enare' : 'revalida'; if (k !== KEY) return go(k + '/' + id, true); // link com o pacote trocado
+    d.end = Date.now() + (d.left || 0); R = d;
     if (R.done) return result();
     const i = R.questions.findIndex(x => ans(x) === undefined); at = i < 0 ? R.questions.length : i + 1; draw();
     if (prova()) { tick = setInterval(time, 1000); time(); }
@@ -69,7 +72,7 @@ async function open(id) {
 }
 function time() {
   const l = R.end - Date.now(), e = $(I + 'Tm'); if (e) { e.textContent = clock(l); e.classList.toggle('low', l < 600000); }
-  if (l <= 0) { clearInterval(tick); act(async () => { try { await finish(true); } catch (x) { setTimeout(() => { if (live()) time(); }, 5000); throw x; } }); }
+  if (l <= 0) { clearInterval(tick); act(async () => { try { await finish(true); } catch (x) { if (!here()) return; setTimeout(() => { if (live() && here()) time(); }, 5000); throw x; } }); }
 }
 const optH = (x, i) => {
   const a = ans(x), show = 'right' in x, ok = show && x.right === i, no = show && a === i && x.right !== null && !ok;
@@ -85,7 +88,7 @@ function draw(keep) {
     <div class="rv-t">${x.body.map(b => (b.img ? `<button class="rv-im" data-rv="img" aria-label="Ampliar: ${esc(b.alt || 'figura da questão')}"><img src="${esc(b.img)}" alt="${esc(b.alt || `Figura da questão ${x.n}`)}"></button>` : `<p>${esc(b.t)}</p>`)).join('')}</div>
     <div class="rv-os">${x.options.map((_, i) => optH(x, i)).join('')}</div>${word(x) ? `<p class="rv-w">${word(x)}</p>` : ''}${talkB(x)}
     <div class="rv-2"><button class="btn gh" data-rv="to" data-n="${at - 1}" ${at === 1 ? 'disabled' : ''}>Anterior</button>${last ? (R.done ? '<button class="btn" data-rv="res">Ver o resultado</button>' : '<button class="btn" data-rv="end">Terminar</button>') : `<button class="btn" data-rv="to" data-n="${at + 1}">Próxima</button>`}</div>
-    ${src(R.source, R.url)}</div>`;
+    ${src(R.source, R.url, x.body.some(b => /^\[A imagem desta questão/.test(b.t || '')))}</div>`;
   scrollTo(0, keep ? y : 0);
 }
 async function pick(i) {
@@ -111,7 +114,7 @@ async function pick(i) {
 const talkB = x => ('talk' in x ? `<button class="btn gh rv-tk" data-rv="talk">${ic('chat', 18)}${x.talk ? n1(x.talk, 'comentário', 'comentários') : 'Comentar a questão'}</button>` : '');
 const drafts = new Map(); let tkReq = 0; // rascunhos por questão; tkReq: só a última folha pedida pode abrir
 const head = x => `<h3>Comentários da questão ${x.n}</h3>`;
-const tkOpen = (r, x) => R === r && q() === x && !!$('.shw:not(.out) [data-tk]');
+const tkOpen = (r, x) => here() && R === r && q() === x && !!$('.shw:not(.out) [data-tk]');
 const tkPaint = (r, x) => { const b = $(I + 'C .rv-tk'); if (b && R === r && q() === x) b.outerHTML = talkB(x); };
 async function talk(sent) {
   const r = R, x = q(), n = ++tkReq, k = r.exam + ':' + x.n;
@@ -147,7 +150,7 @@ async function finish(up) {
     const l = await Promise.race([Promise.all(r.jobs), new Promise(ok => setTimeout(ok, up ? 3000 : 10000))]); if (R !== r) return;
     if (!up && !l) throw new Error('Sua última resposta ainda está sendo salva. Tente entregar de novo.'); if (!up && l.includes(false)) throw new Error('Sua última resposta não foi salva. Marque de novo antes de entregar.');
   }
-  const d = await api('POST', `/reval/${r.id}/finish`); if (R !== r) return; close(); clearInterval(tick); R = d; H = null; result();
+  const d = await api('POST', `/reval/${r.id}/finish`); if (R !== r || !here()) return; close(); clearInterval(tick); R = d; H = null; result();
 }
 function result() {
   const nul = R.questions.filter(x => x.right === null).length, by = c => R.questions.filter(x => cls(x) === c).length; at = 1;
@@ -159,10 +162,10 @@ function result() {
 }
 
 function show(arg) { if (/^\d+$/.test(arg || '')) open(+arg); else { R = null; home(); } }
-function stop() { clearInterval(tick); }
+function stop() { clearInterval(tick); req++; tkReq++; } // saiu da tela: o que ainda estava carregando não vale mais
 function reset() { stop(); req++; tkReq++; drafts.clear(); H = R = null; [I + 'E', I + 'C', I + 'Top', I + 'Live'].forEach(x => { $(x).innerHTML = ''; }); }
 document.addEventListener('click', e => {
-  if (cur() !== KEY) return; // há um destes por pacote, e só responde o da tela aberta
+  if (!here()) return; // há um destes por pacote, e só responde o da tela aberta
   const b = e.target.closest('[data-rv]'); if (!b) return; const d = b.dataset;
   switch (d.rv) {
   case 'back': if (R && R.done && $(I + 'C .rv-q')) result(); else back('quizzes'); break;
@@ -181,7 +184,7 @@ document.addEventListener('click', e => {
   case 'res': result(); break;
   case 'talk': talk(); break;
   case 'tkDel': sheet(`<h3 data-tkc>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-rv="tkDelOk" data-id="${d.id}">Apagar</button><button class="btn gh w" data-rv="talk">Cancelar</button>`); break;
-  case 'tkDelOk': act(async () => { const r = R, x = q(); await api('DELETE', '/reval/talk/' + d.id); x.talk--; tkPaint(r, x); if (R === r && q() === x && $('.shw:not(.out) [data-tkc]')) await talk(); }, b); break;
+  case 'tkDelOk': act(async () => { const r = R, x = q(); await api('DELETE', '/reval/talk/' + d.id); x.talk--; tkPaint(r, x); if (here() && R === r && q() === x && $('.shw:not(.out) [data-tkc]')) await talk(); }, b); break;
   }
 });
 return { key: KEY, name: PK.name, entry, card, owned, show, stop, reset };

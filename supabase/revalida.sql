@@ -27,6 +27,13 @@ create table if not exists public.reval_questions (
   answer int check (answer between 0 and 4), -- vazio = anulada pela banca
   primary key (exam, n)
 );
+-- Trava as tabelas na mesma ordem dos alunos (runs primeiro), para não brigar com quem está respondendo. Rode o arquivo inteiro de uma vez.
+do $$ begin
+  if to_regclass('public.reval_runs') is not null then
+    set local lock_timeout = '8s';
+    lock table public.reval_runs, public.reval_exams, public.reval_questions in access exclusive mode;
+  end if;
+end $$;
 -- Banco criado antes do Enare: ganha o pacote de cada prova, a chave nova e a quinta alternativa.
 alter table public.reval_exams add column if not exists product text not null default 'revalida' references public.app_products(key);
 alter table public.reval_exams drop constraint if exists reval_exams_key_check, add constraint reval_exams_key_check check (key ~ '^([0-9]{4}-[12]|enare-[0-9]{4})$');

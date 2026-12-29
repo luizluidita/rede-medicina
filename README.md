@@ -102,7 +102,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - **As questões e o gabarito não ficam neste repositório, que é público.** `node supabase/gera-revalida.js provas.json > /fora/daqui.sql` escreve o SQL que as carrega.
 - O pacote entra fora de venda. Para vender: `update app_products set active = true where key = 'revalida'`, com a chave `app_sales` ligada (não depende do pagamento da loja).
 - Fonte: Inep, licença CC BY-ND 3.0: texto igual ao do caderno, com a fonte em cada tela. Foto creditada a livro fica de fora.
-- **Enare:** pacote separado e mais barato (produto `enare`, tela `#enare`), com as provas de acesso direto da Ebserh. Usa os mesmos arquivos; no JSON, cada prova leva `product: 'enare'` e 5 alternativas. Comprar um pacote não abre o outro. O site do Enare tem a mesma licença (CC BY-ND 3.0). Só entram edições com gabarito definitivo publicado: 2020/2021 e 2021/2022.
+- **Enare:** pacote separado e mais barato (produto `enare`, tela `#enare`), com as provas de acesso direto da Ebserh. Usa os mesmos arquivos; no JSON, cada prova leva `product: 'enare'`, `minutes: 240` e 5 alternativas. Comprar um pacote não abre o outro. O site do Enare tem a mesma licença (CC BY-ND 3.0). Só entram edições com gabarito definitivo publicado: 2020/2021 e 2021/2022.
 - Testes: `node --test supabase/test/revalida.test.js` e, com o servidor local no ar, `node supabase/test/local/e2e-revalida.js`.
 
 ## Novo na v0.4: pagamento pelo app

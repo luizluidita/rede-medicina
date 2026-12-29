@@ -5,6 +5,7 @@
 const q = v => (v === null || v === undefined ? 'null' : "'" + String(typeof v === 'object' ? JSON.stringify(v) : v).replace(/'/g, "''") + "'");
 function sql(exams) {
   return exams.map(e => {
+    if (e.product === 'enare' && !e.minutes) throw new Error(`${e.key}: falta o tempo de prova (minutes: 240)`);
     const seen = new Set();
     for (const x of e.questions) {
       if (seen.has(x.n) || x.options.length !== (e.product === 'enare' ? 5 : 4) || x.options.some(o => !o.trim()) || !x.body.length || !(x.answer === null || x.options[x.answer] !== undefined)) throw new Error(`${e.key}, questão ${x.n}: confira`);

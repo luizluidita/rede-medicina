@@ -17,7 +17,7 @@ test('os seis labirintos se ligam por inteiro, sem beco sem saída, e são iguai
 
 test('cada fase tem 4 vilões com nome e perguntas completas, sem repetir', () => {
   const qs = D.FASES.flatMap(f => f.q); assert.equal(new Set(qs.map(q => q.q)).size, qs.length);
-  for (const f of D.FASES) { assert.equal(f.g.length, 4); assert.equal(f.n.length, 4); assert.ok(f.q.length >= 5); }
+  for (const f of D.FASES) { assert.equal(f.g.length, 4); assert.equal(f.n.length, 4); assert.ok(f.q.length >= 12); assert.ok(f.e.length >= 12); for (const e of f.e) { assert.ok(e.t && e.d.length <= 200, e.t); assert.ok(!e.t.includes('?')); } }
   for (const q of qs) { assert.equal(new Set(q.a).size, 3); assert.ok(q.w); }
 });
 

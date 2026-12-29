@@ -8,7 +8,7 @@ const joga = async (b, nome, saber, erra, N, ini) => { const p = await b.newPage
     for (let n = 0; n < N && performance.now() - T0 < 50000; n++) { R.novo(ini); let t = 0, last = '', tf = 0, nv = G.nivel;
       while (G.st !== 'over') {
         if (G.nivel !== nv) { durFase.push(t - tf); tf = t; nv = G.nivel; } if (nv > 14) break;
-        if (G.st === 'card') { for (let i = 0; i < 50 && (!document.querySelector('.ro-op') || document.querySelector('.ro-op').disabled); i++) await new Promise(r => setTimeout(r)); const o = [...document.querySelectorAll('.ro-op')], q = document.querySelector('#roX h2').textContent, c = x => certas.has(q + x.querySelector('span').textContent); (Math.random() < saber ? o.find(c) : o.find(x => !c(x))).click(); await 0; await 0; document.querySelector('#roX .ro-go').click(); t += 6; continue; }
+        if (G.st === 'card') { const venceu = G.vidas; document.querySelector('#roX .ro-go').click(); if (venceu) { t += 6; continue; } const o = [...document.querySelectorAll('.ro-op')], q = document.querySelector('#roX h2').textContent, c = x => certas.has(q + x.querySelector('span').textContent); (Math.random() < saber ? o.find(c) : o.find(x => !c(x))).click(); await 0; await 0; document.querySelector('#roX .ro-go').click(); t += 6; continue; }
         const P = G.p, k = P.x + ',' + P.y + P.dx + P.dy + G.st;
         if ((k !== last && P.t > .4) || (!P.dx && !P.dy)) { last = k; const bx = wrap(P.x + P.dx), by = P.y + P.dy, fora = v => v.fora > 0 || v.medo;
           const risco = (x, y, d) => G.v.some(v => !fora(v) && (q => q < 1.3 || q < 3.6 - d * .8)(Math.hypot(v.x + v.dx - x, v.y + v.dy - y))), perto = G.v.some(v => !fora(v) && R.near(v, P) < 4), pega = G.v.filter(v => v.medo && v.fora <= 0);

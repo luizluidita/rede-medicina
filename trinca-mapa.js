@@ -15,7 +15,7 @@ K.root.innerHTML = '<canvas class="tm-g" aria-hidden="true"></canvas><canvas cla
 let GC = $('.tm-g'), gl = null, prog, U_ = {}, tex = {}, flat = null; const OC = $('.tm-o'), O = OC.getContext('2d'), DOG = $('.tm-b');
 let W = 0, H = 0, Z = 1, vh = 0, mid = 0, foot = 0, dpr = 1, y0 = 0, base = 0, slip = 0, free = false; // free = a pessoa arrastou o mapa no meio da caminhada; slip = ajuste de altura que ainda falta deslizar
 // Z = zoom da tela; vh = altura em passos; y0 e mid = onde a Boneca fica na tela
-let gq = 0, lag = 0; const SOFT = [1, .7, .5]; // se o celular não acompanha, só o chão perde nitidez, um degrau por vez; letras, órgãos e Boneca ficam como estão
+let gq = 0, lag = 0, pace = 16, slow = 0, full = false; const SOFT = [1, .7, .5]; // se o celular não acompanha, só o chão perde nitidez, um degrau por vez; letras, órgãos e Boneca ficam como estão. Se nem assim acelera (celular preso em 30 quadros por segundo), volta ao nítido e fica
 let on = false, mode = 'mapa', raf = 0, last = 0, lastD = 0, tm = 0, pos = 130, cam = 130, goal = null, trip = null, parts = [], arrive = {}, still = 0, need = true;
 const TURN = LEG * 4; let lap = 0; // o mapa mostra uma volta de cada vez, da largada à chegada
 const mine = () => K.far() + 1; // fase da vez
@@ -96,7 +96,8 @@ function paint() {
     gl.uniform2f(U_.R, W / Z, vh); gl.uniform1f(U_.cam, cam - base); gl.uniform1f(U_.cx, camX()); gl.uniform1f(U_.mx, mid); gl.uniform1f(U_.y0, y0); gl.uniform1f(U_.t, calm() ? 0 : tm % 4000); gl.uniform1f(U_.dim, mode === 'jogo' ? .30 : 0); gl.uniform2i(U_.w, a, b); gl.uniform1f(U_.sk, lap % 2 ? 1 : 0); gl.uniform1f(U_.hl, at(mine()) - base); gl.uniform3fv(U_.fa, FOG[a]); gl.uniform3fv(U_.fb, FOG[b]); gl.drawArrays(gl.TRIANGLES, 0, 3); return;
   }
   const x = flat, k = dpr * Z; x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = css(FOG[a]); x.fillRect(0, 0, GC.width, GC.height); x.setTransform(k, 0, 0, k, 0, 0); const st = 2 / Z;
-  for (const [i, bs] of [[load(`trinca-chao${b}.webp`), base + LEN], [load(`trinca-chao${a}.webp`), base]]) { if (!ready(i)) continue; const q = i.h / (LEN + OV); for (let y = 0; y < vh; y += st) { const s = (y - y0 + HT) / HT, u1 = uAt(y) - bs, u2 = uAt(y + st) - bs; if (s < .1 || u1 > LEN || u2 < -OV) continue; x.drawImage(i.b, 0, (LEN - u1) * q, i.w, Math.max(.5, (u1 - u2) * q), mid + (-WID / 2 - camX()) * s, y, WID * s, st + .4); } }
+  for (const [i, bs] of [[load(`trinca-chao${b}.webp`), base + LEN], [load(`trinca-chao${a}.webp`), base]]) { if (!ready(i)) continue; const q = i.h / (LEN + OV); for (let y = 0; y < vh; y += st) { const s = (y - y0 + HT) / HT, u1 = uAt(y) - bs, u2 = uAt(y + st) - bs; if (s < .1 || u1 > LEN || u2 < -OV) continue; const w = WID * s, l = mid + (-WID / 2 - camX()) * s, row = () => x.drawImage(i.b, 0, (LEN - u1) * q, i.w, Math.max(.5, (u1 - u2) * q), l, y, w, st + .4);
+    for (let j = Math.floor(-l / w); l + j * w < W / Z; j++) { if (j % 2) x.setTransform(-k, 0, 0, k, (2 * l + (j + 1) * w) * k, 0); else x.setTransform(k, 0, 0, k, j * w * k, 0); row(); } x.setTransform(k, 0, 0, k, 0, 0); } } // tela larga: espelha o chão dos lados, como no WebGL
   const g = x.createLinearGradient(0, 0, 0, vh); g.addColorStop(0, css(FOG[a])); g.addColorStop(.35, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W / Z, vh); if (lap % 2) { x.fillStyle = 'rgba(70,96,30,.34)'; x.fillRect(0, 0, W / Z, P(at(mine()) + 60, 0).y); } if (mode === 'jogo') { x.fillStyle = 'rgba(20,4,30,.3)'; x.fillRect(0, 0, W / Z, vh); }
 }
 
@@ -203,7 +204,10 @@ function frame(now) {
   if (mode === 'jogo') { if (need || cam !== goal) { const dt = last ? Math.min(.04, (now - last) / 1000) : .016; last = now; tm += dt; cam += (goal - cam) * ease(dt, 5); if (Math.abs(goal - cam) < .5 || calm()) cam = goal; need = false; ground(); over(); if (cam !== goal || need) raf = requestAnimationFrame(frame); } return; } // na partida o fundo fica parado, para poupar a bateria
   const act = trip || drag || Math.abs(vel) > 4 || goal != null || parts.length || turn > 0 || slip; const live = () => { const d = lastD ? Math.min(.05, (now - lastD) / 1000) : .016; lastD = now; return d; };
   if (!act && last && now - last < 30) { if (!calm() && now - lastD > 12) dog(live(), 0); raf = requestAnimationFrame(frame); return; } // parada, só ela mexe em todos os quadros; o cenário, pela metade
-  if (act && last && gl) { lag = now - last > 25 ? lag + 1 : Math.max(0, lag - .5); if (lag > 20 && gq < SOFT.length - 1) { gq++; lag = 0; grain(); } }
+  if (act && last && gl && !full) {
+    const ms = Math.min(100, now - last); pace += (ms - pace) * .1; lag = ms > 25 ? lag + 1 : Math.max(0, lag - .5);
+    if (lag > 20) { lag = 0; if (!gq) slow = pace; if (gq < SOFT.length - 1) gq++; else { full = true; if (pace > slow * .85) gq = 0; } grain(); }
+  }
   const dt = last ? Math.min(.05, (now - last) / 1000) : .016; last = now; tm += dt; const sp = stride(dt); if (slip) { slip *= Math.exp(-dt * 9); if (Math.abs(slip) < .4) slip = 0; y0 = base + slip; need = true; }
   if ((trip || sp) && !free && !(drag && drag.mv)) { cam += (pos - cam) * ease(dt, 7); vel = 0; } else if (goal != null && !(drag && drag.mv)) { cam += (goal - cam) * ease(dt, 6); if (Math.abs(goal - cam) < 1) { cam = goal; goal = null; } } else if (!drag && Math.abs(vel) > 4) { cam += vel * dt; vel *= Math.exp(-dt * 3.2); }
   cam = clamp(cam, at(lap * TURN + 1) - 40, top()); ground(); over(); dog(live(), sp); K.seen(clamp(Math.round((cam - 130) / GAP) + 1, lap * TURN + 1, (lap + 1) * TURN), Math.abs(cam - pos) > 320 || P(pos, 0).y * Z > (W > H * 1.2 ? H : H - foot) + 12); if (!calm() || act || need) { need = false; raf = requestAnimationFrame(frame); }

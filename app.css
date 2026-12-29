@@ -770,7 +770,7 @@ html.ptr,html.ptr body{overscroll-behavior-y:contain}
 .ps .fx{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
 .fab{width:54px;height:54px;padding:0;justify-content:center}
 .cmpin .fab{display:none}
-/* Em alta: uma linha por post. Nas listas, cada item é um cartão com espaço entre eles (Luiz prefere assim às divisórias) */
+/* Em alta: uma linha por post. Nas listas, cada item é um cartão com espaço entre eles, sem divisórias */
 .hrs{display:grid;gap:8px;margin:0 12px 12px}
 .hr{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 14px;border-radius:18px;background:var(--card);color:inherit;text-decoration:none}
 .hr b{flex:1;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

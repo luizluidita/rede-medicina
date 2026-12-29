@@ -47,6 +47,9 @@ Para testar à vontade, desligue em **Authentication > Sign In / Providers > Ema
 ## Opcional: domínio próprio
 Quando tiver o nome do app e comprar o domínio, configure em **Settings > Pages > Custom domain** no GitHub. Depois atualize a **Site URL** e as **Redirect URLs** no Supabase. Troque também o endereço em `related_applications`, no arquivo `manifest.webmanifest` (é o que evita mostrar o aviso de instalar para quem já instalou).
 
+## Opcional: Cloudflare Pages (sem a conta do GitHub no link)
+Passo a passo em `cloudflare/LEIA-ME.md`.
+
 ## Limites do plano grátis
 - O Supabase **pausa o projeto depois de 7 dias sem nenhum acesso**. Para reativar, basta clicar em **Restore** no painel. Com a turma usando, isso não acontece.
 - 500 MB de banco de dados (muitos milhares de posts e mensagens) e 1 GB de arquivos (fotos e PDFs). Arquivos têm limite de 20 MB cada.

@@ -16,7 +16,7 @@
 // Fica no lugar do app no endereço antigo. Leva o que só existe neste aparelho e desliga o app antigo (cópias guardadas e avisos).
 (async () => {
   const NEW = 'ENDERECO_NOVO', a = document.getElementById('go'), d = {};
-  try { for (const k of Object.keys(localStorage)) if (/^m_(som|vib|mus|tema|(trinca|giro|seen|viewed)_.+)$/.test(k)) d[k] = localStorage.getItem(k); } catch { /* sem armazenamento */ }
+  try { for (const k of Object.keys(localStorage)) if (/^m_(som|vib|mus|tema|(trinca|giro|ronda|seen|viewed)_.+)$/.test(k)) d[k] = localStorage.getItem(k); } catch { /* sem armazenamento */ }
   const s = new TextEncoder().encode(JSON.stringify({ d, h: location.hash, q: location.search }));
   let b = ''; for (const c of s) b += String.fromCharCode(c);
   a.href = NEW + 'chegada/#' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

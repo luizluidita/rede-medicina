@@ -3,9 +3,9 @@
 // e as preferências que estavam no aparelho, e abre o app na tela pedida.
 // O que chega vem pelo link, então só entra o que é do jogo, sem código, e nunca por cima de um progresso maior.
 (() => {
-  const PLAIN = /^m_(som|vib|mus|tema)$/, MINE = /^m_(trinca|giro|seen|viewed)_[0-9a-f-]{36}$/;
+  const PLAIN = /^m_(som|vib|mus|tema)$/, MINE = /^m_(trinca|giro|ronda|seen|viewed)_[0-9a-f-]{36}$/;
   const parse = t => { try { const o = JSON.parse(t); return o && typeof o === 'object' ? o : null; } catch { return null; } };
-  const size = (k, o) => (!o ? -1 : k.startsWith('m_trinca_') ? +o.far || 0 : k.startsWith('m_giro_') ? Object.keys(o.st || {}).length : 0);
+  const size = (k, o) => (!o ? -1 : k.startsWith('m_trinca_') ? +o.far || 0 : k.startsWith('m_giro_') ? Object.keys(o.st || {}).length : k.startsWith('m_ronda_') ? +o.rec || 0 : 0);
   let go = '';
   try {
     const raw = atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/'));

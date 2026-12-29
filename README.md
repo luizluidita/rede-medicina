@@ -68,6 +68,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 
 ### Giro Vital (Estudar > Praticar) e figurinhas do chat
 
+- Dica no fim de cada fase (`tip_next` e `tip_list`, no `schema.sql`): a resposta de uma pergunta do quiz ou uma frase própria sobre uma questão do Revalida (tabela `reval_hints`, conteúdo só no banco). No máximo 10 por dia; no quiz sozinho, até 2 perguntas por rodada vêm das dicas. Dica dos últimos 30 dias não cai no duelo nem no Desafio Mestre. Teste: `node supabase/test/local/e2e-giro-dicas.js`.
 - Três tambores giram e 3 iguais em linha dão ponto. **Não juntou, perdeu o giro.** Em 1 de cada 10 giros sai o empurrão da sorte: a pessoa move uma coluna (seta ou dedo) para salvar. Não há aposta, moeda nem dinheiro. 4 temas de 5 fases; cada acerto conta uma curiosidade; 3 acertos seguidos abrem a Festa da Capi.
 - **Pergunta que vale giro** (`QUEST` no giro-dados.js, 20 por tema): a cada 2 giros perdidos na fase. Certo devolve 1 giro; errado mostra a certa e o porquê. As já acertadas voltam menos. As metas subiram 3 pontos junto, para quem acerta 6 de cada 10 vencer tanto quanto antes.
 - **Boneca gigante** (1 de cada 5 acertos): cresce e ocupa a coluna toda. **Cascata**: as peças que acertaram explodem e caem outras; novo acerto vale x2, depois x3. **Pergunta que dobra**: botão no cartão da curiosidade; certo dobra os pontos do giro, errado não tira nada. A meta das fases conta com isso: quem responde vence bem mais (`ASK` no giro-dados.js, na mesma ordem de `facts`).

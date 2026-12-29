@@ -305,6 +305,9 @@ const routes = [
   // Plantão de Três: a pergunta que devolve a pessoa ao jogo
   ['POST', /^\/trinca$/, (m, b) => rpc('trinca_ask', { p_theme: b.theme, p_step: b.step })],
   ['POST', /^\/trinca\/answer$/, (m, b) => rpc('trinca_answer', { p_opt: b.opt })],
+  // Giro Vital: dicas do quiz e do Revalida
+  ['GET', /^\/tips$/, () => rpc('tip_list')],
+  ['POST', /^\/tips$/, (m, b) => rpc('tip_next', { p_theme: b.theme })],
   // Jogo de quiz: rodada sozinho e duelo
   ['GET', /^\/game$/, () => rpc('game_home')],
   ['GET', /^\/game\/calls$/, () => rpc('game_calls')],

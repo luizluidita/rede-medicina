@@ -1,18 +1,20 @@
--- Provas do Revalida (Inep): pacote pago, com prova cronometrada e treino.
+-- Provas do Revalida (Inep) e do Enare (Ebserh): dois pacotes pagos, vendidos separados, com prova cronometrada e treino.
 -- Rode depois do schema.sql e do produtos.sql. Pode rodar de novo sem perder dados.
 --  * As questões ficam só no banco: node supabase/gera-revalida.js <arquivo.json> escreve o SQL que as carrega.
 --  * Só quem comprou (ou a administração) recebe questões. A certa só sai depois da resposta (treino) ou do fim (prova).
 --  * Cada questão tem uma conversa dos alunos: só lê e escreve quem tem o pacote e já viu a resposta certa.
---  * Texto igual ao do caderno oficial: a licença do site do Inep (CC BY-ND 3.0) pede a fonte e não deixa alterar.
--- Entra fora de venda. Com as questões carregadas e conferidas: update app_products set active = true where key = 'revalida';
+--  * Texto igual ao do caderno oficial: a licença dos sites do Inep e da Ebserh (CC BY-ND 3.0) pede a fonte e não deixa alterar.
+-- Entram fora de venda. Com as questões carregadas e conferidas: update app_products set active = true where key = 'revalida'; (ou 'enare')
 insert into public.app_products(key, title, description, price, active) values
-  ('revalida', 'Provas do Revalida', 'Provas objetivas oficiais do Revalida, com simulado cronometrado e treino.', 1990, false) on conflict (key) do nothing;
+  ('revalida', 'Provas do Revalida', 'Provas objetivas oficiais do Revalida, com simulado cronometrado e treino.', 1990, false),
+  ('enare', 'Provas do Enare', 'Provas objetivas oficiais do Enare (residência médica, acesso direto), com simulado cronometrado e treino.', 990, false) on conflict (key) do nothing;
 
 create table if not exists public.reval_exams (
-  key text primary key check (key ~ '^[0-9]{4}-[12]$'),
+  key text primary key check (key ~ '^([0-9]{4}-[12]|enare-[0-9]{4})$'),
+  product text not null default 'revalida' references public.app_products(key), -- pacote que abre esta prova
   title text not null,
   minutes int not null default 300,
-  cut numeric,                       -- nota de corte divulgada pelo Inep (vazio = não informada)
+  cut numeric,                       -- nota de corte divulgada (vazio = não informada)
   source text not null,              -- caderno usado, para citar a fonte
   url text not null,
   active boolean not null default false
@@ -21,10 +23,21 @@ create table if not exists public.reval_questions (
   exam text not null references public.reval_exams(key) on delete cascade,
   n int not null check (n between 1 and 200),
   body jsonb not null,               -- [{"t": texto} ou {"img": imagem, "alt": descrição}], na ordem do caderno
-  options jsonb not null,            -- 4 textos
-  answer int check (answer between 0 and 3), -- vazio = anulada pelo Inep
+  options jsonb not null,            -- 4 textos (5 no Enare)
+  answer int check (answer between 0 and 4), -- vazio = anulada pela banca
   primary key (exam, n)
 );
+-- Trava as tabelas na mesma ordem dos alunos (runs primeiro), para não brigar com quem está respondendo. Rode o arquivo inteiro de uma vez.
+do $$ begin
+  if to_regclass('public.reval_runs') is not null then
+    set local lock_timeout = '8s';
+    lock table public.reval_runs, public.reval_exams, public.reval_questions in access exclusive mode;
+  end if;
+end $$;
+-- Banco criado antes do Enare: ganha o pacote de cada prova, a chave nova e a quinta alternativa.
+alter table public.reval_exams add column if not exists product text not null default 'revalida' references public.app_products(key);
+alter table public.reval_exams drop constraint if exists reval_exams_key_check, add constraint reval_exams_key_check check (key ~ '^([0-9]{4}-[12]|enare-[0-9]{4})$');
+alter table public.reval_questions drop constraint if exists reval_questions_answer_check, add constraint reval_questions_answer_check check (answer between 0 and 4);
 create table if not exists public.reval_runs (
   id bigint generated always as identity primary key,
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -61,8 +74,16 @@ begin
   end loop;
 end $$;
 
-create or replace function public._reval_open(me public.profiles) returns boolean language sql stable security definer set search_path = public as
-$$ select me.role = 'admin' or _owns(me.id, 'revalida') $$; -- a administração confere as questões sem comprar
+create or replace function public._reval_open(me public.profiles, p_product text) returns boolean language sql stable security definer set search_path = public as
+$$ select me.role = 'admin' or _owns(me.id, p_product) $$; -- a administração confere as questões sem comprar
+-- Para tudo se a pessoa não tem o pacote desta prova. Um pacote não abre o outro.
+create or replace function public._reval_need(me public.profiles, p_exam text) returns void language plpgsql stable security definer set search_path = public as $$
+declare d app_products;
+begin
+  select p.* into d from reval_exams e join app_products p on p.key = e.product where e.key = p_exam;
+  if d.key is null then perform _fail('Prova não encontrada.'); end if;
+  if not _reval_open(me, d.key) then perform _fail('As ' || replace(d.title, 'Provas', 'provas') || ' abrem depois da compra.'); end if;
+end $$;
 create or replace function public._reval_count(p_exam text, p_answers jsonb) returns int language sql stable security definer set search_path = public as
 $$ select count(*)::int from reval_questions q where q.exam = p_exam and q.answer = (p_answers->>q.n::text)::int $$;
 
@@ -75,9 +96,9 @@ $$;
 create or replace function public._reval_run(p_run bigint, me public.profiles) returns public.reval_runs language plpgsql security definer set search_path = public as $$
 declare r reval_runs;
 begin
-  if not _reval_open(me) then perform _fail('As provas do Revalida abrem depois da compra.'); end if;
   select * into r from reval_runs where id = p_run and user_id = me.id for update;
   if r.id is null then perform _fail('Prova não encontrada.'); end if;
+  perform _reval_need(me, r.exam);
   if r.done_at is null and r.ends_at <= _now() then r := _reval_close(r.id); end if;
   return r;
 end $$;
@@ -88,24 +109,27 @@ $$ select count(*)::int from reval_comments where exam = p_exam and n = p_n and 
 create or replace function public._reval_shown(r public.reval_runs, p_n int) returns boolean language sql immutable as
 $$ select r.done_at is not null or (r.mode = 'treino' and r.answers ? p_n::text) $$;
 
-create or replace function public.reval_home() returns jsonb language plpgsql security definer set search_path = public as $$
+create or replace function public.reval_home(p_product text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); d app_products; x bigint;
 begin
-  select * into d from app_products where key = 'revalida';
+  select * into d from app_products where key = p_product and key in ('revalida', 'enare');
+  if d.key is null then perform _fail('Pacote não encontrado.'); end if;
   for x in select id from reval_runs where user_id = me.id and done_at is null and ends_at <= _now() for update loop perform _reval_close(x); end loop;
-  return jsonb_build_object('open', _reval_open(me), 'price', d.price, 'selling', d.active and _app_sales_on(),
+  return jsonb_build_object('open', _reval_open(me, d.key), 'price', d.price, 'selling', d.active and _app_sales_on(),
     'exams', coalesce((select jsonb_agg(jsonb_build_object('key', e.key, 'title', e.title, 'minutes', e.minutes, 'cut', e.cut, 'url', e.url,
       'n', (select count(*) from reval_questions q where q.exam = e.key),
       'runs', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'mode', r.mode, 'answered', (select count(*) from jsonb_object_keys(r.answers)), 'left', r.ends_at - _now()) order by r.id) from reval_runs r where r.user_id = me.id and r.exam = e.key and r.done_at is null), '[]'),
       'last', (select jsonb_build_object('id', r.id, 'hits', r.hits, 'valid', r.valid) from reval_runs r where r.user_id = me.id and r.exam = e.key and r.mode = 'prova' and r.done_at is not null order by r.id desc limit 1),
       'best', (select max(r.hits) from reval_runs r where r.user_id = me.id and r.exam = e.key and r.mode = 'prova' and r.done_at is not null)) order by e.key desc)
-      from reval_exams e where e.active), '[]'));
+      from reval_exams e where e.active and e.product = d.key), '[]'));
 end $$;
+-- Sem o nome do pacote é o Revalida, como nas versões do app de antes do Enare.
+create or replace function public.reval_home() returns jsonb language sql security definer set search_path = public as $$ select reval_home('revalida') $$;
 
 create or replace function public.reval_start(p_exam text, p_mode text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare me profiles := _me(); e reval_exams; r reval_runs;
 begin
-  if not _reval_open(me) then perform _fail('As provas do Revalida abrem depois da compra.'); end if;
+  perform _reval_need(me, p_exam);
   if p_mode is null or p_mode not in ('prova','treino') then perform _fail('Escolha prova ou treino.'); end if;
   select * into e from reval_exams where key = p_exam and active;
   if e.key is null then perform _fail('Prova não encontrada.'); end if;

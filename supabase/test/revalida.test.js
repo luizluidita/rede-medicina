@@ -4,7 +4,8 @@ const test = require('node:test'), assert = require('node:assert'), fs = require
 const { Client } = require('pg'); const { sql } = require('../gera-revalida.js');
 const base = process.env.TEST_DB || 'postgres://postgres:postgres@localhost/mtest', url = base.replace(/\/([^/?]+)(\?|$)/, '/$1_reval$2'), name = new URL(url).pathname.slice(1);
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-const EX = [{ key: '2099-1', title: 'Prova 2099/1', cut: 59, source: "Inep, caderno d'água", url: 'https://x', questions: [1, 2, 3, 4].map(n => ({ n, body: [{ t: `Pergunta ${n}?` }], options: ['a', 'b', 'c', 'd'], answer: n === 4 ? null : n - 1 })) }];
+const EX = [{ key: '2099-1', title: 'Prova 2099/1', cut: 59, source: "Inep, caderno d'água", url: 'https://x', questions: [1, 2, 3, 4].map(n => ({ n, body: [{ t: `Pergunta ${n}?` }], options: ['a', 'b', 'c', 'd'], answer: n === 4 ? null : n - 1 })) },
+  { key: 'enare-2099', product: 'enare', title: 'Enare 2098/2099', minutes: 240, cut: null, source: 'Ebserh', url: 'https://y', questions: [1, 2].map(n => ({ n, body: [{ t: `Enare ${n}?` }], options: ['a', 'b', 'c', 'd', 'e'], answer: 4 })) }];
 let db, ana, bia, adm, h, mp;
 async function run(role, uid, fn, args) {
   const k = Object.keys(args || {});
@@ -23,7 +24,7 @@ test.before(async () => {
   const a = new Client({ connectionString: base }); await a.connect(); await a.query(`drop database if exists "${name}"`); await a.query(`create database "${name}"`); await a.end();
   db = new Client({ connectionString: url }); await db.connect();
   for (const q of [read('test/stubs.sql'), read('schema.sql'), read('produtos.sql'), read('revalida.sql'), sql(EX), read('schema.sql'), read('produtos.sql'), read('revalida.sql'), sql(EX)]) await db.query(q);
-  await db.query("update app_products set active = true where key = 'revalida'"); // entra fora de venda
+  await db.query("update app_products set active = true where key in ('revalida', 'enare')"); // entram fora de venda
   [adm, ana, bia] = [await signup('adm'), await signup('ana'), await signup('bia')]; // a primeira conta é a da administração
   await db.query("insert into settings(key, value) values ('app_sales', 'on') on conflict (key) do update set value = excluded.value");
   const { makeHandler } = await import('../functions/pagamento/index.ts'); mp = require('./fake-mp')();
@@ -56,7 +57,7 @@ test('compra: valor menor não abre, pago abre, comprar de novo é recusado, est
   const s3 = (await db.query("insert into app_sales(user_id, product, amount, hash, status, created_at) values ($1, 'revalida', 1990, 'p999-aaaaaaaaaaaaaaaaaaaaaaaa', 'waiting', _now()) returning hash", [ana])).rows[0].hash, p3 = mp.pay(s3, { transaction_amount: 19.9 });
   await hook(p3); assert.strictEqual((await as(adm, 'admin_app_sales')).refund.length, 1);
   p3.status = 'refunded'; await hook(p3); assert.strictEqual((await as(ana, 'reval_home')).open, true); assert.strictEqual((await as(adm, 'admin_app_sales')).refund.length, 0);
-  const a = await as(adm, 'admin_app_sales'); assert.deepStrictEqual([a.products[0].sales, a.products[0].gross], [1, 1990]);
+  const a = (await as(adm, 'admin_app_sales')).products.find(x => x.key === 'revalida'); assert.deepStrictEqual([a.sales, a.gross], [1, 1990]);
   const r = await as(ana, 'reval_start', { p_exam: '2099-1', p_mode: 'treino' });
   p2.status = 'refunded'; await hook(p2); assert.strictEqual((await as(ana, 'reval_home')).open, false); await rejects(as(ana, 'reval_get', { p_run: r.id }), /depois da compra/);
   // "Aprovado" atrasado do pagamento devolvido não reabre.
@@ -107,7 +108,7 @@ test('comentários: só quem tem o pacote e já viu a resposta; reenvio não rep
   const f = await as(leo, 'reval_finish', { p_run: l }); assert.deepStrictEqual(f.questions.map(q => q.talk), [1, 0, 0, 0]);
   const x = (await list(leo, l, 1))[0]; assert.deepStrictEqual([x.text, x.mine, x.author.id], ['A pista está no exame', false, caio]); assert.ok(!JSON.stringify(x).includes('@r.com'));
   // Quem não comprou não entra, nem pela prova de outra pessoa; a tabela é fechada.
-  await rejects(list(mia, l, 1), /depois da compra/); await rejects(say(mia, l, 1, 'oi'), /depois da compra/); await rejects(list(caio, l, 1), /não encontrada/);
+  await rejects(list(mia, l, 1), /não encontrada/); await rejects(say(mia, l, 1, 'oi'), /não encontrada/); await rejects(list(caio, l, 1), /não encontrada/);
   await db.query('begin; set local role authenticated'); await rejects(db.query('select * from reval_comments'), /permission denied/); await db.query('rollback');
   await rejects(as(leo, 'reval_comment_delete', { p_id: x.id }), /não encontrado/); await say(leo, l, 1, 'Concordo');
   await as(caio, 'reval_comment_delete', { p_id: x.id }); assert.deepStrictEqual((await list(caio, c, 1)).map(y => y.text), ['Concordo']);
@@ -116,4 +117,27 @@ test('comentários: só quem tem o pacote e já viu a resposta; reenvio não rep
   // Recarregar a prova não apaga a conversa; estorno fecha.
   await say(caio, c, 1, 'De novo'); await db.query(read('revalida.sql')); await db.query(sql(EX)); assert.strictEqual((await list(caio, c, 1)).length, 1);
   await db.query("update app_sales set status = 'reversed' where user_id = $1", [caio]); await rejects(list(caio, c, 1), /depois da compra/);
+});
+test('Enare: pacote separado, mais barato, com 5 alternativas; um não abre o outro', async () => {
+  const eva = await signup('eva'), home = (u, p) => as(u, 'reval_home', p ? { p_product: p } : {});
+  const x = await home(eva, 'enare'); assert.deepStrictEqual([x.open, x.price, x.selling, x.exams.map(e => [e.key, e.n, e.minutes])], [false, 990, true, [['enare-2099', 2, 240]]]); assert.ok(!JSON.stringify(x).includes('Enare 1?'));
+  assert.deepStrictEqual((await home(eva)).exams.map(e => e.key), ['2099-1']); assert.deepStrictEqual(await home(eva, 'revalida'), await home(eva)); await rejects(home(eva, 'rodadas_10'), /não encontrado/);
+  const s = await call(eva, { action: 'start', product: 'enare' }); assert.strictEqual(mp.last().items[0].unit_price, 9.9); await hook(mp.pay(s.body.hash));
+  assert.deepStrictEqual([(await home(eva, 'enare')).open, (await home(eva)).open], [true, false]); await rejects(as(eva, 'reval_start', { p_exam: '2099-1', p_mode: 'treino' }), /provas do Revalida abrem depois da compra/);
+  const { id } = await as(eva, 'reval_start', { p_exam: 'enare-2099', p_mode: 'treino' }); assert.deepStrictEqual(await as(eva, 'reval_answer', { p_run: id, p_n: 1, p_opt: 4 }), { opt: 4, right: 4, talk: 0 }); await rejects(as(eva, 'reval_answer', { p_run: id, p_n: 2, p_opt: 5 }), /inválida/);
+  // Quem só tem o Revalida não entra no Enare, e o estorno de um não mexe no outro.
+  const gil = await signup('gil'); await db.query("insert into app_sales(user_id, product, amount, hash, status, created_at, paid_at) values ($1, 'revalida', 1990, 'p701-aaaaaaaaaaaaaaaaaaaaaaaa', 'paid', _now(), _now())", [gil]);
+  assert.deepStrictEqual([(await home(gil)).open, (await home(gil, 'enare')).open], [true, false]); await rejects(as(gil, 'reval_start', { p_exam: 'enare-2099', p_mode: 'prova' }), /provas do Enare abrem depois da compra/);
+  await db.query("update app_sales set status = 'reversed' where user_id = $1", [eva]); await rejects(as(eva, 'reval_get', { p_run: id }), /provas do Enare abrem depois da compra/); assert.strictEqual((await home(gil)).open, true);
+});
+test('banco de antes do Enare: a atualização mantém as provas e o treino em andamento', async () => {
+  const { execFileSync } = require('node:child_process'); let old; try { old = execFileSync('git', ['show', '4ec1e18:supabase/revalida.sql'], { cwd: path.join(__dirname, '..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return; } // cópia sem histórico
+  const n2 = name + '_old', a = new Client({ connectionString: base }); await a.connect(); await a.query(`drop database if exists "${n2}"`); await a.query(`create database "${n2}"`);
+  const c = new Client({ connectionString: base.replace(/\/([^/?]+)(\?|$)/, `/${n2}$2`) }); await c.connect();
+  for (const q of [read('test/stubs.sql'), read('schema.sql'), read('produtos.sql'), old]) await c.query(q);
+  await c.query("insert into reval_exams(key, title, source, url, active) values ('2099-1', 'x', 'y', 'z', true); insert into reval_questions values ('2099-1', 1, '[]', '[]', 3); update app_products set price = 2500, active = true where key = 'revalida'");
+  await c.query(read('revalida.sql')); await c.query(sql(EX));
+  assert.deepStrictEqual((await c.query("select e.product, count(*)::int n from reval_exams e join reval_questions q on q.exam = e.key group by 1 order by 1")).rows, [{ product: 'enare', n: 2 }, { product: 'revalida', n: 4 }]);
+  assert.deepStrictEqual((await c.query("select key, price::int, active from app_products where key in ('enare', 'revalida') order by key")).rows, [{ key: 'enare', price: 990, active: false }, { key: 'revalida', price: 2500, active: true }]);
+  await c.end(); await a.query(`drop database "${n2}"`); await a.end();
 });

@@ -18,14 +18,14 @@ test('o giro para como foi sorteado: 3 iguais, empurrão da sorte com encaixe ou
     assert.ok(G.lines(cs.map((c, k) => G.nudge(c, s.d[k], -1 - k))).length, 'empurrar como a dica manda forma linha');
   }
 });
-// Joga a fase inteira; quem joga acerta 8 de cada 10 empurrões e responde certo a cada 'sabe' de 1
-const play = (n, extra = 0, sabe = .8) => {
-  const L = G.phase(n), dobra = t => (got < L.need && Math.random() < sabe ? t : 0); let got = 0, run = 0;
-  for (let i = 0; i < L.spins + extra && got < L.need; i++) {
+// Joga a fase inteira; quem joga acerta 8 de cada 10 empurrões, dobra a cada 'sabe' de 1 e acerta 'q' de 1 nas perguntas que valem giro
+const play = (n, extra = 0, sabe = .8, q = .6) => {
+  const L = G.phase(n), dobra = t => (got < L.need && Math.random() < sabe ? t : 0); let got = 0, run = 0, fora = 0, left = L.spins + extra;
+  while (left > 0 && got < L.need) { left--;
     const o = G.fate(L); let t = 0;
     if (o === 'win') for (let cs = G.grown(G.deal(L, 0, o).cs), m = 1; ; m = Math.min(3, m + 1)) { const ls = G.lines(cs); if (!ls.length) break; t += G.points(ls, 0) * m; if (got + t >= L.need) break; cs = G.fall(L, cs, casas(cs)); }
     else if (o === 'luck' && Math.random() < .8) t = 1;
-    if (!t) { run = 0; continue; } got += t; got += dobra(t); if (++run === 3 && got < L.need) { run = 0; const p = G.party(0).pts; got += p; got += dobra(p); }
+    if (!t) { run = 0; if (++fora % G.EVERY === 0 && Math.random() < q) left++; continue; } got += t; got += dobra(t); if (++run === 3 && got < L.need) { run = 0; const p = G.party(0).pts; got += p; got += dobra(p); }
   }
   return got >= L.need;
 };
@@ -43,10 +43,15 @@ test('cascata: tira só o que acertou, desce o resto na ordem e repete de vez em
 test('pergunta que dobra: uma por curiosidade, curta, com duas respostas diferentes', () => {
   const all = new Set(); THEMES.forEach((t, i) => t.facts.forEach((f, o) => { assert.equal(G.DATA.ASK[i][o].length, f.length); for (const [q, a, b] of G.DATA.ASK[i][o]) { assert.ok(q.length <= 62 && /[?:]$/.test(q), q); assert.ok(a && b && a !== b && a.length <= 23 && b.length <= 23, q); assert.ok(!all.has(q)); all.add(q); } })); assert.equal(all.size, 96);
 });
+test('pergunta que vale giro: 20 por tema, sem repetir, quatro respostas diferentes que cabem na tela', () => {
+  const all = new Set(), Q = G.DATA.QUEST; assert.equal(Q.length, THEMES.length);
+  for (const t of Q) { assert.equal(t.length, 20); for (const [q, a, x, y, z, why] of t) { assert.ok(q.length <= 62 && /[?:]$/.test(q), q); const o = [a, x, y, z]; assert.equal(new Set(o).size, 4, q); assert.ok(o.every(v => v && v.length <= 23), q); assert.ok(why.length <= 85 && why.endsWith('.'), why); assert.ok(!all.has(q)); all.add(q); } }
+});
 test('difícil sem ser impossível: a maioria dos giros não dá nada, o começo é acessível e o fim é raro', () => {
   let last = null; for (let n = 1; n <= G.TOTAL; n++) { const L = G.phase(n); assert.ok(L.win + L.luck <= .4 && L.luck <= .1); if (last) assert.ok(L.win <= last.win && L.time <= last.time && L.k >= last.k); last = L; }
   const rate = (n, x) => { let w = 0; for (let i = 0; i < 3000; i++) w += play(n, x); return w / 3000; };
   const a = rate(1), z = rate(G.TOTAL), z2 = rate(G.TOTAL, 2); assert.ok(a > .55 && a < .78, 'fase 1: ' + a); assert.ok(z > .05 && z < .2, 'última: ' + z); assert.ok(z2 > .09, 'última com 2 giros a mais: ' + z2); let sem = 0; for (let i = 0; i < 3000; i++) sem += play(1, 0, 0); assert.ok(sem / 3000 < a - .2, 'ler e responder ajuda: ' + sem / 3000);
+  const r = (n, q) => { let w = 0; for (let i = 0; i < 3000; i++) w += play(n, 0, q < .3 ? .5 : .8, q); return w / 3000; }; for (const n of [1, 10, 20]) assert.ok(r(n, 1) > r(n, .25) * 1.5, 'saber pesa na fase ' + n);
   assert.equal(last.th, THEMES.length - 1); assert.ok(last.time >= 7); assert.deepEqual([3, 1, 0].map(G.stars), [3, 2, 1]);
 });
 test('Festa da Boneca sempre fecha linha e a tela final é a soma das rodadas', () => {

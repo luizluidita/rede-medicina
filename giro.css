@@ -113,7 +113,7 @@
 /* o cartão passa por cima da máquina só quando os tambores estão parados: assim eles usam a tela toda */
 #giH>.gi-cd{position:absolute;left:10px;right:10px;bottom:calc(max(8px,env(safe-area-inset-bottom)) + 96px);z-index:5;visibility:hidden;opacity:0;transform:translateY(46px) scale(.86);transition:transform .34s cubic-bezier(.2,1.5,.4,1),opacity .16s,visibility 0s .16s}
 #s-giro:is([data-st=idle],[data-st=ask],[data-st=wait],[data-st=off]) .gi-cd.on,#s-giro .gi-cd.on:has(.gi-as){visibility:visible;opacity:1;transform:none;transition-delay:0s}.gi-db{position:absolute;right:10px;top:-25px;min-height:36px;padding:0 13px;border:0;border-radius:99px;background:linear-gradient(#e8358f,#b0125f);color:#fff;font:600 16px/1 var(--gf);box-shadow:0 3px 0 #6f0839,0 0 0 3px #fff;animation:giBeat 1.100s infinite ease-in-out}.gi-db::before{content:"";position:absolute;inset:-6px}.gi-cd .gi-db b{display:inline;font-size:16px}
-.gi-as{display:grid;gap:8px;text-align:center}.gi-cd .gi-as b{font-size:16px;line-height:1.18}.gi-as>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}.gi-as button{min-height:48px;padding:4px 6px;border:0;border-radius:14px;background:#ece0fb;color:#4a1f8a;font:600 15.500px/1.1 var(--gf);box-shadow:0 3px 0 #cdb7ee}.gi-as .ok{background:#0b7a65;color:#fff;box-shadow:0 3px 0 #04574a}.gi-as .no{background:#ffd9dd;color:#98093a;box-shadow:0 3px 0 #eba9b2}.gi-as .off{opacity:.5}
+.gi-as{display:grid;gap:8px;text-align:center}.gi-cd .gi-as b{font-size:16px;line-height:1.18}.gi-as>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}.gi-as button{min-height:48px;padding:4px 6px;border:0;border-radius:14px;background:#ece0fb;color:#4a1f8a;font:600 15.500px/1.1 var(--gf);box-shadow:0 3px 0 #cdb7ee}.gi-as.q4 button{min-height:46px;font-size:15px}.gi-as .ok{background:#0b7a65;color:#fff;box-shadow:0 3px 0 #04574a}.gi-as .no{background:#ffd9dd;color:#98093a;box-shadow:0 3px 0 #eba9b2}.gi-as .off{opacity:.5}
 
 /* Boneca em movimento: o desenho e os movimentos ficam no giro-dados.js e no giro.js */
 .gi-dc{overflow:visible}.gi-dw{display:flex;justify-content:center;margin:2px 0 -4px}.gi-dw svg{width:158px;height:174px}
@@ -151,3 +151,5 @@
 .gi-ho{color:var(--ink)}.gi-pl .gi-lz{top:-3px}
 @media(max-width:345px){.gi-db{top:-34px}}
 @media(orientation:landscape) and (max-height:500px){#giH>.gi-ov.map{top:54px}#giH>.gi-bg{top:0}#giH .gi-db{bottom:-42px}#giT small{font-size:13px}#s-giro .top{gap:3px}#giFb{padding:3px 7px;font-size:12px}#giSom,#giVb{width:32px}#giCa{width:74px;height:82px;margin-bottom:-6px}.gi-sy{max-width:calc(100% - 80px)}}
+
+@media(max-width:380px) and (orientation:portrait){#giFb{font-size:12px;padding:3px 7px}#s-giro #giT{font-size:16px}#s-giro .top{gap:2px}}

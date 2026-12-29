@@ -229,6 +229,97 @@ const PHOTOS = [
   ['semmelweis', 'Ignaz Semmelweis', 'Por volta de 1860', 'O médico húngaro que mandou lavar as mãos antes dos partos, quando ainda nem se falava em micróbio.'],
   ['eter', 'A sala do éter', 'Boston, 1846 ou 1847', 'Encenação de uma das primeiras cirurgias com éter, no Hospital Geral de Massachusetts.']
 ];
+// Pergunta que vale giro: a cada 2 giros perdidos, uma do tema da fase. [pergunta, certa, três erradas, por quê]. Escritas para este jogo; nenhuma vem do banco do quiz, que é fechado.
+const QUEST = [
+  [
+    ['Ritmo das compressões na parada cardíaca do adulto?', '100 a 120 por minuto', '40 a 60 por minuto', '70 a 80 por minuto', '150 a 180 por minuto', 'Rápido demais, o coração não tem tempo de encher entre uma compressão e outra.'],
+    ['Até onde afundar o tórax do adulto nas compressões?', '5 a 6 cm', '1 a 2 cm', '3 cm', '8 a 10 cm', 'Menos que isso empurra pouco sangue; mais que isso pode machucar.'],
+    ['Um socorrista, adulto em parada: compressões e ventilações?', '30 para 2', '15 para 2', '5 para 1', '10 para 1', '30 para 2 é a relação do adulto, com um ou dois socorristas.'],
+    ['Qual escala mede o nível de consciência?', 'Glasgow', 'Apgar', 'Braden', 'Morse', 'Glasgow soma abertura dos olhos, resposta verbal e resposta motora.'],
+    ['Menor soma possível na escala de Glasgow clássica?', '3', '0', '1', '5', 'Cada uma das três partes vale pelo menos 1 ponto.'],
+    ['Primeiro remédio na anafilaxia?', 'Adrenalina', 'Corticoide', 'Anti-histamínico', 'Dipirona', 'A adrenalina age em minutos. Os outros não a substituem.'],
+    ['Onde se aplica a adrenalina na anafilaxia?', 'Músculo da coxa', 'Músculo do glúteo', 'Embaixo da língua', 'Pele da barriga', 'O músculo da lateral da coxa absorve rápido.'],
+    ['Qual destes ritmos de parada recebe choque?', 'Fibrilação ventricular', 'Assistolia', 'Atividade sem pulso', 'Bloqueio total', 'O choque serve para a fibrilação e a taquicardia ventricular sem pulso.'],
+    ['Pupila muito pequena e respiração lenta: intoxicação por quê?', 'Opioide', 'Cocaína', 'Atropina', 'Anfetamina', 'Cocaína, atropina e anfetamina costumam dilatar as pupilas.'],
+    ['Antídoto da intoxicação por opioide?', 'Naloxona', 'Flumazenil', 'Atropina', 'Vitamina K', 'A naloxona ocupa o receptor do opioide e desfaz o efeito.'],
+    ['Antídoto da intoxicação por paracetamol?', 'Acetilcisteína', 'Naloxona', 'Flumazenil', 'Vitamina K', 'Ela repõe a glutationa, que protege o fígado.'],
+    ['Antídoto dos benzodiazepínicos?', 'Flumazenil', 'Naloxona', 'Acetilcisteína', 'Protamina', 'O flumazenil bloqueia o receptor em que eles agem.'],
+    ['Corte no braço sangrando muito. O que fazer primeiro?', 'Comprimir a ferida', 'Lavar com álcool', 'Dar água', 'Passar pomada', 'Pressão firme e direta é o primeiro passo para conter o sangue.'],
+    ['Queimou a mão agora. O que fazer primeiro?', 'Água corrente fresca', 'Gelo direto na pele', 'Pasta de dente', 'Manteiga', 'A água esfria a pele. Gelo e pastas podem piorar a lesão.'],
+    ['Queimadura com bolhas costuma ser de qual grau?', 'Segundo', 'Primeiro', 'Terceiro', 'Quarto', 'A de primeiro grau só deixa a pele vermelha e dolorida.'],
+    ['Aperto no peito que vai para o braço, com suor frio, sugere:', 'Infarto', 'Enxaqueca', 'Labirintite', 'Sinusite', 'É emergência: cada minuto conta para salvar músculo do coração.'],
+    ['Boca torta, braço fraco e fala enrolada sugerem:', 'AVC', 'Infarto', 'Labirintite', 'Crise de asma', 'Anote a hora em que começou: o tratamento depende dela.'],
+    ['Primeiro exame na suspeita de infarto?', 'Eletrocardiograma', 'Raio X do tórax', 'Endoscopia', 'Espirometria', 'A meta é fazer em até 10 minutos da chegada.'],
+    ['O que não se deve fazer durante uma convulsão?', 'Pôr algo na boca', 'Proteger a cabeça', 'Virar de lado', 'Marcar o tempo', 'Pode quebrar dentes e fechar a passagem de ar.'],
+    ['Compressão no abdome para desengasgar é a manobra de:', 'Heimlich', 'Valsalva', 'Epley', 'Leopold', 'No adulto, a AHA de 2025 manda começar com 5 pancadas nas costas.']
+  ],
+  [
+    ['Frequência respiratória normal do adulto em repouso?', '12 a 20 por minuto', '4 a 8 por minuto', '25 a 35 por minuto', '40 a 60 por minuto', 'De 40 a 60 é o esperado no recém-nascido.'],
+    ['Frequência cardíaca normal do adulto em repouso?', '60 a 100 por minuto', '20 a 40 por minuto', '110 a 140 por minuto', '150 a 180 por minuto', 'Abaixo é bradicardia; acima, taquicardia.'],
+    ['Qual escala avalia o risco de lesão por pressão?', 'Braden', 'Glasgow', 'Apgar', 'Morse', 'Quanto menor a soma na Braden, maior o risco.'],
+    ['Que nota o bebê recebe no 1º e no 5º minuto de vida?', 'Apgar', 'Braden', 'Glasgow', 'Morse', 'Vai de 0 a 10 e avalia cor, pulso, reflexo, tônus e respiração.'],
+    ['Qual escala avalia o risco de queda?', 'Morse', 'Braden', 'Apgar', 'Glasgow', 'A escala de Morse olha queda anterior, marcha e uso de soro, entre outros.'],
+    ['Ângulo da agulha na injeção intramuscular?', '90 graus', '15 graus', '30 graus', '5 graus', 'Reta, a agulha atravessa a gordura e chega ao músculo.'],
+    ['Ângulo da agulha na injeção intradérmica?', '5 a 15 graus', '45 graus', '60 graus', '90 graus', 'Quase deitada, ela fica na pele e forma uma pequena bolha.'],
+    ['Por qual via se aplica a BCG?', 'Intradérmica', 'Intramuscular', 'Oral', 'Intravenosa', 'Por isso ela costuma deixar aquela marquinha.'],
+    ['Medida simples que mais evita infecção no hospital?', 'Higienizar as mãos', 'Usar dois jalecos', 'Trocar os lençóis', 'Abrir as janelas', 'As mãos são o principal caminho dos micróbios entre pacientes.'],
+    ['Pela OMS, quanto dura a fricção das mãos com álcool?', '20 a 30 segundos', '5 segundos', '2 minutos', '5 minutos', 'Com água e sabão, o processo todo leva de 40 a 60 segundos.'],
+    ['Qual precaução se usa na tuberculose pulmonar?', 'Aerossóis', 'Contato', 'Gotículas', 'Nenhuma', 'O bacilo fica suspenso no ar em partículas muito pequenas.'],
+    ['Máscara de quem cuida de paciente com tuberculose pulmonar?', 'N95 ou PFF2', 'Cirúrgica', 'De tecido', 'Nenhuma', 'A cirúrgica fica com o paciente, para conter o que ele solta no ar.'],
+    ['No equipo comum (macrogotas), 1 mL tem quantas gotas?', '20', '5', '60', '100', 'No de microgotas são 60.'],
+    ['Decúbito dorsal é ficar deitado:', 'De costas', 'De bruços', 'Do lado direito', 'Do lado esquerdo', 'De bruços é o decúbito ventral.'],
+    ['Cabeceira a 45 graus, paciente quase sentado. Posição de:', 'Fowler', 'Trendelenburg', 'Sims', 'Litotomia', 'Ela ajuda a respirar melhor. Em Trendelenburg, a cabeça fica mais baixa.'],
+    ['Pele azulada por falta de oxigênio é:', 'Cianose', 'Icterícia', 'Eritema', 'Palidez', 'Do grego "kyanos", azul-escuro.'],
+    ['Pele e olhos amarelados são sinal de:', 'Icterícia', 'Cianose', 'Eritema', 'Petéquia', 'É o acúmulo de bilirrubina.'],
+    ['Falta de ar, no termo técnico, é:', 'Dispneia', 'Disfagia', 'Disúria', 'Dislalia', 'Disfagia é dificuldade para engolir.'],
+    ['Dor para urinar, no termo técnico, é:', 'Disúria', 'Poliúria', 'Anúria', 'Dispneia', 'Poliúria é urinar muito; anúria é quase não urinar.'],
+    ['Menos de 400 mL de urina por dia no adulto é:', 'Oligúria', 'Poliúria', 'Disúria', 'Hematúria', 'Pode ser sinal de desidratação ou de rim sofrendo.']
+  ],
+  [
+    ['Quem descobriu a penicilina, em 1928?', 'Alexander Fleming', 'Louis Pasteur', 'Robert Koch', 'Joseph Lister', 'Um fungo contaminou uma placa e matou as bactérias em volta.'],
+    ['Quem descobriu os raios X, em 1895?', 'Wilhelm Röntgen', 'Marie Curie', 'Thomas Edison', 'Niels Bohr', 'Rendeu a ele o primeiro Nobel de Física, em 1901.'],
+    ['Quem testou a vacina contra a varíola em 1796?', 'Edward Jenner', 'Louis Pasteur', 'Jonas Salk', 'Albert Sabin', 'Ele usou a varíola das vacas, bem mais leve.'],
+    ['Quem é considerada a fundadora da enfermagem moderna?', 'Florence Nightingale', 'Clara Barton', 'Anna Nery', 'Marie Curie', 'Ela organizou hospitais e usou estatística para provar o resultado.'],
+    ['Quem mandou lavar as mãos antes dos partos, em 1847?', 'Ignaz Semmelweis', 'Joseph Lister', 'Robert Koch', 'William Harvey', 'As mortes das mães caíram muito, mas poucos colegas acreditaram.'],
+    ['Quem descreveu a circulação do sangue, em 1628?', 'William Harvey', 'Galeno', 'Hipócrates', 'Vesalius', 'Ele mostrou que o coração bombeia o sangue em circuito fechado.'],
+    ['Quem identificou o bacilo da tuberculose, em 1882?', 'Robert Koch', 'Louis Pasteur', 'Alexander Fleming', 'Edward Jenner', 'Por isso ele também é chamado de bacilo de Koch.'],
+    ['Quem inventou o estetoscópio, em 1816?', 'René Laennec', 'William Harvey', 'Louis Pasteur', 'Willem Einthoven', 'O primeiro era só um rolo de papel.'],
+    ['Quem é chamado de pai da medicina?', 'Hipócrates', 'Galeno', 'Avicena', 'Aristóteles', 'O juramento dos médicos leva o nome dele.'],
+    ['Quem publicou o grande livro de anatomia de 1543?', 'Andreas Vesalius', 'Galeno', 'Leonardo da Vinci', 'William Harvey', 'O livro corrigiu muitos erros que vinham desde Galeno.'],
+    ['Quem descobriu os grupos sanguíneos A, B e O?', 'Karl Landsteiner', 'Robert Koch', 'William Harvey', 'Paul Ehrlich', 'A descoberta tornou a transfusão muito mais segura.'],
+    ['Quem fez o 1º transplante de coração entre humanos, em 1967?', 'Christiaan Barnard', 'Michael DeBakey', 'Joseph Murray', 'Euryclides Zerbini', 'Foi na Cidade do Cabo. Zerbini fez o primeiro do Brasil em 1968.'],
+    ['Quem descreveu a doença do Trypanosoma cruzi, em 1909?', 'Carlos Chagas', 'Oswaldo Cruz', 'Vital Brazil', 'Adolfo Lutz', 'Ele achou o parasita, o inseto que transmite e a doença.'],
+    ['Quem comandou o combate à febre amarela no Rio, em 1903?', 'Oswaldo Cruz', 'Carlos Chagas', 'Vital Brazil', 'Adolfo Lutz', 'A campanha caçava o mosquito dentro das casas.'],
+    ['Quem criou a vacina em gotas contra a pólio?', 'Albert Sabin', 'Jonas Salk', 'Edward Jenner', 'Louis Pasteur', 'A de Salk veio antes e era injetável.'],
+    ['Quem levou o antisséptico para a cirurgia, nos anos 1860?', 'Joseph Lister', 'Ignaz Semmelweis', 'Robert Koch', 'William Morton', 'Lister usava ácido carbólico (fenol) nas feridas e nos instrumentos.'],
+    ['Quem isolou a insulina, em 1921?', 'Banting e Best', 'Watson e Crick', 'Pasteur e Koch', 'Salk e Sabin', 'No ano seguinte, um menino de 14 anos recebeu a primeira aplicação.'],
+    ['Que anestésico Morton mostrou ao público em 1846?', 'Éter', 'Clorofórmio', 'Propofol', 'Lidocaína', 'Foi em Boston, numa sala que hoje se chama Domo do Éter.'],
+    ['Quem descreveu a dupla hélice do DNA, em 1953?', 'Watson e Crick', 'Banting e Best', 'Pasteur e Koch', 'Salk e Sabin', 'Uma imagem de raios X do grupo de Rosalind Franklin foi decisiva.'],
+    ['Quem criou o soro contra picada de cobra no Brasil?', 'Vital Brazil', 'Oswaldo Cruz', 'Carlos Chagas', 'Emílio Ribas', 'Ele mostrou que cada tipo de cobra pede um soro próprio.']
+  ],
+  [
+    ['Qual célula leva o oxigênio pelo sangue?', 'Hemácia', 'Plaqueta', 'Neutrófilo', 'Linfócito', 'Quem segura o oxigênio dentro dela é a hemoglobina.'],
+    ['Quem forma o primeiro tampão quando você se corta?', 'Plaqueta', 'Hemácia', 'Linfócito', 'Monócito', 'Elas grudam no vaso ferido e umas nas outras.'],
+    ['Quem pode doar hemácias para todos os tipos?', 'O negativo', 'AB positivo', 'A positivo', 'B negativo', 'A hemácia dele não tem os antígenos A, B nem Rh D.'],
+    ['Quem pode receber hemácias de todos os tipos?', 'AB positivo', 'O negativo', 'O positivo', 'A negativo', 'O plasma dele não tem anticorpos contra A nem B.'],
+    ['Leucócito mais comum no sangue do adulto?', 'Neutrófilo', 'Basófilo', 'Eosinófilo', 'Monócito', 'Ele costuma subir nas infecções por bactérias.'],
+    ['Qual leucócito costuma subir com vermes e alergia?', 'Eosinófilo', 'Neutrófilo', 'Monócito', 'Linfócito B', 'O nome vem da eosina, o corante rosa que ele puxa.'],
+    ['No Gram, as bactérias Gram-positivas ficam:', 'Roxas', 'Rosa', 'Verdes', 'Amarelas', 'A parede grossa segura o corante violeta. As negativas ficam rosa.'],
+    ['Qual exame mostra a média da glicose em 3 meses?', 'Hemoglobina glicada', 'Glicemia de jejum', 'Insulina', 'Frutosamina', 'O açúcar gruda na hemácia, que vive cerca de 120 dias.'],
+    ['Qual exame de sangue aponta lesão no coração?', 'Troponina', 'Amilase', 'Creatinina', 'Bilirrubina', 'Ela vaza do músculo do coração quando ele sofre.'],
+    ['Qual enzima sobe na pancreatite aguda?', 'Lipase', 'Troponina', 'Fosfatase ácida', 'Pepsina', 'Mais de 3 vezes o limite normal reforça o diagnóstico.'],
+    ['Qual exame de sangue ajuda a avaliar os rins?', 'Creatinina', 'Troponina', 'Lipase', 'Ferritina', 'Ela vem dos músculos e sai pela urina. Rim ruim, ela sobe.'],
+    ['Qual exame mostra o estoque de ferro?', 'Ferritina', 'Creatinina', 'Albumina', 'Ureia', 'Atenção: ela também sobe em inflamações.'],
+    ['Falta de qual vitamina deixa as hemácias grandes?', 'B12', 'C', 'D', 'K', 'A falta de folato (B9) faz o mesmo.'],
+    ['Qual vitamina o fígado usa para a coagulação?', 'K', 'A', 'C', 'E', 'A varfarina age justamente bloqueando a vitamina K.'],
+    ['Qual hormônio baixa a glicose do sangue?', 'Insulina', 'Glucagon', 'Cortisol', 'Adrenalina', 'Os outros três fazem a glicose subir.'],
+    ['Qual é o pH normal do sangue arterial?', '7,35 a 7,45', '6,8 a 7,0', '7,0 a 7,2', '7,6 a 7,8', 'Abaixo é acidemia; acima, alcalemia.'],
+    ['Potássio normal no sangue, em mEq/L?', '3,5 a 5,0', '1,0 a 2,0', '7,0 a 9,0', '135 a 145', 'Muito alto ou muito baixo, pode dar arritmia.'],
+    ['Sódio normal no sangue, em mEq/L?', '135 a 145', '3,5 a 5,0', '90 a 100', '170 a 180', 'É o principal íon fora das células.'],
+    ['Quantos cromossomos tem uma célula comum do corpo?', '46', '23', '44', '48', 'São 23 pares. Óvulo e espermatozoide têm só 23.'],
+    ['Qual organela produz a maior parte do ATP?', 'Mitocôndria', 'Ribossomo', 'Lisossomo', 'Núcleo', 'Ela tem DNA próprio, herdado da mãe.']
+  ]
+];
 // Pergunta que dobra: uma para cada curiosidade, na mesma ordem de facts. [pergunta, certa, errada]. A resposta está no texto da curiosidade.
 const ASK = [
   [
@@ -321,7 +412,7 @@ const nest = (s, x, y, w, h) => s.replace('<svg ', `<svg x="${x}" y="${y}" width
 const stage = (i, a, b) => { const [c1, c2, c3] = THEMES[i].bg, t = tree(['green', 'teal', 'gold', 'pink'][i]); return `<svg class="gi-dio" viewBox="0 0 260 226" aria-hidden="true"><defs><linearGradient id="gd${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><path d="M8 160V178A122 42 0 0 0 252 178V160Z" fill="${c3}" ${LN}/><path d="M8 160V168A122 42 0 0 0 252 168V160Z" fill="${c2}" stroke="${O}" stroke-width="2"/><ellipse cx="130" cy="160" rx="122" ry="42" fill="url(#gd${i})" ${LN}/><ellipse cx="130" cy="157" rx="104" ry="32" fill="none" stroke="#fff" stroke-width="2.600" opacity=".4" stroke-dasharray="3 9" stroke-linecap="round"/>${nest(t, 14, 84, 48, 61)}${nest(t, 204, 74, 42, 53)}${nest(BUILDS[i], 50, 4, 168, 156)}${nest(a, 26, 140, 44, 46)}${nest(b, 196, 134, 44, 46)}</svg>`; };
 const DEFS = defs();
 const svg = (inner, box = '0 0 100 100', at = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" ${at}>${DEFS}${inner}</svg>`;
-return { THEMES, ASK, STICKERS, PHOTOS, PATIENTS, patient, HOSP, hospital, BUILDS, stage, WILD, DEFS, WAS, REST, geo, behind, face, boneca, costas, fit, HAT, WEAR, svg };
+return { THEMES, ASK, QUEST, STICKERS, PHOTOS, PATIENTS, patient, HOSP, hospital, BUILDS, stage, WILD, DEFS, WAS, REST, geo, behind, face, boneca, costas, fit, HAT, WEAR, svg };
 })();
 // Conta do dono do app (só o resumo do código dela): vem com as figurinhas, fotos, ajudas e roupas da Boneca. Não abre fases.
 { const sum = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of t) { a = Math.imul(a ^ c.charCodeAt(0), 2654435761); b = Math.imul(b ^ c.charCodeAt(0), 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return 4294967296 * (2097151 & b) + (a >>> 0); }; GIRO_DADOS.owner = u => !!u && sum(String(u.id)) === 6127659579987551; }

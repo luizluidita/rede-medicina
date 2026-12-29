@@ -52,19 +52,20 @@ function startAsk(k, m) {
 
 // ---------- Prova e treino ----------
 const live = () => R && !R.done, prova = () => R.mode === 'prova', q = () => R.questions[at - 1], ans = x => R.answers[x.n];
+const here = () => !$('#s-revalida').hidden, rev = () => /\/q$/.test(location.hash); // rev: revendo uma questão (#revalida/12/q), para o Voltar do celular cair no resultado
 const count = () => Object.keys(R.answers).length;
 async function open(id) {
   const n = ++req; stop(); R = null; top('Provas do Revalida'); $('#rvC').innerHTML = skel('row', 5);
   try {
     const d = await api('GET', '/reval/' + id); if (n !== req) return; d.end = Date.now() + (d.left || 0); R = d;
-    if (R.done) return result();
+    if (R.done) return rev() ? go('revalida/' + id, true) : result();
     const i = R.questions.findIndex(x => ans(x) === undefined); at = i < 0 ? R.questions.length : i + 1; draw();
     if (prova()) { tick = setInterval(time, 1000); time(); }
   } catch (e) { if (n === req) $('#rvC').innerHTML = errH(e); }
 }
 function time() {
   const l = R.end - Date.now(), e = $('#rvTm'); if (e) { e.textContent = clock(l); e.classList.toggle('low', l < 600000); }
-  if (l <= 0) { clearInterval(tick); act(async () => { try { await finish(true); } catch (x) { setTimeout(() => { if (live()) time(); }, 5000); throw x; } }); }
+  if (l <= 0) { clearInterval(tick); act(async () => { try { await finish(true); } catch (x) { if (!here()) return; tick = setTimeout(() => { if (live()) time(); }, 5000); throw x; } }); }
 }
 const optH = (x, i) => {
   const a = ans(x), show = 'right' in x, ok = show && x.right === i, no = show && a === i && x.right !== null && !ok;
@@ -72,7 +73,7 @@ const optH = (x, i) => {
 };
 const word = x => (!('right' in x) ? '' : x.right === null ? 'Questão anulada pelo Inep. Não conta no resultado.' : ans(x) === undefined ? 'Você deixou em branco.' : ans(x) === x.right ? 'Você acertou.' : `A certa é a ${L[x.right]}.`);
 function draw(keep) {
-  const x = q(), t = R.questions.length, last = at === t, y = scrollY;
+  const x = q(), t = R.questions.length, last = at === t, y = scrollY, zoom = keep ? [...document.querySelectorAll('#rvC .rv-im')].map(e => e.classList.contains('big') && [e.scrollLeft]) : [];
   top(R.done ? 'Correção' : esc(R.title), live() && prova() ? '<span class="rv-tm" id="rvTm" role="timer" aria-label="Tempo restante"></span>' : '');
   if (live() && prova()) $('#rvTm').textContent = clock(R.end - Date.now());
   $('#rvC').innerHTML = `<div class="rv-q"><div class="rv-b"><b>Questão ${at} de ${t}</b><button class="btn gh sm" data-rv="map">${ic('grid', 16)}Ver todas</button></div>
@@ -81,6 +82,7 @@ function draw(keep) {
     <div class="rv-os">${x.options.map((_, i) => optH(x, i)).join('')}</div>${word(x) ? `<p class="rv-w">${word(x)}</p>` : ''}${talkB(x)}
     <div class="rv-2"><button class="btn gh" data-rv="to" data-n="${at - 1}" ${at === 1 ? 'disabled' : ''}>Anterior</button>${last ? (R.done ? '<button class="btn" data-rv="res">Ver o resultado</button>' : '<button class="btn" data-rv="end">Terminar</button>') : `<button class="btn" data-rv="to" data-n="${at + 1}">Próxima</button>`}</div>
     ${src(R.source, R.url)}</div>`;
+  document.querySelectorAll('#rvC .rv-im').forEach((e, i) => { if (zoom[i]) { e.classList.add('big'); e.scrollLeft = zoom[i][0]; } }); // responder não desfaz a figura ampliada
   scrollTo(0, keep ? y : 0);
 }
 async function pick(i) {
@@ -91,7 +93,7 @@ async function pick(i) {
     try {
       for (let o = i; ;) {
         x.next = undefined; const d = await api('POST', `/reval/${r.id}/answer`, { n: x.n, opt: o });
-        if (d.done) { if (R === r) open(r.id); return true; }
+        if (d.done) { if (R === r) { close(); open(r.id); } return true; }
         old = d.opt; if (x.next !== undefined && x.next !== d.opt) { o = x.next; continue; }
         r.answers[x.n] = d.opt; if ('right' in d) { x.right = d.right; if ('talk' in d) x.talk = d.talk; } return true;
       }
@@ -142,24 +144,34 @@ async function finish(up) {
     const l = await Promise.race([Promise.all(r.jobs), new Promise(ok => setTimeout(ok, up ? 3000 : 10000))]); if (R !== r) return;
     if (!up && !l) throw new Error('Sua última resposta ainda está sendo salva. Tente entregar de novo.'); if (!up && l.includes(false)) throw new Error('Sua última resposta não foi salva. Marque de novo antes de entregar.');
   }
-  const d = await api('POST', `/reval/${r.id}/finish`); if (R !== r) return; close(); clearInterval(tick); R = d; H = null; result();
+  const d = await api('POST', `/reval/${r.id}/finish`); if (R !== r) return; if (!here()) { R = H = null; return; } close(); clearInterval(tick); R = d; H = null; result();
+}
+// A nota do Inep nem sempre é o número de acertos. 2025/2: anulada vale ponto para todos (edital 86/2025, 15.2.8).
+// 2026/2: nota calculada por modelo estatístico, sem as anuladas e sem estas quatro (edital 76/2026, 13.6 e 16.2; gabarito definitivo).
+const SUM = '2025-2', SCALE = { '2026-2': 'questões 12, 33, 67 e 80' };
+function cutH(nul) {
+  if (R.cut == null) return '';
+  const c = String(+R.cut).replace('.', ','), t = R.questions.length;
+  if (SCALE[R.exam]) return `<p>Nota de corte desta edição: ${c} pontos. O Inep calculou essa nota por um modelo estatístico, então ela não é o número de acertos.</p><p class="mut">O Inep também tirou do cálculo as ${SCALE[R.exam]}. Aqui elas contam.</p>`;
+  if (R.exam === SUM && nul) return `<p>Na conta do Inep: <b>${R.hits + nul} de ${t} pontos</b>, porque nesta edição cada anulada valeu 1 ponto para todos. Nota de corte: ${c}.</p>`;
+  return `<p>Nota de corte desta edição: ${c} de ${t} pontos.</p>`;
 }
 function result() {
   const nul = R.questions.filter(x => x.right === null).length, by = c => R.questions.filter(x => cls(x) === c).length; at = 1;
   top('Resultado');
   $('#rvC').innerHTML = `<div class="rv-h"><div class="rv-c rv-r"><small>${esc(R.title)} · ${prova() ? 'prova' : 'treino'}</small><h3>${R.hits} de ${R.valid}</h3><b>${R.valid ? Math.round(100 * R.hits / R.valid) : 0}% de acerto</b>
-      <p class="mut">${n1(by('no'), 'errada', 'erradas')}, ${by('')} em branco${nul ? `, ${n1(nul, 'anulada', 'anuladas')} pelo Inep` : ''}${prova() && R.took ? `. Tempo: ${hm(R.took)}` : ''}.</p>${R.cut != null ? `<p>Nota de corte desta edição: ${String(+R.cut).replace('.', ',')} de ${R.questions.length} pontos.</p>` : ''}</div>
+      <p class="mut">${n1(by('no'), 'errada', 'erradas')}, ${by('')} em branco${nul ? `, ${n1(nul, 'anulada', 'anuladas')} pelo Inep` : ''}${prova() && R.took ? `. Tempo: ${hm(R.took)}` : ''}.</p>${cutH(nul)}</div>
     <h3>Toque numa questão para rever</h3>${mapH()}<button class="btn gh w" data-rv="home">Voltar às provas</button></div>`;
   $('#rvLive').textContent = `Resultado: ${R.hits} de ${R.valid}`; scrollTo(0, 0);
 }
 
-function show(arg) { if (/^\d+$/.test(arg || '')) open(+arg); else { R = null; home(); } }
+function show(arg) { if (R && R.done && R.id === +arg) { if (rev()) draw(); else result(); } else if (/^\d+$/.test(arg || '')) open(+arg); else { R = null; home(); } }
 function stop() { clearInterval(tick); }
 function reset() { stop(); req++; tkReq++; drafts.clear(); H = R = null; ['#rvE', '#rvC', '#rvTop', '#rvLive'].forEach(x => { $(x).innerHTML = ''; }); }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-rv]'); if (!b) return; const d = b.dataset;
   switch (d.rv) {
-  case 'back': if (R && R.done && $('#rvC .rv-q')) result(); else back('quizzes'); break;
+  case 'back': if (R && R.done && $('#rvC .rv-q')) back('revalida/' + R.id); else back('quizzes'); break;
   case 'home': go('revalida', true); break;
   case 'close': close(); break;
   case 'buy': act(buy, b); break;
@@ -167,12 +179,12 @@ document.addEventListener('click', e => {
   case 'go': act(() => start(d.k, d.m), b); break;
   case 'see': go('revalida/' + d.id); break;
   case 'opt': pick(+d.i); break;
-  case 'to': close(); at = Math.min(R.questions.length, Math.max(1, +d.n)); draw(); break;
+  case 'to': close(); if (!R) break; at = Math.min(R.questions.length, Math.max(1, +d.n)); if (R.done && !rev()) go(`revalida/${R.id}/q`); else draw(); break;
   case 'map': sheet(`<h3>Questões</h3><p class="mut">${R.done ? '' : `${count()} de ${R.questions.length} respondidas`}</p>${mapH()}${R.done ? '' : `<button class="btn w" data-rv="end">${prova() ? 'Entregar a prova' : 'Terminar o treino'}</button>`}`); break;
   case 'img': b.classList.toggle('big'); break;
   case 'end': endAsk(); break;
   case 'fin': act(() => finish(), b); break;
-  case 'res': result(); break;
+  case 'res': back('revalida/' + R.id); break;
   case 'talk': talk(); break;
   case 'tkDel': sheet(`<h3 data-tkc>Apagar comentário?</h3><p class="mut">Ele some para todo mundo.</p><button class="btn w" data-rv="tkDelOk" data-id="${d.id}">Apagar</button><button class="btn gh w" data-rv="talk">Cancelar</button>`); break;
   case 'tkDelOk': act(async () => { const r = R, x = q(); await api('DELETE', '/reval/talk/' + d.id); x.talk--; tkPaint(r, x); if (R === r && q() === x && $('.shw:not(.out) [data-tkc]')) await talk(); }, b); break;

@@ -151,7 +151,8 @@ const found = t => Object.keys(S.seen).filter(k => t == null || k.startsWith(t +
 const own = (n, list = S.fig) => list.includes(n);
 
 // ---------- Desenhos ----------
-document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${DATA.DEFS}${THEMES.map((t, i) => t.art.map((a, o) => `<symbol id="gip${i}${o}" viewBox="-6 -10 112 118">${a}</symbol>`).join('')).join('')}<symbol id="gipw" viewBox="0 0 100 100">${DATA.WILD}</symbol></svg>`);
+// No começo da página: os degradês daqui valem mesmo que outra tela, escondida, repita os ids
+document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${DATA.DEFS}${THEMES.map((t, i) => t.art.map((a, o) => `<symbol id="gip${i}${o}" viewBox="-6 -10 112 118">${a}</symbol>`).join('')).join('')}<symbol id="gipw" viewBox="0 0 100 100">${DATA.WILD}</symbol></svg>`);
 const pic = (t, o) => `<svg viewBox="0 0 112 118" aria-hidden="true"><use href="#gip${o === WILD ? 'w' : '' + t + o}"/></svg>`;
 const figS = f => `<svg class="gi-fig" viewBox="-14 -24 228 228" aria-hidden="true">${f.art}</svg>`;
 const figH = f => `<span class="gi-st" role="img" aria-label="Figurinha: ${esc(f.name)}">${figS(f)}<b>${esc(f.name)}</b></span>`;

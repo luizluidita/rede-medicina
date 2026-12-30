@@ -163,6 +163,8 @@ const FASES = [
 ];
 // Duração exata de cada volta da música (gerada por arte/ronda/musica.py) e onde começa cada som em ronda-sons.mp3
 const VOLTA = { musica0: 48.81356009, musica1: 55.38462585, brava: 12 }, SONS = { come0: [.2, .16], come1: [.48, .16], seringa: [.76, 1.339], virus: [2.219, .96], morre: [3.3, 2.426], vence: [5.846, 2.299], certo: [8.265, 2.004], erro: [10.389, 1.391], toque: [11.9, .179], pronto: [12.199, 1.36] };
-return { FASES, VOLTA, SONS };
+// Prêmios para a cabeça da Catarina, na ordem de ronda-premios.webp: 1 por fase, a coroa de quem vence as seis e 3 por fases sem perder vida (n = quantas)
+const PREMIOS = [...['Antenas do coração', 'Máscara de mergulho', 'Chapéu de chef', 'Capelo de formatura', 'Chapéu de pirata', 'Gorro de dormir'].map((t, i) => ({ t, como: `Vença a fase ${i + 1}` })), { t: 'Coroa Vital', como: 'Vença as 6 fases', d: 'Ela deixa um rastro de brilho no labirinto' }, ...[['Orelhas de gatinha', 1], ['Orelhas de coelha', 3], ['Touquinha de panda', 5]].map(([t, n]) => ({ t, n, como: `Vença ${n} ${n > 1 ? 'fases' : 'fase'} sem perder vida` }))];
+return { FASES, VOLTA, SONS, PREMIOS };
 })();
 if (typeof module !== 'undefined') module.exports = RONDA_DADOS;

@@ -27,23 +27,25 @@ return { W, H, TUN, DIRS, INI, PORTA, SEEDS, seeded, shuffle, wrap, maze, livre 
 if (typeof module !== 'undefined') module.exports = RONDA;
 
 if (typeof window !== 'undefined') window.M_RONDA = K => {
-const { $, esc, ic } = K, { W, H, TUN, DIRS, INI, PORTA, SEEDS, seeded, shuffle, wrap, maze, livre } = RONDA, { FASES, VOLTA, SONS } = RONDA_DADOS, NF = FASES.length;
+const { $, esc, ic } = K, { W, H, TUN, DIRS, INI, PORTA, SEEDS, seeded, shuffle, wrap, maze, livre } = RONDA, { FASES, VOLTA, SONS, PREMIOS } = RONDA_DADOS, NF = FASES.length;
 const num = n => n.toLocaleString('pt-BR'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches, arq = K.arq || (f => f), LET = ['A', 'B', 'C'];
 
 // ---------- Guardado no aparelho ----------
 let S = null, dono = null;
 const key = () => 'm_ronda_' + (K.me() ? K.me().id : 0);
-function load() { const k = key(); if (S && dono === k) return; let d = null; try { d = JSON.parse(localStorage.getItem(k)); } catch { /* sem armazenamento */ } dono = k; S = { rec: d && +d.rec || 0, far: Math.min(NF, Math.max(0, d && Math.floor(+d.far) || 0)), jogo: d && d.jogo || null, q: d && d.q || {}, e: d && d.e || {}, l: d && d.l || {} }; if (K.todas) S.far = NF; sel = Math.min(S.far, NF - 1); if (S.far >= NF) sel = 0; }
+function load() { const k = key(); if (S && dono === k) return; let d = null; try { d = JSON.parse(localStorage.getItem(k)); } catch { /* sem armazenamento */ } dono = k; S = { rec: d && +d.rec || 0, far: Math.min(NF, Math.max(0, d && Math.floor(+d.far) || 0)), jogo: d && d.jogo || null, q: d && d.q || {}, e: d && d.e || {}, l: d && d.l || {}, w: d && Array.isArray(d.w) ? d.w : FASES.map((_, i) => i).filter(i => d && i < +d.far), z: d && +d.z || 0, u: d && Number.isInteger(d.u) ? d.u : -1 }; if (K.todas) S.far = NF; sel = Math.min(S.far, NF - 1); if (S.far >= NF) sel = 0; }
+// Prêmios: w = fases já vencidas, z = fases vencidas sem perder vida, u = o que ela está usando (-1 = nada)
+const tem = i => (i < NF ? S.w.includes(i) : i === NF ? S.w.length >= NF : S.z >= PREMIOS[i].n), meus = () => PREMIOS.map((_, i) => i).filter(tem), uso = () => (S && S.u >= 0 && S.u < PREMIOS.length && tem(S.u) ? S.u : -1);
 const save = () => { try { localStorage.setItem(dono, JSON.stringify(S)); } catch { /* sem armazenamento */ } };
 
 // A partida em andamento também fica guardada: se o celular fechar o app, ela volta em pausa
 function guarda() {
   if (!S || !G.f || G.dono !== dono || G.st === 'home') return; const venceu = G.ganhou; recorde();
-  S.jogo = G.st === 'over' || (G.vidas < 1 && !G.chance) ? null : { n: G.nivel + (venceu ? 1 : 0), p: G.pts, v: G.vidas, ...(venceu ? {} : { f: [...G.food], c: [...G.vac], s: G.salvou ? 1 : 0 }) }; save();
+  S.jogo = G.st === 'over' || (G.vidas < 1 && !G.chance) ? null : { n: G.nivel + (venceu ? 1 : 0), p: G.pts, v: G.vidas, ...(venceu ? {} : { f: [...G.food], c: [...G.vac], s: G.salvou ? 1 : 0, m: G.limpa ? 0 : 1 }) }; save();
 }
 function retoma() {
   const j = S.jogo, int = (x, a, b) => Number.isInteger(x) && x >= a && x <= b; S.jogo = null; if (!j || !int(j.n, 0, 999) || !int(j.p, 0, 1e8) || !int(j.v, 0, 3)) return false;
-  novo(j.n % NF, j.n); G.pts = j.p; G.vidas = j.v; G.salvou = !!j.s;
+  novo(j.n % NF, j.n); G.pts = j.p; G.vidas = j.v; G.salvou = !!j.s; G.limpa = !j.m;
   if (Array.isArray(j.f) && Array.isArray(j.c)) { const f = j.f.filter(x => G.food.has(x)), c = j.c.filter(x => G.vac.has(x)); if (f.length) { G.food = new Set(f); G.vac = new Set(c); cena(); } }
   hud(); if (G.vidas) pausa(); else acabou(); return true;
 }
@@ -80,11 +82,11 @@ const near = (a, b) => { const [x, y] = pos(a), [u, v] = pos(b); let d = Math.ab
 const folga = () => Math.max(0, 1 - G.nivel / 5); // 1 na primeira fase, 0 da sexta em diante
 const quantos = () => Math.min(4, 2 + Math.floor(G.nivel / 2)); // vilões na fase: 2, 2, 3, 3 e depois 4
 const vacina = () => Math.max(4.5, 7 + 4 * folga() - Math.max(0, G.nivel - 5) * .35); // segundos brava: 11 na primeira, 7 na sexta
-const volta = () => 5 + 3 * folga() - (G.nivel > 5 ? 1 : 0); // segundos até o vilão pego voltar: 8 na primeira, 5 na sexta
+const volta = () => 6 + 4 * folga() - (G.nivel > 5 ? 1 : 0), AVISO = 1.2; // segundos fora, contados depois que ela se acalma: 10 na primeira, 6 na sexta. AVISO = tempo em que ele cresce na porta antes de sair
 const ritmo = () => Math.min(.95, .7 + G.nivel * .026 - .14 * folga()); // velocidade do vilão perto da dela
 const speed = () => 5.6 + Math.min(1.2, G.nivel * .1);
 function fase(n) {
-  G.nivel = n; G.f = FASES[n % NF]; L = maze(SEEDS[n % NF]); G.salvou = G.ganhou = G.chance = false; G.livre = 0; G.seq = 0;
+  G.nivel = n; G.f = FASES[n % NF]; L = maze(SEEDS[n % NF]); G.salvou = G.ganhou = G.chance = false; G.limpa = true; G.novos = []; G.livre = 0; G.seq = 0;
   G.vac = new Set([[0, 0], [12, 0], [0, 20], [12, 20]].map(([x, y]) => y * W + x));
   G.food = new Set([...L.open].filter(f => !G.vac.has(f) && f !== INI[1] * W + INI[0] && f !== TUN * W + 13)); G.total = G.food.size;
   lugar(); cena(); hud(); musica();
@@ -113,7 +115,7 @@ function step(dt) {
   move(p, s * dt, demo ? () => passeia(p) : chega);
   for (const v of G.v) {
     if (G.st !== 'play' && !demo) return;
-    if (v.fora > 0) { v.fora -= dt; if (v.fora <= .5 && v.fora + dt > .5 && Math.hypot(p.x - PORTA[0], p.y - PORTA[1]) < 3 && v.mais < 2) { v.fora += .3; v.mais += .3; } if (v.fora <= 0) { v.x = PORTA[0]; v.y = PORTA[1]; v.dx = v.dy = v.t = v.fora = 0; v.medo = false; } continue; }
+    if (v.fora > 0) { if (G.livre > 0 && v.fora < volta() - 1) continue; /* com ela brava, ninguém volta */ v.fora -= dt; if (v.fora <= AVISO && v.fora + dt > AVISO && Math.hypot(p.x - PORTA[0], p.y - PORTA[1]) < 3 && v.mais < 2) { v.fora += .3; v.mais += .3; } if (v.fora <= 0) { v.x = PORTA[0]; v.y = PORTA[1]; v.dx = v.dy = v.t = v.fora = 0; v.medo = false; } continue; }
     if (v.solta > clock) continue; if (!v.dx && !v.dy) pensa(v);
     move(v, s * dt * (demo ? [.9, .82, .74, .66][v.i] : v.medo ? .5 : v.y === TUN && (v.x < 1 || v.x > 11) ? .5 : ritmo()), () => pensa(v));
     if (!demo && near(v, p) < .72) { if (v.medo) pegaVilao(v); else return perde(); }
@@ -130,7 +132,7 @@ function chega() {
   }
   if (G.quer && open(p.x + G.quer[0], p.y + G.quer[1])) [p.dx, p.dy] = G.quer; else if (!open(p.x + p.dx, p.y + p.dy)) p.dx = p.dy = 0;
   if (!G.food.size) {
-    G.st = 'win'; G.ganhou = true; G.ate = clock + 2; p.dx = p.dy = p.t = 0; G.livre = 0; if (G.nivel + 1 > S.far) S.far = Math.min(NF, G.nivel + 1); recorde(); save();
+    G.st = 'win'; G.ganhou = true; G.ate = clock + 2; p.dx = p.dy = p.t = 0; G.livre = 0; if (G.nivel + 1 > S.far) S.far = Math.min(NF, G.nivel + 1); const tinha = meus(); if (!S.w.includes(G.nivel % NF)) S.w.push(G.nivel % NF); if (G.limpa) S.z++; G.novos = meus().filter(i => !tinha.includes(i)); recorde(); save();
     som('vence'); vib([40, 40, 40, 40, 120]); diz(`${G.f.nome}: fase vencida!`); musica();['#ff4f9a', '#ffd23e', '#4fb0ff', '#5affd6', '#ffffff'].forEach(c => faisca(p.x, p.y, c, 14, 1.6));
   }
 }
@@ -144,7 +146,7 @@ function pensa(v) {
   if (m) [v.dx, v.dy] = m; else { v.dx = -v.dx; v.dy = -v.dy; }
 }
 function pegaVilao(v) { G.seq++; const n = 200 * G.seq, [x, y] = pos(v); G.pts += n; v.de = [x, y]; v.fora = volta(); v.mais = 0; v.medo = false; v.dx = v.dy = v.t = 0; faisca(x, y, '#ffffff', 10); faisca(x, y, '#7cc4ff', 10); pop('+' + n, x, y); som('virus'); vib(40); hud(); }
-function perde() { G.st = 'dead'; G.ate = clock + 1.7; G.vidas--; G.livre = 0; G.v.forEach(v => { v.medo = false; }); som('morre'); vib([80, 50, 140]); hud(); musica(); }
+function perde() { G.st = 'dead'; G.ate = clock + 1.7; G.vidas--; G.limpa = false; G.livre = 0; G.v.forEach(v => { v.medo = false; }); som('morre'); vib([80, 50, 140]); hud(); musica(); }
 function pronto(s, novaFase) { fecha(); G.st = 'ready'; G.ate = clock + s; if (novaFase) mostra(); som('pronto', .6); musica(); }
 function depois() { if (G.vidas > 0) { lugar(); return pronto(1.2); } if (G.salvou) return fim(); G.salvou = true; acabou(); }
 
@@ -156,7 +158,17 @@ function sorteia() {
 }
 // Ao vencer: uma informação nova do tema para estudar. Só repete depois de mostrar todas.
 function estudo() { const i = G.nivel % NF, e = G.f.e, u = (S.l[i] ||= []).filter(k => e[k]); let l = e.map((_, k) => k).filter(k => !u.includes(k)); if (!l.length) { l = e.map((_, k) => k).filter(k => k !== u[u.length - 1]); u.length = 0; } const k = l[Math.floor(Math.random() * l.length)]; u.push(k); S.l[i] = u; save(); return e[k]; }
+// Prêmio novo: um cartão para cada, antes do que estudar
+function ganhou(i) {
+  G.st = 'card'; musica(); const q = PREMIOS[i]; som('certo'); vib([30, 40, 60]);
+  cartao(`<h2>Você ganhou!</h2><div class="ro-gd">${cara(5, i)}</div><p class="ro-pn">${q.t}</p>${q.d ? `<p>${q.d}</p>` : ''}`); botao('Usar agora', () => { S.u = i; save(); venceu(); }); outro('Guardar', venceu);
+}
+function armario() {
+  const n = meus().length; cartao(`<h2>Prêmios da Catarina</h2><p>${n ? 'Toque para ela usar ou tirar' : 'Vença uma fase para ganhar o primeiro'}</p><div class="ro-pr">${PREMIOS.map((q, i) => { const t = tem(i), u = uso() === i; return `<button class="ro-pi${u ? ' on' : ''}" data-p="${i}" ${t ? `aria-pressed="${u}"` : 'disabled'}>${cara(u ? 5 : 0, i)}<b>${q.t}</b><small>${u ? 'Usando' : t ? 'Usar' : q.como}</small></button>`; }).join('')}</div>`);
+  $('#roX .ro-pr').onclick = e => { const b = e.target.closest('.ro-pi'); if (!b || b.disabled) return; const i = +b.dataset.p, y = $('#roX').scrollTop; wake(); som('toque', .5); S.u = uso() === i ? -1 : i; save(); armario(); $('#roX').scrollTop = y; trocou = 0; }; botao('Pronto', () => { fecha(); fases(); });
+}
 function venceu() {
+  if (G.novos.length) return ganhou(G.novos.shift());
   G.st = 'card'; const e = estudo(), vida = G.vidas < 3; if (vida) G.vidas++; else G.pts += 500; recorde(); save(); hud(); musica();
   cartao(`${cara(5)}<h2>${G.f.nome}: fase vencida!</h2><p>${num(G.pts)} pontos, com ${vida ? '1 vida' : '500'} de prêmio</p><div class="ro-est"><small>Para estudar</small><b>${esc(e.t)}</b><p>${esc(e.d)}</p></div>`); botao('Próxima fase', seguinte);
 }
@@ -183,7 +195,7 @@ function novo(n, nivel = n) { wake(); G.pts = 0; G.vidas = 3; G.todas = []; G.no
 function inicio() { if (!$('#roC').hidden) trocaTela(); fecha(); G.st = 'home'; $('#roH').classList.add('ini'); G.pts = 0; G.vidas = 3; fase(sel); fases(); }
 function fases() {
   $('#roF').innerHTML = FASES.map((f, i) => { const on = i <= S.far; return `<button class="ro-f${i === sel ? ' on' : ''}" data-f="${i}"${on ? '' : ' disabled'} aria-label="${f.nome}${on ? '' : ', fechada'}"${i === sel ? ' aria-current="true"' : ''}><i class="o${f.org}"></i>${on ? '' : ic('lock', 16) || ''}</button>`; }).join('');
-  $('#roN').textContent = `Fase ${sel + 1}: ${FASES[sel].nome}`; $('#roR').textContent = S.rec ? 'Recorde: ' + num(S.rec) : '';
+  $('#roN').textContent = `Fase ${sel + 1}: ${FASES[sel].nome}`; $('#roR').textContent = S.rec ? 'Recorde: ' + num(S.rec) : ''; $('#roG').innerHTML = `${cara(0)}<span>Prêmios: ${meus().length} de ${PREMIOS.length}</span>`;
 }
 
 // ---------- Desenho ----------
@@ -201,7 +213,7 @@ function carrega() {
     SP.vac = folha(200, 200, x => { x.translate(100, 100); x.scale(4.2, 4.2); x.rotate(.7); x.lineCap = 'round'; const R = (c, a, b, w, h, q) => { x.fillStyle = c; x.beginPath(); x.roundRect ? x.roundRect(a, b, w, h, q) : x.rect(a, b, w, h); x.fill(); }; x.lineWidth = 2.4; x.strokeStyle = '#24103a'; x.beginPath(); x.moveTo(0, 10); x.lineTo(0, 17); x.stroke(); R('#24103a', -7.2, -10.2, 14.4, 21.4, 4.5); R('#24103a', -3.3, -16, 6.6, 7, 2); R('#24103a', -7.5, -18, 15, 5, 2.2); R('#fff', -5.3, -8.4, 10.6, 17.6, 3); R('#12cfa9', -5.3, -2, 10.6, 11.2, 3); R('#ff4f9a', -5.7, -16.5, 11.4, 2.2, 1); R('rgba(255,255,255,.75)', -3.5, -6.5, 2.2, 13, 1); });
     // com medo: o mesmo micróbio pintado de azul (e de branco, quando está acabando)
     for (const f of FASES) for (const n of f.g) { SP['m' + n] = pinta(SP['g' + n], '#2457ff', .72); SP['r' + n] = pinta(SP['g' + n], '#8a1fe0', .7); SP['b' + n] = pinta(SP['g' + n], '#ffffff', .8); }
-    sujo = true; tamanho();
+    sujo = true; tamanho(); const h = new Image(); h.onload = () => PREMIOS.forEach((_, n) => { SP['h' + n] = folha(276, 176, x => x.drawImage(h, -(n % 5) * 276, -Math.floor(n / 5) * 176)); }); h.src = arq('ronda-premios.webp'); // sem ela o jogo roda igual, só que sem o prêmio na cabeça
   })).catch(e => { artP = null; throw e; }); return artP;
 }
 const pinta = (s, cor, al) => folha(200, 200, x => { x.drawImage(s, 0, 0); x.globalCompositeOperation = 'source-atop'; x.globalAlpha = al; x.fillStyle = cor; x.fillRect(0, 0, 200, 200); });
@@ -241,7 +253,7 @@ function cenario() {
 }
 function tira(f) { if (px) px.clearRect(X(f % W) - 12, Y(Math.floor(f / W)) - 12, 24, 24); }
 let part = []; function faisca(x, y, c, n, f = 1) { if (calm) n = Math.ceil(n / 3); for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, s = (30 + Math.random() * 80) * f; part.push({ x: X(x), y: Y(y), a: Math.cos(a) * s, b: Math.sin(a) * s - 30, t: .5 + Math.random() * .5, z: 2 + Math.random() * 2.6, c }); } if (part.length > 90) part.splice(0, part.length - 90); }
-const dese = (x, s, a, b, z, rot = 0, sx = 1, sy = 1) => { x.save(); x.translate(a, b); if (rot) x.rotate(rot); x.scale(sx, sy); x.drawImage(s, -z / 2, -z / 2, z, z); x.restore(); };
+const dese = (x, s, a, b, z, rot = 0, sx = 1, sy = 1, h = null) => { x.save(); x.translate(a, b); if (rot) x.rotate(rot); x.scale(sx, sy); x.drawImage(s, -z / 2, -z / 2, z, z); if (h) { const q = z / 262; x.drawImage(h, -z / 2, -z / 2 - 44 * q, 276 * q, 176 * q); } x.restore(); };
 // O órgão do meio, vivo
 const ECG = new Path2D(); ECG.moveTo(X(2.7), Y(11)); [[4.1, 11], [4.4, 10], [4.8, 12.2], [5.1, 11], [7.1, 11], [7.4, 9.7], [7.9, 12.3], [8.2, 11], [9.3, 11]].forEach(([a, b]) => ECG.lineTo(X(a), Y(b)));
 const sino = (p, c, l) => Math.exp(-(((p - c) / l) ** 2));
@@ -276,7 +288,7 @@ const some = x => Math.min(1, Math.max(.05, Math.min(x + 1.05, 13.05 - x) / .7))
 function vis(e, dt) { let [x, y] = pos(e); if (x > 13) x -= W; /* sai pela direita, entra pela esquerda */ if (e.pula || e.vx === undefined) { e.vx = x; e.vy = y; e.pula = false; } else { if (Math.abs(x - e.vx) > 6) e.vx += x > e.vx ? W : -W; /* túnel: o desenho troca de lado e segue andando */ e.vx = chegue(e.vx, x, dt); e.vy = chegue(e.vy, y, dt); } }
 function vilao(x, v, dt, t) {
   const n = G.f.g[v.i], z = [3, 4, 7, 17].includes(n) ? 60 : 53, cx = 6 + (v.i - (G.v.length - 1) / 2) * 1.5, cy = 11.4; let u, w, e = 1, so = false;
-  if (v.fora > 0) { const p = volta() - v.fora; if (p < 1) { const q = ease(p); u = v.de[0] + (cx - v.de[0]) * q; w = v.de[1] + (cy - v.de[1]) * q; so = true; } else if (v.fora > .5) return; else { const q = ease(1 - v.fora / .5); u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; } v.vx = u; v.vy = w; }
+  if (v.fora > 0) { const p = volta() - v.fora; if (p < 1) { const q = ease(p); u = v.de[0] + (cx - v.de[0]) * q; w = v.de[1] + (cy - v.de[1]) * q; so = true; } else if (v.fora > AVISO) return; else { const q = ease(1 - v.fora / AVISO); u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; } v.vx = u; v.vy = w; }
   else if (v.solta > clock) { const f = v.solta - clock, q = f < .5 ? ease(1 - f / .5) : 0; if (!q) return; u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; v.vx = u; v.vy = w; }
   else { vis(v, dt); u = v.vx; w = v.vy; e = some(u); }
   const a = X(u), b = Y(w) + (calm ? 0 : Math.sin(t * 6 + v.i * 2) * 1.6), fim = v.medo && G.livre < 2 && t * 6 % 2 < 1; x.save(); x.translate(a, b); x.scale(e, e);
@@ -290,7 +302,8 @@ function catarina(x, dt, t) {
   else { const ab = anda && t * 8.5 % 1 < .52; n = brava ? (ab ? 3 : 2) : ab ? 1 : 0; if (anda && !calm) { rot = p.dx * .1 + Math.sin(t * 17) * .05; sy = 1 + Math.sin(t * 17) * .035; sx = 2 - sy; } if (brava && !calm) rot += Math.sin(t * 40) * .035; }
   const a = X(p.vx), b = Y(p.vy) - 2; x.drawImage(SP.som, a - 22 * e, b + 12, 44 * e, 16);
   if (brava && (G.livre > 1.8 || t * 7 % 2 < 1)) { const z = 84 + (calm ? 0 : Math.sin(t * 9) * 6); x.drawImage(SP.verde, a - z / 2, b - z / 2, z, z); }
-  dese(x, SP['c' + n], a, b - alto, 60 * e, rot, sx, sy);
+  const uu = uso(); if (uu === NF && anda && !calm && t - (catarina.t || 0) > .07) { catarina.t = t; part.push({ x: a + (Math.random() - .5) * 18, y: b + 6 + Math.random() * 10, a: 0, b: -46, t: .7, z: 1.6 + Math.random() * 2, c: Math.random() < .5 ? '#ffe14d' : '#fff' }); } if (catarina.t > t) catarina.t = 0; // rastro da Coroa Vital
+  dese(x, SP['c' + n], a, b - alto, 60 * e, rot, sx, sy, uu < 0 ? null : SP['h' + uu]);
   if (brava && !calm) { x.fillStyle = '#fff'; for (const l of [-1, 1]) for (let i = 0; i < 2; i++) { const q = (t * 1.6 + i * .5) % 1; x.globalAlpha = (1 - q) * .85; x.beginPath(); x.arc(a + l * (23 + q * 13), b - 16 - q * 14, 2.4 + q * 4.6, 0, 7); x.fill(); } x.globalAlpha = 1; }
 }
 function quadro(dt) {
@@ -311,17 +324,17 @@ const roda = () => { if (!vez && aqui()) { ult = performance.now(); soma = qt = 
 
 // ---------- Tela ----------
 const CORA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21C3 14 2 10 2 7.500 2 4.500 4.500 2.500 7 2.500c2.200 0 4 1.200 5 3 1-1.800 2.800-3 5-3 2.500 0 5 2 5 5 0 2.500-1 6.500-10 13.500Z"/></svg>', NOTA = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/></svg>', PAUSA = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h3.500v16H7zM13.500 4H17v16h-3.500z" fill="currentColor"/></svg>';
-const cara = n => `<i class="ro-cara c${n}" aria-hidden="true"></i>`;
+const cara = (n, p = uso()) => `<i class="ro-cara c${n}" aria-hidden="true">${p < 0 ? '' : `<i class="ro-ch" style="--x:${p % 5};--y:${Math.floor(p / 5)}"></i>`}</i>`;
 function letra() { if (document.getElementById('roL')) return; document.head.append(Object.assign(document.createElement('link'), { id: 'roL', rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap' })); }
 function monta() {
-  const b = $('#roH'); b.style.setProperty('--arte', `url("${arq('ronda-arte.webp')}")`);
+  const b = $('#roH'); b.style.setProperty('--arte', `url("${arq('ronda-arte.webp')}")`); b.style.setProperty('--prem', `url("${arq('ronda-premios.webp')}")`);
   b.innerHTML = `<canvas id="roB"></canvas><canvas id="roP"></canvas><canvas id="roA"></canvas><div id="roO"></div>
 <div class="ro-hd"><a class="ro-i" href="#quizzes" data-a="back" aria-label="Voltar">${ic('back', 22)}</a><b id="roS" class="ro-jg">0</b><span id="roV" class="ro-jg" role="img">${CORA.repeat(3)}</span><button class="ro-i" id="roM"></button><button class="ro-i ro-jg" id="roZ" aria-label="Pausar">${PAUSA}</button></div>
 <div id="roD" role="status"></div><div id="roQ" hidden></div>
-<div class="ro-in"><h1>Ronda<br>Vital</h1><div><p id="roN"></p><div id="roF"></div><button class="ro-go" id="roJ">Jogar</button><p id="roR"></p></div></div>
+<div class="ro-in"><h1>Ronda<br>Vital</h1><div><p id="roN"></p><div id="roF"></div><button class="ro-go" id="roJ">Jogar</button><button id="roG"></button><p id="roR"></p></div></div>
 <div id="roC" hidden><div id="roX" role="dialog" aria-modal="true" aria-label="Ronda Vital" tabindex="-1"></div></div>`;
   [cvB, cvP, cvA] = ['#roB', '#roP', '#roA'].map($);[bx, px, ax] = [cvB, cvP, cvA].map(c => c.getContext('2d'));
-  $('#roJ').onclick = () => { if (!arte) return carrega().then(() => novo(sel)).catch(semArte); novo(sel); }; $('#roZ').onclick = pausa; $('#roM').onclick = somNext;
+  $('#roJ').onclick = () => { if (!arte) return carrega().then(() => novo(sel)).catch(semArte); novo(sel); }; $('#roZ').onclick = pausa; $('#roG').onclick = () => { wake(); som('toque', .5); armario(); }; $('#roM').onclick = somNext;
   $('#roF').onclick = e => { const f = e.target.closest('.ro-f'); if (!f || f.disabled || +f.dataset.f === sel) return; wake(); som('toque', .5); sel = +f.dataset.f; fase(sel); fases(); };
   // Cada dedo tem a sua origem. A primeira direção sai com 12 px; trocar sem levantar o dedo pede 24, para o fim torto do gesto não virar sem querer.
   const dedos = new Map(); b.addEventListener('pointerdown', e => { wake(); if (!toca) musica(); if (!e.target.closest('button,a,#roC')) dedos.set(e.pointerId, { x: e.clientX, y: e.clientY, d: null }); });

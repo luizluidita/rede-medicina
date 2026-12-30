@@ -22,5 +22,5 @@ test('cada fase tem 4 vilões com nome e perguntas completas, sem repetir', () =
 });
 
 test('músicas, sons e desenhos existem', () => {
-  for (const f of ['ronda-arte.webp', 'ronda-sons.mp3', ...Object.keys(D.VOLTA).map(k => `ronda-${k}.mp3`)]) assert.ok(fs.statSync(path.join(ROOT, f)).size > 1e4, f);
+  for (const f of ['ronda-arte.webp', 'ronda-premios.webp', 'ronda-sons.mp3', ...Object.keys(D.VOLTA).map(k => `ronda-${k}.mp3`)]) assert.ok(fs.statSync(path.join(ROOT, f)).size > 1e4, f);
 });

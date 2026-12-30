@@ -13,7 +13,7 @@ Nome e logo "M" são provisórios. **Para colocar no ar, siga o [COMO-PUBLICAR.m
 - Estudar: Praticar (jogos e provas), Materiais, Compras e Vendas. Praticar é o que se responde no app; Materiais é o que os alunos vendem.
 - Perguntas entre alunos são publicações comuns do Início. A aba Veteranos (perguntas só para quem já passou por isso) saiu em 23/12/2026; no banco continuam `posts.ask` e `ask_list`, sem uso, para uma possível volta só com alunos verificados.
 - Chat 1 a 1 com texto, fotos e arquivos; mensagens temporárias (1 h, 24 h, 7 dias, depois de vistas); apagar mensagem.
-- Perfil estilo Instagram, editar perfil, foto de perfil, abas Salvos e Minhas anônimas.
+- Perfil estilo Instagram, editar perfil, foto de perfil (escolher, tirar, recortar, girar, espelhar ou remover; teste: `e2e-foto-perfil.js`), abas Salvos e Minhas anônimas.
 - Selo de verificado (pedido no app, documentos por e-mail, liberação no painel).
 - Painel de moderação: denúncias, ocultar/manter/remover, limite de ocultação automática, ver autor real de anônimo (só admin, registrado), selos, moderadores, suspender contas.
 - Termos de uso e Política de privacidade (rascunho) em `termos.html`.

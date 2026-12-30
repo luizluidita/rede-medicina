@@ -12,7 +12,7 @@
    - Se a Cloudflare não enxergar o repositório: https://github.com/apps/cloudflare-workers-and-pages/installations/select_target
 3. Supabase > Authentication > URL Configuration: acrescentar `https://NOME.pages.dev/**` em Redirect URLs (sem tirar o antigo) e trocar a Site URL. O Google Cloud não muda: ele volta para o endereço do Supabase.
 4. Conferir no endereço novo: entrar com e-mail e com Google, "esqueci a senha", ativar as notificações, instalar o app.
-5. Segredo `SITE_URL=https://NOME.pages.dev/` nas Edge Functions (volta do Mercado Pago).
+5. Volta do Mercado Pago: feita na função `pagamento` (constante `SITE`; quem paga pelo endereço antigo volta para ele). **Quando houver domínio próprio:** criar o segredo `SITE_URL=https://DOMINIO/` nas Edge Functions ou trocar a constante e publicar a função, repetir o passo 3 com o domínio e trocar `ENDERECO_APP` no projeto de Pages.
 6. Link antigo: repositório público `luizluidita.github.io` com `rede-medicina/index.html` = `cloudflare/link-antigo/index.html`, trocando os dois `ENDERECO_NOVO` pelo endereço (com https e / no fim). Ligar o Pages nele.
 7. Só então fechar o repositório `rede-medicina` (isso desliga o Pages dele) e conferir que o link antigo leva ao novo.
 

@@ -837,7 +837,12 @@ test('Edge Function pagamento: começa, recebe aviso do Mercado Pago, sempre con
   const sent = mp.last(), ref = st.body.hash;
   assert.strictEqual(sent.items[0].unit_price, 35.5); assert.strictEqual(sent.items[0].currency_id, 'BRL');
   assert.strictEqual(sent.external_reference, ref); assert.match(ref, /^m\d+-[0-9a-f]{24}$/);
-  assert.strictEqual(sent.back_urls.success, 'https://luizluidita.github.io/rede-medicina/?pagamento=' + ref);
+  assert.strictEqual(sent.back_urls.success, 'https://redemedpy.pages.dev/?pagamento=' + ref);
+  // pelo endereço antigo, volta para o antigo; origem desconhecida não escolhe para onde voltar
+  for (const [Origin, to] of [['https://luizluidita.github.io', 'https://luizluidita.github.io/rede-medicina/'], ['https://outro.example', 'https://redemedpy.pages.dev/']]) {
+    const r = await send(h, { action: 'start', listing_id: (await mk('Volta ' + Origin.length, 1500)).id }, { Authorization: 'Bearer ' + C, Origin });
+    assert.strictEqual(mp.last().back_urls.success, to + '?pagamento=' + r.body.hash);
+  }
   assert.match(sent.expiration_date_to, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.000-03:00$/);
   // volta sem pagar
   let c = await call({ action: 'check', hash: ref }, C);

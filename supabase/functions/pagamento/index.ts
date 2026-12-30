@@ -11,7 +11,7 @@
 //    MP_ACCESS_TOKEN              Access Token de produção (Mercado Pago > Suas integrações)
 //    MP_WEBHOOK_SECRET (opcional) assinatura secreta dos Webhooks; se existir, aviso sem assinatura válida é recusado
 //    MP_ALLOW_TEST (opcional)     1 = aceita pagamentos de teste (nunca em produção)
-//    SITE_URL (opcional)          endereço do app, se mudar de domínio (https, com / no fim)
+//    SITE_URL (opcional)          endereço do app, se mudar de domínio (https, com / no fim), no lugar do SITE abaixo
 //  SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
 //
 //  Desligue "Verify JWT" nesta função: o aviso do Mercado Pago chega sem login.
@@ -19,7 +19,9 @@
 // =====================================================================
 
 const MP = 'https://api.mercadopago.com';
-const SITE = 'https://luizluidita.github.io/rede-medicina/';
+const SITE = 'https://redemedpy.pages.dev/';
+// Quem abriu o pagamento pelo endereço antigo volta para ele, onde está com a conta aberta.
+const OLD = 'https://luizluidita.github.io';
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -156,7 +158,7 @@ export function makeHandler(env, fetchFn) {
     try { p = b.product ? await rpc('_sale_begin', { p_product: clean(b.product, 40), p_buyer: user.id }) : await rpc('_pay_begin', { p_listing: Number(b.listing_id), p_buyer: user.id }); }
     catch (e) { return fail(e.message); }
     // O código é gravado antes de falar com o Mercado Pago: nenhum pagamento fica sem dono.
-    const ref = newRef(p.payment_id, b.product), back = `${site}?pagamento=${ref}`;
+    const ref = newRef(p.payment_id, b.product), back = `${req.headers.get('Origin') === OLD ? OLD + '/rede-medicina/' : site}?pagamento=${ref}`;
     await rpc(fn(ref, 'set_hash'), { p_payment: p.payment_id, p_hash: ref });
     const email = clean(p.buyer_email || user.email, 120), name = clean(p.buyer_name, 80).split(/\s+/);
     let d;

@@ -138,8 +138,8 @@ const dims = (pg, b, type) => pg.evaluate(async ([d, type]) => { const i = new I
     assert.strictEqual((await q('select count(*) from messages where conv_id = $1', [id]))[0].count, n);
   });
   await T('foto de perfil grande é reduzida em vez de recusada', async () => {
-    const s = await open('sofia'); let jpg = await camera(s, 3000, 3000); jpg = Buffer.concat([jpg, Buffer.alloc(6 * 1048576)]); await go(s, 'perfil'); await s.waitForSelector('#avIn', { state: 'attached' });
-    const up = s.waitForRequest(/__upload\/avatars/); await s.setInputFiles('#avIn', { name: 'eu.jpg', mimeType: 'image/jpeg', buffer: jpg });
+    const s = await open('sofia'); let jpg = await camera(s, 3000, 3000); jpg = Buffer.concat([jpg, Buffer.alloc(6 * 1048576)]); await go(s, 'perfil'); await s.click('[data-a="avMenu"]');
+    const up = s.waitForRequest(/__upload\/avatars/); await s.setInputFiles('#avIn', { name: 'eu.jpg', mimeType: 'image/jpeg', buffer: jpg }); await s.click('[data-a="avOk"]');
     await up; await s.waitForSelector('#toast:has-text("Foto atualizada")');
     const url = (await rpc('sofia', 'get_me')).avatar, b = Buffer.from(await (await fetch(new globalThis.URL(url, URL))).arrayBuffer()); assert.ok(b.length < 5 * 1048576); assert.strictEqual((await dims(s, b, 'image/jpeg')).w, 1024);
   });

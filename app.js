@@ -73,6 +73,7 @@ map:'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 9V4M12 20v-5M9 12H4M20 12h-5M6 6l3.8 3
 refresh:'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',pause:'M8 5v14M16 5v14',wallet:'M3 7h16v13H3zM3 7l12-4 2 4M15 13h4v3h-4z',card:'M3 6h18v12H3zM3 10h18M7 15h3',
 swords:'M5 3l12 12M14 18l4-4M16.5 16.5L20 20M19 3L7 15M6 14l4 4M7.5 16.5L4 20',flame:'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.5 2-4.5 0 1.5.7 2.5 2 3C9.5 9 10.5 6 12 3z',trophy:'M7 4h10v6a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 15v3M8 21h8M9 21a3 3 0 0 1 6 0',
 bolt:'M13 2L5 14h6l-1 8 8-12h-6z',sound:'M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6',mute:'M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4',
+turn:'M20 12a8 8 0 1 1-2.500-5.800M20 3v4.500h-4.500',flip:'M12 3v18M8 7L3 17h5zM16 7l5 10h-5z',
 share:'M12 3v12M8 7l4-4 4 4M7 11H5v10h14V11h-2',
 eye:'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',wifi:'M3 3l18 18M5 12.5a10 10 0 0 1 3.4-2.2M2 8.8a15 15 0 0 1 4-2.6M10.7 5.1A15 15 0 0 1 22 8.8M15.5 10.3a10 10 0 0 1 3.5 2.2M8.5 16.4a5 5 0 0 1 7 0M12 20h.01'
 };
@@ -127,7 +128,7 @@ function close() {
   shw.classList.add('out'); document.body.classList.remove('lock');
   shT = setTimeout(() => { shw.hidden = true; shw.classList.remove('out'); sh.innerHTML = ''; }, 190);
 }
-shw.addEventListener('click', e => { if (e.target === shw) close(); });
+shw.addEventListener('click', e => { if (e.target === shw && !$('#avC')) close(); }); // ajustando a foto, tocar fora não perde o ajuste
 addEventListener('keydown', e => { if (e.key === 'Escape') { close(); lbxClose(); } });
 let tt;
 function toast(m) {
@@ -1008,7 +1009,7 @@ async function rProf(id) {
     const sr = d.seller_rating || { count: 0 }, mats = d.listings || [];
     const u = d.user;
     const tiles = list.map(tileH).join('');
-    C.innerHTML = `<div class="pf"><div class="pf-h"><div class="pf-av">${av(u, 86)}${own ? `<label aria-label="Trocar foto">${ic('camera', 16)}<input type="file" id="avIn" accept="image/jpeg,image/png,image/webp"></label>` : ''}</div><div class="stats"><div><b>${fmt(d.stats.posts)}</b><span>${d.stats.posts === 1 ? 'publicação' : 'publicações'}</span></div><div><b>${fmt(d.stats.likes)}</b><span>gostei recebidos</span></div><div><b>${d.stats.rank ? d.stats.rank + 'º' : '–'}</b><span>no ranking da semana</span></div></div></div>
+    C.innerHTML = `<div class="pf"><div class="pf-h"><div class="pf-av">${av(u, 86)}${own ? `<button data-a="avMenu" aria-label="Trocar foto">${ic('camera', 16)}</button>` : ''}</div><div class="stats"><div><b>${fmt(d.stats.posts)}</b><span>${d.stats.posts === 1 ? 'publicação' : 'publicações'}</span></div><div><b>${fmt(d.stats.likes)}</b><span>gostei recebidos</span></div><div><b>${d.stats.rank ? d.stats.rank + 'º' : '–'}</b><span>no ranking da semana</span></div></div></div>
       <h3>${esc(u.name)}${u.verified ? badge() : ''}</h3>${u.faculty || u.semester ? `<div class="fac">${ic('school', 16)}${esc([u.faculty, u.semester].filter(Boolean).join(' · '))}</div>` : ''}${u.bio ? `<p>${esc(u.bio)}</p>` : ''}${!own && seen(u) ? `<p class="hint">${esc(seen(u))}</p>` : ''}${sr.count ? `<button class="srt" data-a="pt" data-k="m">${star(true, 16)}<b>${dec(sr.avg)}</b> como vendedor · ${sr.count} ${sr.count === 1 ? 'avaliação' : 'avaliações'}</button>` : ''}
       ${own && ME.verify_status === 'pending' ? `<a class="pend" href="#selo" style="text-decoration:none">${ic('timer', 16)}Pedido de selo enviado. Aguardando análise.</a>` : ''}
       <div class="pfb">${own ? '<a class="btn gh" href="#editar">Editar perfil</a><button class="btn gh" data-a="share">Compartilhar</button>' : `<button class="btn" data-a="chatWith" data-id="${u.id}">${ic('chat', 18)}Mensagem</button><button class="btn gh" data-a="share">Compartilhar</button>`}</div></div>
@@ -1018,6 +1019,78 @@ async function rProf(id) {
         : list.length ? `<div class="grid">${tiles}</div>${pfMoreH(more)}` : empty(pfTab === 's' ? 'Nada salvo ainda' : pfTab === 'a' ? 'Nenhuma publicação anônima' : 'Nenhuma publicação ainda', pfTab === 's' ? 'Toque nos três pontinhos de uma publicação para salvar.' : '', pfTab === 's' ? 'bookmark' : pfTab === 'a' ? 'eyeoff' : 'grid', own && pfTab === 'g' ? '<a class="btn sm" href="#novo">Criar publicação</a>' : '')}`;
     C.dataset.u = key; C.dataset.t = key + pfTab; if (list.length) pfEnd = list[list.length - 1].id; autoMore();
   } catch (e) { if (req !== pfReq) return; C.innerHTML = /não encontrado/.test(e.message) ? empty('Perfil indisponível', esc(e.message), 'user', '<a class="btn gh sm" href="#feed">Ir para o início</a>') : errH(e); C.dataset.u = ''; }
+}
+
+// ---------- Foto do perfil ----------
+// Escolher, tirar, ajustar ou remover. O ajuste (arrastar, aproximar, girar, espelhar) acontece no aparelho: só o recorte é enviado.
+function avMenu() {
+  const inp = (id, icon, t, x = '') => `<label class="rad avp">${ic(icon)}${t}<input type="file" id="${id}" accept="image/jpeg,image/png,image/webp"${x}></label>`;
+  sheet(`<h3>Foto do perfil</h3>${inp('avIn', 'image', 'Escolher uma foto')}${matchMedia('(pointer:coarse)').matches ? inp('avCam', 'camera', 'Tirar foto agora', ' capture="user"') : ''}${ME.avatar ? `<button class="rad" data-a="avNow">${ic('edit')}Ajustar a foto atual</button><button class="rad red" data-a="avDel">${ic('trash')}Remover foto</button>` : ''}<button class="btn gh w" data-a="closeSheet">Cancelar</button>`);
+}
+function avDone(me, msg) { ME = me; paintMe(); $('#pfC').dataset.u = ''; if (CUR === 'perfil') rProf(); toast(msg); }
+async function avNow() {
+  let b; const menu = sh.firstElementChild;
+  try { const r = await fetch(ME.avatar, { cache: 'no-store' }); if (!r.ok) throw 0; b = await r.blob(); } catch { throw new Error('Não foi possível abrir a foto atual. Confira a internet ou escolha outra.'); }
+  if (menu.isConnected && !shw.classList.contains('out')) await avEdit(b); // fechou enquanto carregava: não reabre
+}
+let ph = null; // foto em ajuste
+async function avEdit(file) {
+  const url = URL.createObjectURL(file), im = new Image(), src = document.createElement('canvas'), from = sh.firstElementChild;
+  try {
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = url; });
+    const k = Math.min(1, 2560 / Math.max(im.naturalWidth, im.naturalHeight)); // cópia menor: arrastar fica leve com foto de câmera
+    src.width = Math.max(1, Math.round(im.naturalWidth * k)); src.height = Math.max(1, Math.round(im.naturalHeight * k));
+    const g = src.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, src.width, src.height); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, src.width, src.height);
+  } catch { throw new Error('Não foi possível ler esta foto. Envie em JPG ou PNG.'); } finally { URL.revokeObjectURL(url); }
+  if (from && !from.isConnected || shw.classList.contains('out')) return; // fechou enquanto a foto abria
+  const tool = (a, icon, t) => `<button data-a="${a}">${ic(icon, 20)}${t}</button>`;
+  sheet(`<h3>Ajustar foto</h3><canvas id="avC" tabindex="0" role="img" aria-label="Sua foto. Arraste para posicionar, ou use as setas do teclado"></canvas><p class="hint avh">Arraste a foto e use dois dedos para aproximar</p>
+    <label class="avz">${ic('image', 16)}<input type="range" id="avZ" min="0" max="100" value="0" aria-label="Aproximar">${ic('image', 24)}</label>
+    <div class="avt">${tool('avTurn', 'turn', 'Girar')}${tool('avFlip', 'flip', 'Espelhar')}${tool('avZero', 'refresh', 'Recomeçar')}</div>
+    <button class="btn w" data-a="avOk">Salvar foto</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`);
+  const c = $('#avC'), MAX = 5, fing = new Map(), w = src.width, h = src.height, short = Math.min(w, h);
+  let x, y, z, turn, flip, raf = 0; // x e y: distância do centro, em diâmetros do círculo; z: aproximação
+  // Desenha a foto com o círculo de diâmetro d no meio de um quadro de lado s.
+  const paint = (g, s, d) => { const k = d / short * z; g.save(); g.translate(s / 2 + x * d, s / 2 + y * d); g.scale(flip * k, k); g.rotate(flip * turn * Math.PI / 2); g.imageSmoothingQuality = 'high'; g.drawImage(src, -w / 2, -h / 2); g.restore(); };
+  const draw = () => {
+    raf = 0; const s = c.clientWidth; if (!s) return;
+    const p = Math.min(3, devicePixelRatio || 1), n = Math.round(s * p), d = n * .9, g = c.getContext('2d'); if (c.width !== n) c.width = c.height = n;
+    g.fillStyle = '#17101f'; g.fillRect(0, 0, n, n); paint(g, n, d);
+    g.beginPath(); g.rect(0, 0, n, n); g.arc(n / 2, n / 2, d / 2, 0, 2 * Math.PI); g.fillStyle = 'rgba(15,8,25,.62)'; g.fill('evenodd');
+    g.beginPath(); g.arc(n / 2, n / 2, d / 2, 0, 2 * Math.PI); g.strokeStyle = '#fff'; g.lineWidth = 2 * p; g.stroke();
+  };
+  const fix = () => { // o círculo nunca fica com um pedaço vazio
+    const side = turn % 2, mx = ((side ? h : w) / short * z - 1) / 2, my = ((side ? w : h) / short * z - 1) / 2;
+    x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y));
+    $('#avZ').value = Math.log(z) / Math.log(MAX) * 100; if (!raf) raf = requestAnimationFrame(draw);
+  };
+  const zoom = (n, px = 0, py = 0) => { n = Math.max(1, Math.min(MAX, n)); x = px - (px - x) * n / z; y = py - (py - y) * n / z; z = n; fix(); }; // px e py ficam parados na tela
+  const zero = () => { x = y = turn = 0; z = flip = 1; fix(); };
+  const at = e => { const b = c.getBoundingClientRect(), d = b.width * .9; return [(e.clientX - b.left - b.width / 2) / d, (e.clientY - b.top - b.height / 2) / d]; };
+  c.onpointerdown = e => { if (e.button || fing.size > 1) return; try { c.setPointerCapture(e.pointerId); } catch { /* segue sem captura */ } fing.set(e.pointerId, at(e)); };
+  c.onpointermove = e => {
+    const a = fing.get(e.pointerId); if (!a) return;
+    const b = at(e), o = [...fing].find(f => f[0] !== e.pointerId);
+    if (!o) { x += b[0] - a[0]; y += b[1] - a[1]; fix(); } else {
+      const q = o[1], len = v => Math.max(.02, Math.hypot(v[0] - q[0], v[1] - q[1])), m = v => [(v[0] + q[0]) / 2, (v[1] + q[1]) / 2], m0 = m(a), m1 = m(b);
+      x += m1[0] - m0[0]; y += m1[1] - m0[1]; zoom(z * len(b) / len(a), ...m1);
+    }
+    fing.set(e.pointerId, b);
+  };
+  c.onpointerup = c.onpointercancel = c.onlostpointercapture = e => fing.delete(e.pointerId);
+  c.addEventListener('wheel', e => { e.preventDefault(); zoom(z * Math.exp(-e.deltaY / 400), ...at(e)); }, { passive: false });
+  c.onkeydown = e => { const v = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (v) { e.preventDefault(); x += v[0] * .04; y += v[1] * .04; fix(); } };
+  $('#avZ').oninput = e => zoom(MAX ** (e.target.value / 100));
+  if ('ResizeObserver' in window) new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(draw); }).observe(c);
+  ph = { avTurn() { [x, y] = [-y, x]; turn = (turn + 1) % 4; fix(); }, avFlip() { x = -x; flip = -flip; fix(); }, avZero: zero,
+    cut() { const o = document.createElement('canvas'), n = o.width = o.height = Math.max(1, Math.round(Math.min(1024, short / z))); paint(o.getContext('2d'), n, n); return new Promise(ok => o.toBlob(ok, 'image/jpeg', .95)); } };
+  zero();
+}
+async function avSave() {
+  const c = $('#avC'), b = await ph.cut(); if (!b) throw new Error('Não foi possível preparar a foto. Tente outra.');
+  const fd = new FormData(); fd.append('file', new File([b], 'foto.jpg', { type: 'image/jpeg' }));
+  avDone(await api('POST', '/me/avatar', fd), 'Foto atualizada');
+  if (c.isConnected) { ph = null; close(); }
 }
 
 function rEditar() {
@@ -1868,6 +1941,12 @@ document.addEventListener('click', e => {
   case 'delPost': sheet(`<h3>Apagar publicação?</h3><p class="mut">Ela some do feed e do seu perfil.</p><button class="btn w" data-a="delPostOk" data-id="${id}">Apagar</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>`); break;
   case 'delPostOk': act(async () => { await api('DELETE', '/posts/' + id); close(); PC.delete(id); document.querySelectorAll(`#p${id},[data-hr="${id}"]`).forEach(el => el.remove()); $('#pfC').dataset.u = ''; toast('Publicação apagada'); if (CUR === 'post') back('feed'); else if (CUR === 'perfil') rProf(); else if (CUR === 'feed' && !$('#feedL .post')) rFeed(); }, b); break;
   case 'closeSheet': close(); break;
+  case 'avMenu': avMenu(); break;
+  case 'avNow': act(avNow, b); break;
+  case 'avDel': sheet('<h3>Remover a foto?</h3><p class="mut">No lugar dela volta o desenho do seu perfil.</p><button class="btn w" data-a="avDelOk">Remover foto</button><button class="btn gh w" data-a="closeSheet">Cancelar</button>'); break;
+  case 'avDelOk': act(async () => { avDone(await api('PATCH', '/me', { avatar_url: null }), 'Foto removida'); close(); }, b); break;
+  case 'avTurn': case 'avFlip': case 'avZero': if (ph) ph[a](); break;
+  case 'avOk': act(avSave, b); break;
   case 'rep': sheet(`<h3>Denunciar publicação</h3><p class="mut">Sua denúncia é anônima. Publicações com muitas denúncias ficam ocultas até a moderação revisar.</p>${radios(REASONS_DEF, 'rep')}<button class="btn w" data-a="repok" data-id="${id}">Enviar denúncia</button>`); break;
   case 'repok': act(async () => { await api('POST', `/posts/${id}/report`, { reason: (sh.querySelector('input[name=rep]:checked') || {}).value }); close(); toast('Denúncia enviada. Obrigado por ajudar.'); }, b); break;
   case 'feedMore': feedMoreLoad(b); break;
@@ -2021,7 +2100,7 @@ document.addEventListener('change', e => {
   if (t.id === 'nvImg' && t.files[0] && !big(t.files[0])) { nv.lost = ''; nv.file = t.files[0]; nv.preview = URL.createObjectURL(nv.file); rNovo(); }
   if (t.id === 'nvFile' && t.files[0] && !big(t.files[0])) { nv.lost = ''; nv.file = t.files[0]; rNovo(); }
   if ((t.id === 'cf' || t.id === 'cim') && t.files[0]) { if (!cv) toast('Espere a conversa carregar e escolha de novo.'); else if (!big(t.files[0])) sendMsg('', t.files[0]); t.value = ''; }
-  if (t.id === 'avIn' && t.files[0]) { const fd = new FormData(); fd.append('file', t.files[0]); act(async () => { ME = await api('POST', '/me/avatar', fd); paintMe(); $('#pfC').dataset.u = ''; rProf(); toast('Foto atualizada'); }); }
+  if ((t.id === 'avIn' || t.id === 'avCam') && t.files[0]) { const f = t.files[0]; t.value = ''; if (!big(f)) act(() => avEdit(f)); }
   if (t.id === 'lim') act(async () => { await api('POST', '/admin/settings', { report_threshold: +t.value }); toast('Limite salvo'); });
   if (t.id === 'anCv' && t.files[0] && !big(t.files[0])) { anSync(); an.cover = t.files[0]; an.coverUrl = URL.createObjectURL(an.cover); drawAn(); }
   if (t.id === 'anFi' && t.files[0] && !big(t.files[0])) { anSync(); an.file = t.files[0]; drawAn(); }

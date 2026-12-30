@@ -80,10 +80,10 @@ const open = (x, y) => livre(L, x, y), pos = e => [e.x + e.dx * e.t, e.y + e.dy 
 const near = (a, b) => { const [x, y] = pos(a), [u, v] = pos(b); let d = Math.abs(x - u); d = Math.min(d, W - d); return Math.hypot(d, y - v); };
 // Dificuldade: a primeira fase é folgada e aperta aos poucos até a sexta. Depois dela, na segunda volta, segue subindo.
 const folga = () => Math.max(0, 1 - G.nivel / 5); // 1 na primeira fase, 0 da sexta em diante
-const quantos = () => Math.min(4, 2 + Math.floor(G.nivel / 2)); // vilões na fase: 2, 2, 3, 3 e depois 4
-const vacina = () => Math.max(4.5, 7 + 4 * folga() - Math.max(0, G.nivel - 5) * .35); // segundos brava: 11 na primeira, 7 na sexta
+const quantos = () => Math.min(4, 3 + Math.floor(G.nivel / 3)); // vilões na fase: 3, 3, 3 e depois 4
+const vacina = () => Math.max(4.5, 7 + 2 * folga() - Math.max(0, G.nivel - 5) * .35); // segundos brava: 9 na primeira, 7 na sexta
 const volta = () => 6 + 4 * folga() - (G.nivel > 5 ? 1 : 0), AVISO = 1.2; // segundos fora, contados depois que ela se acalma: 10 na primeira, 6 na sexta. AVISO = tempo em que ele cresce na porta antes de sair
-const ritmo = () => Math.min(.95, .7 + G.nivel * .026 - .14 * folga()); // velocidade do vilão perto da dela
+const ritmo = () => Math.min(.95, .7 + G.nivel * .026 - .08 * folga()); // velocidade do vilão perto da dela
 const speed = () => 5.6 + Math.min(1.2, G.nivel * .1);
 function fase(n) {
   G.nivel = n; G.f = FASES[n % NF]; L = maze(SEEDS[n % NF]); G.salvou = G.ganhou = G.chance = false; G.limpa = true; G.novos = []; G.livre = 0; G.seq = 0;

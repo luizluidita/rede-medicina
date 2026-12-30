@@ -80,7 +80,7 @@ const near = (a, b) => { const [x, y] = pos(a), [u, v] = pos(b); let d = Math.ab
 const folga = () => Math.max(0, 1 - G.nivel / 5); // 1 na primeira fase, 0 da sexta em diante
 const quantos = () => Math.min(4, 2 + Math.floor(G.nivel / 2)); // vilões na fase: 2, 2, 3, 3 e depois 4
 const vacina = () => Math.max(4.5, 7 + 4 * folga() - Math.max(0, G.nivel - 5) * .35); // segundos brava: 11 na primeira, 7 na sexta
-const volta = () => 5 + 3 * folga() - (G.nivel > 5 ? 1 : 0); // segundos até o vilão pego voltar: 8 na primeira, 5 na sexta
+const volta = () => 6 + 4 * folga() - (G.nivel > 5 ? 1 : 0), AVISO = 1.2; // segundos fora, contados depois que ela se acalma: 10 na primeira, 6 na sexta. AVISO = tempo em que ele cresce na porta antes de sair
 const ritmo = () => Math.min(.95, .7 + G.nivel * .026 - .14 * folga()); // velocidade do vilão perto da dela
 const speed = () => 5.6 + Math.min(1.2, G.nivel * .1);
 function fase(n) {
@@ -113,7 +113,7 @@ function step(dt) {
   move(p, s * dt, demo ? () => passeia(p) : chega);
   for (const v of G.v) {
     if (G.st !== 'play' && !demo) return;
-    if (v.fora > 0) { v.fora -= dt; if (v.fora <= .5 && v.fora + dt > .5 && Math.hypot(p.x - PORTA[0], p.y - PORTA[1]) < 3 && v.mais < 2) { v.fora += .3; v.mais += .3; } if (v.fora <= 0) { v.x = PORTA[0]; v.y = PORTA[1]; v.dx = v.dy = v.t = v.fora = 0; v.medo = false; } continue; }
+    if (v.fora > 0) { if (G.livre > 0 && v.fora < volta() - 1) continue; /* com ela brava, ninguém volta */ v.fora -= dt; if (v.fora <= AVISO && v.fora + dt > AVISO && Math.hypot(p.x - PORTA[0], p.y - PORTA[1]) < 3 && v.mais < 2) { v.fora += .3; v.mais += .3; } if (v.fora <= 0) { v.x = PORTA[0]; v.y = PORTA[1]; v.dx = v.dy = v.t = v.fora = 0; v.medo = false; } continue; }
     if (v.solta > clock) continue; if (!v.dx && !v.dy) pensa(v);
     move(v, s * dt * (demo ? [.9, .82, .74, .66][v.i] : v.medo ? .5 : v.y === TUN && (v.x < 1 || v.x > 11) ? .5 : ritmo()), () => pensa(v));
     if (!demo && near(v, p) < .72) { if (v.medo) pegaVilao(v); else return perde(); }
@@ -276,7 +276,7 @@ const some = x => Math.min(1, Math.max(.05, Math.min(x + 1.05, 13.05 - x) / .7))
 function vis(e, dt) { let [x, y] = pos(e); if (x > 13) x -= W; /* sai pela direita, entra pela esquerda */ if (e.pula || e.vx === undefined) { e.vx = x; e.vy = y; e.pula = false; } else { if (Math.abs(x - e.vx) > 6) e.vx += x > e.vx ? W : -W; /* túnel: o desenho troca de lado e segue andando */ e.vx = chegue(e.vx, x, dt); e.vy = chegue(e.vy, y, dt); } }
 function vilao(x, v, dt, t) {
   const n = G.f.g[v.i], z = [3, 4, 7, 17].includes(n) ? 60 : 53, cx = 6 + (v.i - (G.v.length - 1) / 2) * 1.5, cy = 11.4; let u, w, e = 1, so = false;
-  if (v.fora > 0) { const p = volta() - v.fora; if (p < 1) { const q = ease(p); u = v.de[0] + (cx - v.de[0]) * q; w = v.de[1] + (cy - v.de[1]) * q; so = true; } else if (v.fora > .5) return; else { const q = ease(1 - v.fora / .5); u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; } v.vx = u; v.vy = w; }
+  if (v.fora > 0) { const p = volta() - v.fora; if (p < 1) { const q = ease(p); u = v.de[0] + (cx - v.de[0]) * q; w = v.de[1] + (cy - v.de[1]) * q; so = true; } else if (v.fora > AVISO) return; else { const q = ease(1 - v.fora / AVISO); u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; } v.vx = u; v.vy = w; }
   else if (v.solta > clock) { const f = v.solta - clock, q = f < .5 ? ease(1 - f / .5) : 0; if (!q) return; u = cx + (6 - cx) * q; w = cy + (8 - cy) * q; e = .4 + .6 * q; v.vx = u; v.vy = w; }
   else { vis(v, dt); u = v.vx; w = v.vy; e = some(u); }
   const a = X(u), b = Y(w) + (calm ? 0 : Math.sin(t * 6 + v.i * 2) * 1.6), fim = v.medo && G.livre < 2 && t * 6 % 2 < 1; x.save(); x.translate(a, b); x.scale(e, e);

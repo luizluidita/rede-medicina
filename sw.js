@@ -1,5 +1,5 @@
 // Service worker: deixa o app instalável e abre rápido. Nunca guarda dados da API.
-const CACHE = 'm-v57';
+const CACHE = 'm-v58';
 // Sem 'index.html' na lista: a Cloudflare manda esse endereço para './', e o navegador recusa cópia guardada de endereço redirecionado.
 const ASSETS = ['./', 'app.css', 'jogo.css', 'trinca.css', 'giro.css', 'ronda.css', 'caso.css', 'revalida.css', 'tema.js', 'app.js', 'jogo.js', 'trinca-dados.js', 'giro-dados.js', 'boneca.js', 'trinca-mapa.js', 'trinca.js', 'giro.js', 'ronda-dados.js', 'ronda.js', 'caso.js', 'revalida.js', 'backend.js', 'config.js', 'vendor-supabase.js', 'trinca-pecas.webp', 'ronda-arte.webp', 'icon.svg', 'manifest.webmanifest'];
 // Arquivos do app: sempre confere com o servidor. Sem isso o navegador reaproveita por até 10 minutos a cópia antiga (padrão do GitHub Pages).

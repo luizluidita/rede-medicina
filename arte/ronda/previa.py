@@ -1,7 +1,7 @@
 # Monta a prévia fora do app (só com as perguntas próprias). Uso: python3 arte/ronda/previa.py PASTA
 import sys,os,shutil,re
 R=os.path.dirname(os.path.abspath(__file__))+'/../../'; O=sys.argv[1]+'/'; os.makedirs(O,exist_ok=True)
-for f in ['ronda-arte.webp','ronda-musica0.mp3','ronda-musica1.mp3','ronda-brava.mp3','ronda-sons.mp3','ronda.css','ronda-dados.js','ronda.js']: shutil.copy(R+f,O+f)
+for f in ['ronda-arte.webp','ronda-premios.webp','ronda-musica0.mp3','ronda-musica1.mp3','ronda-brava.mp3','ronda-sons.mp3','ronda.css','ronda-dados.js','ronda.js']: shutil.copy(R+f,O+f)
 app=open(R+'app.js',encoding='utf8').read(); ic=lambda k: re.search(r"[{,\s]"+k+r":\s*'([^']*)'",app).group(1)
 import json
 I=json.dumps({k:ic(k) for k in ('back','sound','mute','lock')})
